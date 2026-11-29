@@ -22124,6 +22124,11 @@ void CGUnit_C::OnVirtualItemChanged(VIRTUAL_MONSTER_SLOT slot, int32_t oldItemId
     }
 
     this->m_virtualItem[slot] = item;
+
+    if (slot > VIRTUAL_MONSTER_SLOT_OFFHAND) {
+        return;
+    }
+
     SHEATHE_TYPE sheatheType = static_cast<SHEATHE_TYPE>(oldRec ? oldRec->m_sheatheType : 0);
     CCharacterComponent::RemoveHandItem(this->m_worldModel, s_virtualItemInvSlots[slot], sheatheType, false);
 

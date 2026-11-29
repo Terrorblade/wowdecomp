@@ -100,6 +100,9 @@ static const char* s_events[] = {
     "HOT_PING_RECEIVED",
     "HOT_PING_RESULT",
     "HOT_PING_RESTRICTION",
+    "HOT_LFG_QUEUE_STATUS_UPDATE",
+    "HOT_TUTORIAL_SYNC",
+    "HOT_TUTORIAL_SHOW",
 };
 
 void RegisterEvents() {

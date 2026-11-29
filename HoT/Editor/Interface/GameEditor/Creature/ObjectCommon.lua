@@ -771,8 +771,7 @@ function Common.CreateGridPage(parent, options)
 	page.available = true;
 
 	page.HasChanges = function(self)
-		self.grid:CommitFocus();
-		return self.available and self.grid:HasChanges();
+		return self.available and (self.grid:HasChanges() or self.grid:HasPendingEdit());
 	end;
 
 	page.UpdateState = function(self)

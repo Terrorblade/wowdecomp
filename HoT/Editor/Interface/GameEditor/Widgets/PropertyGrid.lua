@@ -1329,6 +1329,16 @@ function Grid:CommitFocus()
 	end
 end
 
+function Grid:HasPendingEdit()
+	for _, row in pairs(self.rowsByColumn) do
+		if ( row.edit:HasFocus() and row.edit:GetText() ~= row.shownText ) then
+			return true;
+		end
+	end
+
+	return false;
+end
+
 function Grid:HasChanges()
 	local _, count = self:GetChanges();
 	return count > 0;

@@ -71,7 +71,9 @@ static int32_t Script_PlaySoundFile(lua_State* L) {
         return 0;
     }
 
-    SI2::PlaySoundFile(filename, 4);
+    // HoT: adds PlaySoundFile(file, volume), volume 0 to 1. A non-number second argument is ignored.
+    float volume = lua_isnumber(L, 2) ? static_cast<float>(lua_tonumber(L, 2)) : 1.0f;
+    SI2::PlaySoundFile(filename, 4, volume);
     lua_pushnumber(L, 1.0);
     return 1;
 }

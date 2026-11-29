@@ -229,7 +229,8 @@ class SI2 {
     static int32_t PlayMissedSound(bool oneHand, const C3Vector* position, int32_t self);
     static void PlayParrySound(const CGUnitVirtualItem* weapon, const CGUnitVirtualItem* defender, int32_t crit, const C3Vector* position, int32_t self);
     static int32_t PlaySheatheSound(const CGUnitVirtualItem* item, int32_t sheathe, const C3Vector* position, int32_t self);
-    static int32_t PlaySoundFile(const char* filename, int32_t group);
+    // HoT: volume scales the sound, 0 to 1.
+    static int32_t PlaySoundFile(const char* filename, int32_t group, float volume = 1.0f);
     static int32_t PlaySoundKit(const char* name, const C3Vector* position, SE2SoundKitObject* object, SE2SoundKitProperties* properties);
     static void PlayVocalErrorSound(int32_t error);
     static void PlaySpellFizzleSound(uint32_t spellId, const void* object);

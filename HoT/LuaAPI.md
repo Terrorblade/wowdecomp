@@ -63,6 +63,7 @@ This document lists the Lua functions and events that the HoT client adds to the
 | Quest log functions | The quest log has 100 slots instead of 25. |
 | `CheckInbox()` | The 60 second throttle has been removed. |
 | `GetBankSlotCost()` | Always returns 0. Barber shop and guild tabard costs are also 0. |
+| `PlaySoundFile(file [, volume])` | Accepts an optional `volume` from 0 to 1 (clamped) that scales the sound before the Sound and Master volume settings apply. A non-number second argument is ignored, so stock calls behave as before. |
 
 Other behavior changes:
 - The loot window no longer closes when the player moves. It closes when the player is more than 45 yards from the loot target. This is controlled by the `lootStayOpenWhileMoving` cvar.

@@ -449,7 +449,7 @@ void SI2::AIMusicFinished(SESound* sound, void* param) {
 
 // VERIFY: 26708b3b manual
 // OFFSET: 0x004C9110
-int32_t SI2::PlaySoundFile(const char* filename, int32_t group) {
+int32_t SI2::PlaySoundFile(const char* filename, int32_t group, float volume) {
     static CVar* s_enableAllSound = CVar::Lookup("Sound_EnableAllSound");
 
     if (!s_enableAllSound || !s_enableAllSound->m_intValue || CGGameUI::m_inMovie) {
@@ -478,7 +478,8 @@ int32_t SI2::PlaySoundFile(const char* filename, int32_t group) {
         sound->SetUserData(userData);
     }
 
-    sound->SetVolume(1.0f);
+    // HoT: was always 1.0.
+    sound->SetVolume(volume);
     sound->CompleteNonBlockingLoad();
     sound->Play();
 

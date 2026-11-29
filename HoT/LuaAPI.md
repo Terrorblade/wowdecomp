@@ -63,6 +63,7 @@ This document lists the Lua functions and events that the HoT client adds to the
 | Quest log functions | The quest log has 100 slots instead of 25. |
 | `CheckInbox()` | The 60 second throttle has been removed. |
 | `GetBankSlotCost()` | Always returns 0. Barber shop and guild tabard costs are also 0. |
+| `PlaySoundFile(file [, volume])` | Accepts an optional `volume` from 0 to 1 (clamped) that scales the sound before the Sound and Master volume settings apply. A non-number second argument is ignored, so stock calls behave as before. |
 
 Other behavior changes:
 - The loot window no longer closes when the player moves. It closes when the player is more than 45 yards from the loot target. This is controlled by the `lootStayOpenWhileMoving` cvar.
@@ -536,6 +537,23 @@ The group finder cache is cleared when returning to character select.
 |---|---|---|
 | `CustomLfgQueue(role, selections, premadeWait, affix1, affix2, affix3, affix4)` | nothing | Joins the HoT dungeon finder queue. `role` is a number, `selections` is a string, `premadeWait` is enabled only when set to `1`, followed by four affix ids. The format of `selections` is defined by the server. |
 
+### Dungeon finder queue status
+
+The Queue Status panel's view of every queue entry. Other players' entries are anonymous. The server answers at most once every 2 seconds.
+
+| Function | Returns | Description |
+|---|---|---|
+| `RequestLFGQueueStatus()` | nothing | Asks for a fresh snapshot. The response is `HOT_LFG_QUEUE_STATUS_UPDATE`. |
+| `GetLFGQueueStatusSupply()` | players, tanks, healers, damage | Queued players, and how many of them can take each role. A player who picked several roles counts under each. When you are queued, only your queue is counted. |
+| `GetNumLFGQueueStatusEntries()` | count | The number of queue entries (solo players or groups). |
+| `GetLFGQueueStatusEntry(index)` | isYou, queued, compared, wait, itemLevel, range, tankSlots, healerSlots, damageSlots, compat, dungeonCount, shared, eta, numMembers, numNames | `queued` is false while a group has been offered a dungeon. The slot counts are the role limits for the dungeon type, not the roles still missing. `compat` is the size of the best compatible match found so far. `shared` and `eta` are only set when `compared` is true: they are the dungeons in common with your entry and the seconds until the item level ranges overlap. |
+| `GetLFGQueueStatusMember(index, memberIndex)` | roles, class, subClass, name | `roles` is the LFG role mask (2 tank, 4 healer, 8 damage). `name` is empty except in your own entry. |
+| `GetLFGQueueStatusDungeonName(index, nameIndex)` | name | What the entry picked, e.g. "Random Dungeon". The list is empty when the entry picked more than three specific dungeons, so use `dungeonCount` instead. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_LFG_QUEUE_STATUS_UPDATE` | none | A new snapshot has arrived. |
+
 ---
 
 ## Item generation data
@@ -638,6 +656,21 @@ A generic channel between the UI and server-side minigame scripts. The meaning o
 |---|---|---|
 | `HOT_MINIGAME_VALUE` | key, value | Fires once for each key and value pair sent by the server. `value` can be negative. |
 | `HOT_MINIGAME_TEXT` | key, text | A text value sent by the server. |
+
+## Custom tutorials
+
+Custom tutorials use the account tutorial bits 64 to 255, and the server owns the flags. Bit 64 marks an initialised account.
+
+| Function | Returns | Description |
+|---|---|---|
+| `RequestCustomTutorialSync()` | nothing | Asks for the seen flags. The response is `HOT_TUTORIAL_SYNC`. |
+| `IsCustomTutorialSeen(id)` | seen | Whether custom tutorial `id` has been seen, as of the last sync. |
+| `MarkCustomTutorialSeen(id)` | nothing | Flags tutorial `id` (65 to 255) as seen on the server. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_TUTORIAL_SYNC` | isNewAccount | The seen flags arrived. `isNewAccount` is 1 only on the first sync of an account that has no saved tutorial row. |
+| `HOT_TUTORIAL_SHOW` | id | The server wants tutorial `id` shown. It has already been flagged as seen. |
 
 ## Test frame
 

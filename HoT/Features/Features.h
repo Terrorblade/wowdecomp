@@ -94,6 +94,14 @@ namespace HoT::MovementForce {
 Module* GetModule();
 }
 
+namespace HoT::LFGQueueStatus {
+Module* GetModule();
+}
+
+namespace HoT::CustomTutorial {
+Module* GetModule();
+}
+
 namespace HoT::Ping {
 Module* GetModule();
 }

@@ -63,6 +63,8 @@ std::vector<Module*>& Modules() {
         LootWindow::GetModule(),
         Minigame::GetModule(),
         MovementForce::GetModule(),
+        LFGQueueStatus::GetModule(),
+        CustomTutorial::GetModule(),
         Ping::GetModule(),
         PlayerSettings::GetModule(),
         QuestLog::GetModule(),

@@ -10,17 +10,11 @@
 
 namespace HoT::Feast {
 
-struct Serving {
-    uint32_t item = 0;
-    uint32_t spell = 0;
-    std::string summary;
-};
-
 static uint64_t s_guid = 0;
 static std::string s_name;
 static uint32_t s_charges = 0;
 static uint32_t s_maxCharges = 0;
-static std::vector<Serving> s_servings;
+static std::vector<uint32_t> s_servings;
 
 static void Reset() {
     s_guid = 0;
@@ -59,13 +53,8 @@ static int32_t Packet_SMSG_FEAST_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
         uint32_t count = packet.GetUInt8();
         s_servings.reserve(count);
 
-        for (uint32_t i = 0; i < count && packet.CanRead(8); i++) {
-            Serving serving;
-            serving.item = packet.GetUInt32();
-            serving.spell = packet.GetUInt32();
-            packet.GetString(text, sizeof(text));
-            serving.summary = text;
-            s_servings.push_back(std::move(serving));
+        for (uint32_t i = 0; i < count && packet.CanRead(4); i++) {
+            s_servings.push_back(packet.GetUInt32());
         }
     }
 
@@ -109,11 +98,8 @@ static int32_t Script_GetFeastServingInfo(lua_State* L) {
         return 0;
     }
 
-    const Serving& serving = s_servings[index - 1];
-    lua_pushnumber(L, serving.item);
-    lua_pushnumber(L, serving.spell);
-    lua_pushstring(L, serving.summary.c_str());
-    return 3;
+    lua_pushnumber(L, s_servings[index - 1]);
+    return 1;
 }
 
 static int32_t Script_SelectFeastServing(lua_State* L) {

@@ -679,7 +679,7 @@ A raid feast opens a window listing its servings in place of a gossip menu. The 
 | Function | Returns | Description |
 |---|---|---|
 | `GetFeastInfo()` | name, charges, maxCharges, numServings | The open feast, or nothing when no feast is open or the feast object is gone. |
-| `GetFeastServingInfo(index)` | itemId, spellId, summary | Serving `index` (1-based). `itemId` is the dish shown, `spellId` the buff it serves and `summary` a short stat line. |
+| `GetFeastServingInfo(index)` | itemId | The dish for serving `index` (1-based). Its item tooltip describes the buff it serves. |
 | `SelectFeastServing(index)` | nothing | Takes serving `index` from the open feast. The server answers with `HOT_FEAST_CLOSE`. |
 | `CloseFeast()` | nothing | Forgets the open feast on the client. Call it when the window hides. |
 

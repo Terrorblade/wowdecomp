@@ -103,6 +103,8 @@ static const char* s_events[] = {
     "HOT_LFG_QUEUE_STATUS_UPDATE",
     "HOT_TUTORIAL_SYNC",
     "HOT_TUTORIAL_SHOW",
+    "HOT_FEAST_OPEN",
+    "HOT_FEAST_CLOSE",
 };
 
 void RegisterEvents() {

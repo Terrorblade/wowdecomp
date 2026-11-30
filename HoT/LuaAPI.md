@@ -672,6 +672,22 @@ Custom tutorials use the account tutorial bits 64 to 255, and the server owns th
 | `HOT_TUTORIAL_SYNC` | isNewAccount | The seen flags arrived. `isNewAccount` is 1 only on the first sync of an account that has no saved tutorial row. |
 | `HOT_TUTORIAL_SHOW` | id | The server wants tutorial `id` shown. It has already been flagged as seen. |
 
+## Feasts
+
+A raid feast opens a window listing its servings in place of a gossip menu. The server sends the list when the feast is used and closes it after a serving is taken or when the feast is out of reach.
+
+| Function | Returns | Description |
+|---|---|---|
+| `GetFeastInfo()` | name, charges, maxCharges, numServings | The open feast, or nothing when no feast is open or the feast object is gone. |
+| `GetFeastServingInfo(index)` | itemId, spellId, summary | Serving `index` (1-based). `itemId` is the dish shown, `spellId` the buff it serves and `summary` a short stat line. |
+| `SelectFeastServing(index)` | nothing | Takes serving `index` from the open feast. The server answers with `HOT_FEAST_CLOSE`. |
+| `CloseFeast()` | nothing | Forgets the open feast on the client. Call it when the window hides. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_FEAST_OPEN` | numServings | A feast was used and its servings arrived. |
+| `HOT_FEAST_CLOSE` | none | The server closed the feast window, after a serving or because the feast is gone or out of reach. |
+
 ## Test frame
 
 A server-driven test frame.

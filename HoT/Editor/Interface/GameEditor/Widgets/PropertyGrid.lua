@@ -696,6 +696,8 @@ function GameEditor_EditFlags(title, flags, value, onChange, bitCount)
 	window:SetTitle(title or "Flags");
 	window.value = tonumber(value) or 0;
 	window.onChange = onChange;
+	window.grid = nil;
+	window.column = nil;
 
 	local byBit = {};
 
@@ -953,6 +955,11 @@ local function RefreshRow(grid, row)
 		row.edit:SetTextColor(NOGGIT_COLOR_TEXT[1], NOGGIT_COLOR_TEXT[2], NOGGIT_COLOR_TEXT[3]);
 	end
 
+	if ( flagsWindow and flagsWindow.grid == grid and flagsWindow.column == row.column and flagsWindow:IsShown() ) then
+		flagsWindow.value = tonumber(grid.values[row.column]) or 0;
+		FlagsRefresh();
+	end
+
 	if ( Changed(grid, row.column) ) then
 		row.bg:SetTexture(NOGGIT_COLOR_ACCENT[1], NOGGIT_COLOR_ACCENT[2], NOGGIT_COLOR_ACCENT[3], 0.22);
 	else
@@ -1030,6 +1037,8 @@ local function OpenPicker(grid, row)
 		GameEditor_EditFlags(title, flags, tonumber(grid.values[column]) or 0, function(value)
 			grid:SetValue(column, value);
 		end);
+		flagsWindow.grid = grid;
+		flagsWindow.column = column;
 		return;
 	end
 

@@ -85,6 +85,12 @@ local function CurrentValues()
 end
 
 local function SaveTemplate()
+	for index = 1, #TABS do
+		if ( pages[index] ) then
+			pages[index].grid:CommitFocus();
+		end
+	end
+
 	local _, count = TemplateChanges();
 
 	if ( count == 0 and not I.IsNew() ) then

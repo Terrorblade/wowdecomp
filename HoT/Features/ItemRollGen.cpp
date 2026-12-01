@@ -1091,9 +1091,12 @@ bool ComputeRanges(const GenConfig& config, const GenSeeds& seeds, const ItemSta
         return false;
     }
 
+    GenSeeds baseSeeds = seeds;
+    baseSeeds.m_honeLevel = 0;
+
     Replay natural(config, seeds, stats, ROLL_BIAS_NONE);
-    Replay low(config, seeds, stats, ROLL_BIAS_LOW);
-    Replay high(config, seeds, stats, ROLL_BIAS_HIGH);
+    Replay low(config, baseSeeds, stats, ROLL_BIAS_LOW);
+    Replay high(config, baseSeeds, stats, ROLL_BIAS_HIGH);
 
     if (!natural.Run() || !low.Run() || !high.Run()) {
         return false;

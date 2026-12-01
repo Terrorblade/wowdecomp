@@ -4704,6 +4704,10 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
                 }
             }
 
+            if (rolls && i < HoT::ItemRolls::NUM_DAMAGES && rolls->m_hasDamage[i] && stats->m_class != ITEM_CLASS_PROJECTILE && minDamage != maxDamage) {
+                HoT::ItemRolls::AppendDamageRange(text, sizeof(text), rolls->m_damage[i]);
+            }
+
             if (!first || stats->m_class != ITEM_CLASS_WEAPON) {
                 speed[0] = '\0';
             } else {
@@ -6712,6 +6716,16 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
     }
 
     AddItemLevelLines(this, stats, player, distribution, displayedLevel);
+
+    if (rolls) {
+        if (rolls->m_statGroup[0]) {
+            this->AddLine(rolls->m_statGroup, nullptr, textColor, textColor, 0);
+        }
+
+        if (rolls->m_unavailable) {
+            this->AddLine(FrameScript_GetText("ITEM_ROLL_RANGES_UNAVAILABLE", -1, GENDER_NOT_APPLICABLE), nullptr, grayColor, grayColor, 0);
+        }
+    }
 
     if (!socketPreview) {
         AddItemRequirementLines(this, stats, player, itemId, requester);

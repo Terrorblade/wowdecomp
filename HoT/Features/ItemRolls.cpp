@@ -16,6 +16,7 @@ namespace HoT::ItemRolls {
 static const uint32_t ITEM_QUERY_NOT_FOUND = 0x80000000;
 static const char* const RANGE_FORMAT = " |cff808080(%d - %d)|r";
 static const char* const RANGE_FORMAT_FLOAT = " |cff808080(%.1f - %.1f)|r";
+static const char* const DAMAGE_RANGE_FORMAT = " |cff808080(%d-%d / %d-%d)|r";
 
 struct Entry {
     GenSeeds m_seeds;
@@ -38,7 +39,7 @@ static bool IsAltDown() {
 }
 
 static bool HasAny(const Ranges& ranges) {
-    if (ranges.m_hasArmor || ranges.m_hasBlock || ranges.m_numStats) {
+    if (ranges.m_unavailable || ranges.m_statGroup[0] || ranges.m_hasArmor || ranges.m_hasBlock || ranges.m_numStats) {
         return true;
     }
 
@@ -68,11 +69,23 @@ static void Compute(int32_t itemId, Entry& entry) {
         return;
     }
 
-    Ranges ranges;
-    bool computed = ComputeRanges(s_config, entry.m_seeds, stats, ranges);
+    Ranges ranges = {};
+
+    if (entry.m_seeds.m_rollAvailable) {
+        ComputeRanges(s_config, entry.m_seeds, stats, ranges);
+    } else {
+        ranges.m_unavailable = true;
+    }
+
+    auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
+
+    if (group != s_config.m_groups.end() && !group->second.m_name.empty()) {
+        SStrCopy(ranges.m_statGroup, group->second.m_name.c_str(), sizeof(ranges.m_statGroup));
+    }
+
     entry.m_ranges = ranges;
     entry.m_ranges.m_version = s_nextVersion++;
-    entry.m_empty = !computed || !HasAny(ranges);
+    entry.m_empty = !HasAny(ranges);
     entry.m_computed = true;
     entry.m_computedConfig = s_config.m_version;
 }
@@ -141,6 +154,22 @@ void AppendRange(char* text, uint32_t size, float min, float max) {
 
     if (length + 1 < size) {
         SStrPrintf(text + length, size - length, RANGE_FORMAT_FLOAT, static_cast<double>(min), static_cast<double>(max));
+    }
+}
+
+static int32_t RoundDamageMin(float value) {
+    return static_cast<int32_t>(value <= 0.0f ? value - 0.99995f : value);
+}
+
+static int32_t RoundDamageMax(float value) {
+    return static_cast<int32_t>(value > 0.0f ? value + 0.99995f : value);
+}
+
+void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage) {
+    uint32_t length = static_cast<uint32_t>(SStrLen(text));
+
+    if (length + 1 < size) {
+        SStrPrintf(text + length, size - length, DAMAGE_RANGE_FORMAT, RoundDamageMin(damage.m_lowMin), RoundDamageMin(damage.m_highMin), RoundDamageMax(damage.m_lowMax), RoundDamageMax(damage.m_highMax));
     }
 }
 
@@ -213,6 +242,9 @@ static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint3
 
         ReadStats(packet, group.m_primaryStats);
         ReadStats(packet, group.m_secondaryStats);
+        char name[STAT_GROUP_NAME_SIZE];
+        packet.GetString(name, sizeof(name));
+        group.m_name = name;
         int32_t id = group.m_id;
         config.m_groups[id] = std::move(group);
     }
@@ -264,6 +296,15 @@ static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint3
         return 1;
     }
 
+    if (s_config.m_loaded && s_config.m_version != config.m_version) {
+        for (auto& [id, entry] : s_entries) {
+            if (entry.m_received) {
+                entry.m_stale = true;
+                entry.m_computed = false;
+            }
+        }
+    }
+
     config.m_loaded = true;
     s_config = std::move(config);
     return 1;
@@ -287,6 +328,7 @@ static int32_t Packet_SMSG_ITEM_ROLL_SEEDS(void* param, NETMESSAGE msgId, uint32
             seeds.m_legendaryId = packet.GetUInt32();
             seeds.m_uniqueId = packet.GetUInt32();
             seeds.m_honeLevel = packet.GetUInt32();
+            seeds.m_rollAvailable = packet.GetUInt8() != 0;
 
             uint32_t additionalCount = packet.ClampCount(packet.GetUInt8(), 4);
 

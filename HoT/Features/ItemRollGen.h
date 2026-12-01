@@ -2,6 +2,7 @@
 #define HOT_FEATURES_ITEMROLLGEN_H
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #include "HoT/Features/ItemRolls.h"
@@ -18,6 +19,7 @@ struct GenGroup {
     float m_armorMods[4];
     std::vector<uint32_t> m_primaryStats;
     std::vector<uint32_t> m_secondaryStats;
+    std::string m_name;
 };
 
 struct GenLegendary {
@@ -87,6 +89,7 @@ struct GenSeeds {
     uint32_t m_legendaryId;
     uint32_t m_uniqueId;
     uint32_t m_honeLevel;
+    bool m_rollAvailable;
     std::vector<uint32_t> m_additionalStats;
 };
 

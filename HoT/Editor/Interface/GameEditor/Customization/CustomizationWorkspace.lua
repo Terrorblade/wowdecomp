@@ -63,7 +63,24 @@ local function Save()
 end
 
 local function Revert()
+	local fresh = {};
+
+	for _, doc in ipairs(store:Dirty()) do
+		if ( doc.isNew ) then
+			table.insert(fresh, doc);
+		end
+	end
+
 	store:ConfirmRevert(function()
+		-- A reverted new row stays in the client, race 0 takes it off every character.
+		for _, doc in ipairs(fresh) do
+			ME.Quiet("DbcEditor_ApplyLocal", doc.tableName, doc.id, { m_raceID = 0 });
+		end
+
+		if ( #fresh > 0 ) then
+			store:Changed();
+		end
+
 		GameEditor_Notify("Reverted the unsaved CharSections and hair geoset rows", "ok");
 	end);
 end
@@ -500,6 +517,74 @@ local function NewHairGeoset()
 	CE.Changed();
 end
 
+local function Discover()
+	local found = CE.Discover(state.race, state.sex);
+
+	if ( not found ) then
+		GameEditor_Notify("Discovery failed", "error");
+		return;
+	end
+
+	local rows, hair, facial = 0, 0, 0;
+
+	for _, section in ipairs(CE.TABS) do
+		for _, item in ipairs(CE.Candidates(state.race, state.sex, section)) do
+			if ( item.candidate == "row" ) then
+				rows = rows + 1;
+			elseif ( item.candidate == "hair" ) then
+				hair = hair + 1;
+			else
+				facial = facial + 1;
+			end
+		end
+	end
+
+	local text = format("%s %s: %d texture set%s with no row, %d unused hair geoset%s, %d unused facial geoset%s", DE.RaceName(state.race), CE.SEXES[state.sex] or "?",
+		rows, rows == 1 and "" or "s", hair, hair == 1 and "" or "s", facial, facial == 1 and "" or "s");
+
+	if ( not found.skinRead ) then
+		text = text..format(", could not read the geosets of %s", found.model ~= "" and found.model or "the race model");
+	end
+
+	GameEditor_Notify(text, (rows + hair + facial) > 0 and "ok" or "info");
+	CE.Changed();
+end
+
+local function SelectCreated(doc, section, variation, color)
+	if ( doc ) then
+		state.rowId = doc.id;
+		CE.ShowRow({ section = section, variation = variation, color = color });
+	end
+
+	CE.Changed();
+end
+
+local function AddCandidate(item)
+	if ( item.candidate == "row" ) then
+		local doc = CE.AddCandidates(state.race, state.sex, { item });
+		GameEditor_Notify(format("CharSections %d made from the files on disk, it is not on the server until you save", doc.id), "info");
+		SelectCreated(doc, item.section, item.variation, item.color);
+	elseif ( item.candidate == "hair" ) then
+		local variation, doc = CE.AddHairStyle(state.race, state.sex, item.geoset);
+		GameEditor_Notify(format("Hair style %d made for geoset %d with every color of the fullest style, nothing is on the server until you save", variation, item.geoset), "info");
+		SelectCreated(doc, CE.HAIR, variation, doc and Num(doc.values.m_colorIndex) or 0);
+	else
+		GameEditor_Notify(format("CharacterFacialHairStyles is read only here, add a row with %s %d on the server to use geoset %d", CE.FACIAL_SLOTS[item.slot] or "?", item.value, item.geoset), "info");
+	end
+end
+
+local function AddAllFound()
+	local doc, count = CE.AddCandidates(state.race, state.sex, CE.Candidates(state.race, state.sex, state.section));
+
+	if ( count == 0 ) then
+		GameEditor_Notify("Nothing found for this section, press Discover first", "info");
+		return;
+	end
+
+	GameEditor_Notify(format("Made %d %s row%s from the files on disk, nothing is on the server until you save", count, string.lower(CE.SECTIONS[state.section] or ""), count == 1 and "" or "s"), "info");
+	SelectCreated(doc, state.section, Num(doc.values.m_variationIndex), Num(doc.values.m_colorIndex));
+end
+
 local FACIAL_GEOSETS = { "Beard (group 1)", "Moustache (group 3)", "Sideburns (group 2)", "Jewelry (group 16)", "Eye effect (group 17)" };
 
 local function BuildRowForm(page)
@@ -699,6 +784,13 @@ local function BuildSections(parent)
 		row.tags:SetWidth(144);
 		NoggitText_SetColor(row.tags, NOGGIT_COLOR_DISABLED);
 	end, function(row, item)
+		if ( item.candidate ) then
+			row.id:SetText(item.candidate == "facial" and "" or "|cff60d060new|r");
+			row.text:SetText(CE.CandidateText(item));
+			row.tags:SetText(item.candidate == "facial" and "read only" or "click to add");
+			return;
+		end
+
 		local doc = store:Find("CharSections", item.id);
 		local dirty = doc and store:IsDirty(doc);
 		row.id:SetText((dirty and "|cffffcc00*|r" or "")..item.id);
@@ -709,11 +801,16 @@ local function BuildSections(parent)
 	panel.list:SetPoint("TOPLEFT", panel.tabs.tabs[1], "BOTTOMLEFT", 0, -6);
 	panel.list:SetPoint("RIGHT", panel, "RIGHT", -6, 0);
 	panel.list.onSelect = function(item)
+		if ( item.candidate ) then
+			AddCandidate(item);
+			return;
+		end
+
 		state.rowId = item.id;
 		CE.ShowRow(item);
 		CE.Changed();
 	end;
-	Common.Tooltip(panel.list, "Click a row to edit it and see it on the preview");
+	Common.Tooltip(panel.list, "Click a row to edit it and see it on the preview. Green rows were found by Discover, clicking one makes an unsaved row for it");
 
 	local actions = CreateFrame("Frame", NoggitUI_NewName("GameEditorCustomizationActions"), panel);
 	actions:SetHeight(22);
@@ -724,6 +821,10 @@ local function BuildSections(parent)
 	newColor:SetPoint("LEFT", actions, "LEFT", 0, 0);
 	local newVariation = Common.Button(actions, "New variation", 100, function() NewRow("variation"); end, "Copy the selected row as the next free variation");
 	newVariation:SetPoint("LEFT", newColor, "RIGHT", 4, 0);
+	local discover = Common.Button(actions, "Discover", 76, Discover, "Look for texture sets on disk with no CharSections row and model geosets no style uses, for this race and sex. Stock models only, HD art comes from the manifest");
+	discover:SetPoint("LEFT", newVariation, "RIGHT", 10, 0);
+	local addAll = Common.Button(actions, "Add found", 84, AddAllFound, "Make unsaved rows for every texture set Discover found in this section");
+	addAll:SetPoint("LEFT", discover, "RIGHT", 4, 0);
 	local looks = Common.Button(actions, "Looks", 60, function() GameEditor_SetWorkspace("customization", "looks"); end, "Open the look tool with this look to try it on units in the world");
 	looks:SetPoint("RIGHT", actions, "RIGHT", 0, 0);
 
@@ -772,13 +873,26 @@ local function BuildSections(parent)
 			end
 		end
 
-		NoggitListBox_SetItems(self.list, rows, true);
+		local items = {};
+
+		for _, row in ipairs(rows) do
+			table.insert(items, row);
+		end
+
+		local candidates = CE.Candidates(state.race, state.sex, state.section);
+
+		for _, item in ipairs(candidates) do
+			table.insert(items, item);
+		end
+
+		NoggitListBox_SetItems(self.list, items, true);
 		self.list.selected = selected;
 		NoggitListBox_Refresh(self.list);
 
 		ShowPreview(self);
 		page:Refresh(doc, hiddenBy);
-		self.RefreshBar(format("%d %s rows for %s %s", #rows, string.lower(CE.SECTIONS[state.section] or ""), DE.RaceName(state.race), CE.SEXES[state.sex] or "?"));
+		self.RefreshBar(format("%d %s rows for %s %s%s", #rows, string.lower(CE.SECTIONS[state.section] or ""), DE.RaceName(state.race), CE.SEXES[state.sex] or "?",
+			#candidates > 0 and format(", |cff60d060%d found|r", #candidates) or ""));
 	end;
 
 	panel:SetScript("OnShow", function(self) self:Refresh(); end);
@@ -809,6 +923,8 @@ local function BuildMenus()
 			separator,
 			{ text = "New color row", onClick = function() NewRow("color"); end },
 			{ text = "New variation row", onClick = function() NewRow("variation"); end },
+			{ text = "Discover rows and geosets", onClick = Discover },
+			{ text = "Add every found row in this section", onClick = AddAllFound },
 			{ text = "Save", shortcut = "Ctrl+S", onClick = Save },
 			{ text = "Revert", onClick = Revert },
 		},

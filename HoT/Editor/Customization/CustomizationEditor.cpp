@@ -1,11 +1,15 @@
 #include "HoT/Editor/Customization/CustomizationEditor.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+#include "Engine/Source/Model2/M2Data.h"
 #include "HoT/DB/Refresh.h"
+#include "HoT/Editor/Model/ModelFiles.h"
 #include "HoT/Game/Session.h"
 #include "HoT/Lua/Script.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
@@ -17,6 +21,7 @@
 #include "WoW/Source/DB/Rec/ChrRacesRec.h"
 #include "WoW/Source/DB/Rec/CreatureDisplayInfoExtraRec.h"
 #include "WoW/Source/DB/Rec/CreatureDisplayInfoRec.h"
+#include "WoW/Source/DB/Rec/CreatureModelDataRec.h"
 #include "WoW/Source/Glue/ComponentData.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
@@ -448,6 +453,412 @@ static int32_t Script_SetIgnoreBake(lua_State* L) {
     return 0;
 }
 
+// Discovery -----------------------------------------------------------------------------------------------------------
+
+static constexpr int32_t kProbeMinimum = 16;
+static constexpr int32_t kProbeSlack = 10;
+static constexpr int32_t kProbeMaximum = 99;
+static constexpr int32_t kDefaultTemplateWeight = 0;
+
+struct SlotTemplates {
+    // {v} and {c} in place of the numbers, weighted by how many rows name the texture that way.
+    std::vector<std::pair<std::string, int32_t>> m_full;
+    // The row's own variation written out and {c}, with every variation that names it that way.
+    std::vector<std::pair<std::string, std::set<int32_t>>> m_perVariation;
+    int32_t m_rowsWithTexture = 0;
+    bool m_defaultPrimary = false;
+
+    void AddFull(const std::string& text, int32_t weight) {
+        for (auto& entry : m_full) {
+            if (entry.first == text) {
+                entry.second += weight;
+                return;
+            }
+        }
+
+        m_full.emplace_back(text, weight);
+    }
+
+    void AddPerVariation(const std::string& text, int32_t variation) {
+        for (auto& entry : m_perVariation) {
+            if (entry.first == text) {
+                entry.second.insert(variation);
+                return;
+            }
+        }
+
+        m_perVariation.emplace_back(text, std::set<int32_t>{ variation });
+    }
+};
+
+static bool IsDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+// Blizzard names end in NN_CC with CC the color. full gets {v} too when NN is the row's variation, hair textures number theirs apart from the style.
+static bool TemplateOf(const std::string& path, int32_t variation, int32_t color, std::string& full, std::string& perVariation) {
+    size_t slash = path.find_last_of("\\/");
+    size_t start = slash == std::string::npos ? 0 : slash + 1;
+
+    if (path.size() < start + 5) {
+        return false;
+    }
+
+    for (size_t i = path.size() - 5;; i--) {
+        bool pair = IsDigit(path[i]) && IsDigit(path[i + 1]) && path[i + 2] == '_' && IsDigit(path[i + 3]) && IsDigit(path[i + 4]);
+        bool bounded = (i == start || !IsDigit(path[i - 1])) && (i + 5 == path.size() || !IsDigit(path[i + 5]));
+
+        if (pair && bounded) {
+            int32_t a = (path[i] - '0') * 10 + (path[i + 1] - '0');
+            int32_t b = (path[i + 3] - '0') * 10 + (path[i + 4] - '0');
+
+            if (b != color) {
+                return false;
+            }
+
+            std::string head = path.substr(0, i);
+            std::string tail = "_{c}" + path.substr(i + 5);
+            perVariation = head + path.substr(i, 2) + tail;
+            full = a == variation ? head + "{v}" + tail : perVariation;
+            return true;
+        }
+
+        if (i == start) {
+            return false;
+        }
+    }
+}
+
+static bool IsPrimary(const std::string& text) {
+    return text.find("{v}") != std::string::npos && text.find("{c}") != std::string::npos;
+}
+
+static std::string Expand(std::string text, int32_t variation, int32_t color) {
+    char number[8];
+
+    for (const auto& token : { std::make_pair(std::string("{v}"), variation), std::make_pair(std::string("{c}"), color) }) {
+        SStrPrintf(number, sizeof(number), "%02d", token.second);
+
+        for (size_t at = text.find(token.first); at != std::string::npos; at = text.find(token.first, at)) {
+            text.replace(at, token.first.size(), number);
+        }
+    }
+
+    return text;
+}
+
+static bool TextureFileExists(const std::string& path, std::unordered_map<std::string, bool>& cache) {
+    auto it = cache.find(path);
+
+    if (it != cache.end()) {
+        return it->second;
+    }
+
+    bool exists = Model::Files::GameFileExists(path);
+
+    if (!exists && Model::Files::StripExtension(path) == path) {
+        exists = Model::Files::GameFileExists(path + ".blp");
+    }
+
+    cache.emplace(path, exists);
+    return exists;
+}
+
+// Stock naming for a race with no rows to learn from. Skin, face and underwear sit in the sex folder, hair and facial hair in the race folder.
+static void AddDefaultTemplates(int32_t section, const char* raceFolder, int32_t sex, SlotTemplates* slots) {
+    if (!raceFolder || !*raceFolder) {
+        return;
+    }
+
+    std::string race = raceFolder;
+    std::string gender = sex == 1 ? "Female" : "Male";
+    std::string sexBase = "Character\\" + race + "\\" + gender + "\\" + race + gender;
+    std::string raceBase = "Character\\" + race + "\\";
+    std::string names[CharSectionsRec::COUNT];
+    int32_t primary = -1;
+
+    switch (section) {
+        case CHARTEXTUREVAR_SKIN:
+            names[0] = sexBase + "Skin{v}_{c}.blp";
+            names[1] = sexBase + "Skin{v}_{c}_Extra.blp";
+            primary = 0;
+            break;
+        case CHARTEXTUREVAR_FACE:
+            names[0] = sexBase + "FaceLower{v}_{c}.blp";
+            names[1] = sexBase + "FaceUpper{v}_{c}.blp";
+            break;
+        case CHARTEXTUREVAR_FACIALHAIR:
+            names[0] = raceBase + "FacialLowerHair{v}_{c}.blp";
+            names[1] = raceBase + "FacialUpperHair{v}_{c}.blp";
+            break;
+        case CHARTEXTUREVAR_HAIR:
+            names[0] = raceBase + "Hair{v}_{c}.blp";
+            names[1] = raceBase + "ScalpLowerHair{v}_{c}.blp";
+            names[2] = raceBase + "ScalpUpperHair{v}_{c}.blp";
+            break;
+        case VARIATION_UNDERWEAR:
+            names[0] = sexBase + "NakedPelvisSkin{v}_{c}.blp";
+            names[1] = sexBase + "NakedTorsoSkin{v}_{c}.blp";
+            break;
+        default:
+            return;
+    }
+
+    for (int32_t slot = 0; slot < CharSectionsRec::COUNT; slot++) {
+        if (!names[slot].empty()) {
+            slots[slot].AddFull(names[slot], kDefaultTemplateWeight);
+            slots[slot].m_defaultPrimary = primary < 0 || primary == slot;
+        }
+    }
+}
+
+static void PushDiscoveredSections(lua_State* L, int32_t race, int32_t sex, const char* raceFolder) {
+    lua_newtable(L);
+    int32_t index = 0;
+    std::unordered_map<std::string, bool> exists;
+
+    for (int32_t section = 0; section < CHARTEXTUREVARIATIONS_NUM; section++) {
+        SlotTemplates slots[CharSectionsRec::COUNT];
+        std::set<std::pair<int32_t, int32_t>> taken;
+        int32_t rows = 0;
+        int32_t maxVariation = 0;
+        int32_t maxColor = 0;
+
+        for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; i++) {
+            CharSectionsRec* rec = &g_charSectionsDB.m_records[i];
+
+            if (rec->m_raceID != race || rec->m_sexID != sex || rec->m_baseSection != section) {
+                continue;
+            }
+
+            rows++;
+            taken.insert({ rec->m_variationIndex, rec->m_colorIndex });
+            maxVariation = std::max(maxVariation, rec->m_variationIndex);
+            maxColor = std::max(maxColor, rec->m_colorIndex);
+
+            for (int32_t slot = 0; slot < CharSectionsRec::COUNT; slot++) {
+                const char* texture = rec->m_textureName[slot];
+                std::string full;
+                std::string perVariation;
+
+                if (texture && *texture) {
+                    slots[slot].m_rowsWithTexture++;
+
+                    if (TemplateOf(texture, rec->m_variationIndex, rec->m_colorIndex, full, perVariation)) {
+                        slots[slot].AddFull(full, 1);
+                        slots[slot].AddPerVariation(perVariation, rec->m_variationIndex);
+                    }
+                }
+            }
+        }
+
+        if (rows == 0) {
+            AddDefaultTemplates(section, raceFolder, sex, slots);
+        }
+
+        // New variations only come from a slot where nearly every row names its texture by variation and color, faces for one.
+        std::vector<std::string> primaries;
+
+        for (SlotTemplates& slot : slots) {
+            std::sort(slot.m_full.begin(), slot.m_full.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+
+            for (const auto& entry : slot.m_full) {
+                bool learned = rows > 0 && slot.m_rowsWithTexture > 0 && entry.second * 10 >= slot.m_rowsWithTexture * 9;
+                bool fallback = rows == 0 && slot.m_defaultPrimary;
+
+                if (IsPrimary(entry.first) && (learned || fallback)) {
+                    primaries.push_back(entry.first);
+                }
+            }
+        }
+
+        bool fixedVariation = section == CHARTEXTUREVAR_SKIN || section == VARIATION_UNDERWEAR;
+        int32_t variations = fixedVariation ? 0 : std::min(std::max(maxVariation + kProbeSlack, kProbeMinimum), kProbeMaximum);
+        int32_t colors = std::min(std::max(maxColor + kProbeSlack, kProbeMinimum), kProbeMaximum);
+        std::set<std::pair<int32_t, int32_t>> found;
+
+        auto probe = [&](const std::string& pattern, int32_t v, int32_t c) {
+            if (!taken.count({ v, c }) && !found.count({ v, c }) && TextureFileExists(Expand(pattern, v, c), exists)) {
+                found.insert({ v, c });
+            }
+        };
+
+        for (const std::string& pattern : primaries) {
+            for (int32_t v = 0; v <= variations; v++) {
+                for (int32_t c = 0; c <= colors; c++) {
+                    probe(pattern, v, c);
+                }
+            }
+        }
+
+        // New colors of the variations that exist, through each variation's own texture names.
+        for (SlotTemplates& slot : slots) {
+            for (const auto& entry : slot.m_perVariation) {
+                for (int32_t v : entry.second) {
+                    for (int32_t c = 0; c <= colors; c++) {
+                        probe(entry.first, v, c);
+                    }
+                }
+            }
+        }
+
+        for (const auto& slotKey : found) {
+            lua_createtable(L, 0, 6);
+            SetNumber(L, "section", section);
+            SetNumber(L, "variation", slotKey.first);
+            SetNumber(L, "color", slotKey.second);
+            SetBool(L, "guessed", rows == 0);
+            lua_createtable(L, CharSectionsRec::COUNT, 0);
+            int32_t filled = 0;
+
+            for (int32_t slot = 0; slot < CharSectionsRec::COUNT; slot++) {
+                std::vector<std::string> tries;
+
+                for (const auto& entry : slots[slot].m_perVariation) {
+                    if (entry.second.count(slotKey.first)) {
+                        tries.push_back(entry.first);
+                    }
+                }
+
+                for (const auto& entry : slots[slot].m_full) {
+                    tries.push_back(entry.first);
+                }
+
+                std::string texture;
+
+                for (const std::string& pattern : tries) {
+                    std::string candidate = Expand(pattern, slotKey.first, slotKey.second);
+
+                    if (TextureFileExists(candidate, exists)) {
+                        texture = candidate;
+                        filled++;
+                        break;
+                    }
+                }
+
+                lua_pushstring(L, texture.c_str());
+                lua_rawseti(L, -2, slot + 1);
+            }
+
+            lua_setfield(L, -2, "textures");
+            SetNumber(L, "found", filled);
+            lua_rawseti(L, -2, ++index);
+        }
+    }
+}
+
+static bool ReadSkinGeosets(const std::string& modelPath, std::set<int32_t>& geosets) {
+    static constexpr uint32_t kSkinMagic = 'NIKS';
+    static constexpr size_t kSectionsArray = 0x1C;
+    std::vector<uint8_t> data;
+
+    if (!Model::Files::ReadGameFile(Model::Files::StripExtension(modelPath) + "00.skin", data) || data.size() < kSectionsArray + 8) {
+        return false;
+    }
+
+    uint32_t magic;
+    uint32_t count;
+    uint32_t offset;
+    std::memcpy(&magic, data.data(), 4);
+    std::memcpy(&count, data.data() + kSectionsArray, 4);
+    std::memcpy(&offset, data.data() + kSectionsArray + 4, 4);
+
+    if (magic != kSkinMagic || offset > data.size() || count > (data.size() - offset) / sizeof(M2SkinSectionFile)) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint16_t id;
+        std::memcpy(&id, data.data() + offset + i * sizeof(M2SkinSectionFile), 2);
+        geosets.insert(id);
+    }
+
+    return true;
+}
+
+// Facial hair style slots in CharacterFacialHairStylesRec order, as geoset groups.
+static const int32_t kFacialGroups[CharacterFacialHairStylesRec::COUNT] = { CHARGEOSET_BEARD, CHARGEOSET_MOUSTACHE, CHARGEOSET_SIDEBURN, CHARGEOSET_FACIALJEWELRY, CHARGEOSET_EYEEFFECTS };
+
+static void PushDiscoveredGeosets(lua_State* L, int32_t race, int32_t sex, const std::set<int32_t>& geosets) {
+    std::set<int32_t> usedHair;
+
+    for (int32_t i = 0; i < g_charHairGeosetsDB.m_numRecords; i++) {
+        CharHairGeosetsRec* rec = &g_charHairGeosetsDB.m_records[i];
+
+        if (rec->m_raceID == race && rec->m_sexID == sex) {
+            usedHair.insert(rec->m_geosetID > 0 ? rec->m_geosetID : 1);
+        }
+    }
+
+    lua_newtable(L);
+    int32_t index = 0;
+
+    for (int32_t id : geosets) {
+        if (id >= 1 && id <= LAST_VARIANT && !usedHair.count(id)) {
+            lua_createtable(L, 0, 1);
+            SetNumber(L, "geoset", id);
+            lua_rawseti(L, -2, ++index);
+        }
+    }
+
+    lua_setfield(L, -2, "hair");
+
+    std::set<int32_t> usedFacial[CharacterFacialHairStylesRec::COUNT];
+
+    for (int32_t i = 0; i < g_characterFacialHairStylesDB.m_numRecords; i++) {
+        CharacterFacialHairStylesRec* rec = &g_characterFacialHairStylesDB.m_records[i];
+
+        if (rec->m_raceID == race && rec->m_sexID == sex) {
+            for (int32_t slot = 0; slot < CharacterFacialHairStylesRec::COUNT; slot++) {
+                usedFacial[slot].insert(rec->m_geoset[slot]);
+            }
+        }
+    }
+
+    lua_newtable(L);
+    index = 0;
+
+    for (int32_t slot = 0; slot < CharacterFacialHairStylesRec::COUNT; slot++) {
+        int32_t base = kFacialGroups[slot] * GROUP_SIZE;
+
+        for (int32_t id : geosets) {
+            int32_t value = id - base;
+
+            if (value >= 1 && value <= LAST_VARIANT && !usedFacial[slot].count(value)) {
+                lua_createtable(L, 0, 3);
+                SetNumber(L, "slot", slot + 1);
+                SetNumber(L, "value", value);
+                SetNumber(L, "geoset", id);
+                lua_rawseti(L, -2, ++index);
+            }
+        }
+    }
+
+    lua_setfield(L, -2, "facial");
+}
+
+// CustomizationEditor_Discover(race, sex) -> { model, skinRead, sections = { { section, variation, color, textures, found, guessed } }, hair = { { geoset } }, facial = { { slot, value, geoset } } }.
+// Texture sets on disk with no CharSections row, and stock model geosets no hair or facial hair style uses.
+static int32_t Script_Discover(lua_State* L) {
+    FlushLookups();
+    int32_t race = static_cast<int32_t>(lua_tonumber(L, 1));
+    int32_t sex = static_cast<int32_t>(lua_tonumber(L, 2));
+    ChrRacesRec* raceRec = g_chrRacesDB.GetRecord(race);
+    CreatureDisplayInfoRec* display = g_creatureDisplayInfoDB.GetRecord(RaceDisplayId(race, sex));
+    CreatureModelDataRec* model = display ? g_creatureModelDataDB.GetRecord(display->m_modelID) : nullptr;
+    std::string modelPath = model && model->m_modelName ? model->m_modelName : "";
+    std::set<int32_t> geosets;
+    bool skinRead = !modelPath.empty() && ReadSkinGeosets(modelPath, geosets);
+
+    lua_createtable(L, 0, 5);
+    SetString(L, "model", modelPath.c_str());
+    SetBool(L, "skinRead", skinRead);
+    PushDiscoveredSections(L, race, sex, raceRec ? raceRec->m_clientFileString : nullptr);
+    lua_setfield(L, -2, "sections");
+    PushDiscoveredGeosets(L, race, sex, geosets);
+    return 1;
+}
+
 template <lua_CFunction Function>
 static int32_t Gated(lua_State* L) {
     if (!Session::HasClearance(kRequiredSecurityLevel)) {
@@ -467,6 +878,7 @@ void Apply() {
     Lua::RegisterFunction("CustomizationEditor_GetHairGeosets", Gated<Script_GetHairGeosets>);
     Lua::RegisterFunction("CustomizationEditor_GetFacialHairStyles", Gated<Script_GetFacialHairStyles>);
     Lua::RegisterFunction("CustomizationEditor_SetIgnoreBake", Gated<Script_SetIgnoreBake>);
+    Lua::RegisterFunction("CustomizationEditor_Discover", Gated<Script_Discover>);
 }
 
 static int32_t RebuildDirtyCallback(WOWGUID guid, void* param) {

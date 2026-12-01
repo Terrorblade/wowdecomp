@@ -621,6 +621,172 @@ function CE.Overrides()
 	return ME.Quiet("CustomizationEditor_GetOverrides") or {};
 end
 
+-- Discovery ---------------------------------------------------------------------------------------------------------------
+
+CE.FACIAL_SLOTS = { "Beard", "Moustache", "Sideburns", "Jewelry", "Eye effect" };
+
+local discovered = {};
+
+function CE.Discover(race, sex)
+	race, sex = Num(race), Num(sex);
+	local found = ME.Quiet("CustomizationEditor_Discover", race, sex);
+	discovered[race..":"..sex] = found;
+	return found;
+end
+
+function CE.Discovered(race, sex)
+	return discovered[Num(race)..":"..Num(sex)];
+end
+
+local function TakenSlots(index, section)
+	local taken = {};
+
+	for _, row in ipairs(index.rows) do
+		if ( row.section == section ) then
+			taken[row.variation..":"..row.color] = true;
+		end
+	end
+
+	return taken;
+end
+
+local function UsedHairGeosets(index)
+	local used = {};
+
+	for _, rows in pairs(index.hair) do
+		for _, row in ipairs(rows) do
+			used[Num(row.geoset) > 0 and Num(row.geoset) or 1] = true;
+		end
+	end
+
+	return used;
+end
+
+-- What discovery found for a section that still has no row, as list items with a candidate kind.
+function CE.Candidates(race, sex, section)
+	local found = CE.Discovered(race, sex);
+	local items = {};
+
+	if ( not found ) then
+		return items;
+	end
+
+	local index = CE.Index(race, sex);
+	local taken = TakenSlots(index, section);
+
+	for _, entry in ipairs(found.sections or {}) do
+		if ( entry.section == section and not taken[entry.variation..":"..entry.color] ) then
+			table.insert(items, { candidate = "row", id = 0, section = entry.section, variation = entry.variation, color = entry.color, textures = entry.textures, found = entry.found, guessed = entry.guessed });
+		end
+	end
+
+	if ( section == CE.HAIR ) then
+		local used = UsedHairGeosets(index);
+
+		for _, entry in ipairs(found.hair or {}) do
+			if ( not used[entry.geoset] ) then
+				table.insert(items, { candidate = "hair", id = 0, geoset = entry.geoset });
+			end
+		end
+	elseif ( section == CE.FACIAL ) then
+		for _, entry in ipairs(found.facial or {}) do
+			table.insert(items, { candidate = "facial", id = 0, slot = entry.slot, value = entry.value, geoset = entry.geoset });
+		end
+	end
+
+	return items;
+end
+
+function CE.CandidateText(item)
+	if ( item.candidate == "row" ) then
+		return format("|cff60d060+|r %s  |cff808080not in DBC, %d of 3 textures%s|r", CE.RowText(item), Num(item.found), item.guessed and ", stock names guessed" or "");
+	elseif ( item.candidate == "hair" ) then
+		return format("|cff60d060+|r Hair geoset %d  |cff808080in the model, no hair style uses it|r", item.geoset);
+	end
+
+	return format("|cff808080%s geoset %d (value %d) is in the model, no facial hair style uses it|r", CE.FACIAL_SLOTS[item.slot] or "?", item.geoset, item.value);
+end
+
+local function SectionFlags(index, section)
+	for _, row in ipairs(index.rows) do
+		if ( row.section == section ) then
+			return Num(row.flags);
+		end
+	end
+
+	return 1;
+end
+
+local function CreateSectionRow(race, sex, item, flags)
+	local values = { m_raceID = race, m_sexID = sex, m_baseSection = item.section, m_variationIndex = item.variation, m_colorIndex = item.color, m_flags = flags };
+
+	for slot = 0, 2 do
+		values["m_textureName["..slot.."]"] = item.textures and item.textures[slot + 1] or "";
+	end
+
+	return CE.store:Create("CharSections", values);
+end
+
+-- Makes unsaved CharSections rows for row candidates, returns the first new row.
+function CE.AddCandidates(race, sex, items)
+	local index = CE.Index(race, sex);
+	local first;
+	local count = 0;
+
+	for _, item in ipairs(items) do
+		if ( item.candidate == "row" ) then
+			local created = CreateSectionRow(race, sex, item, SectionFlags(index, item.section));
+			first = first or created;
+			count = count + 1;
+		end
+	end
+
+	return first, count;
+end
+
+-- A new hair style showing the geoset, with the textures of every color of the most complete style.
+function CE.AddHairStyle(race, sex, geoset)
+	local index = CE.Index(race, sex);
+	local used, byStyle = {}, {};
+
+	for _, row in ipairs(index.rows) do
+		if ( row.section == CE.HAIR ) then
+			used[row.variation] = true;
+			byStyle[row.variation] = byStyle[row.variation] or {};
+			table.insert(byStyle[row.variation], row);
+		end
+	end
+
+	for variation in pairs(index.hair) do
+		used[variation] = true;
+	end
+
+	local variation = 0;
+
+	while ( used[variation] ) do
+		variation = variation + 1;
+	end
+
+	local reference;
+
+	for style, rows in pairs(byStyle) do
+		if ( not reference or #rows > #byStyle[reference] or (#rows == #byStyle[reference] and style < reference) ) then
+			reference = style;
+		end
+	end
+
+	CE.store:Create("CharHairGeosets", { m_raceID = race, m_sexID = sex, m_variationID = variation, m_geosetID = geoset, m_showscalp = 0 });
+	local first;
+
+	for _, row in ipairs(reference and byStyle[reference] or {}) do
+		local item = { section = CE.HAIR, variation = variation, color = row.color, textures = row.textures };
+		local created = CreateSectionRow(race, sex, item, Num(row.flags));
+		first = first or created;
+	end
+
+	return variation, first;
+end
+
 -- Pickers and form rows -----------------------------------------------------------------------------------------------------
 
 -- Picker items of every value a choice can take, with retail names and the row each draws from.

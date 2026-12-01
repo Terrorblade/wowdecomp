@@ -3205,6 +3205,9 @@ void CGxDeviceD3d9Ex::ScenePresent() {
 
         HoT::Profiler::OnPresentEnd();
 
+        this->m_stagingFrame++;
+        this->ITexTrimStaging(0);
+
         if (this->m_d3dStereoHandle && this->m_d3dStereoDirty) {
             this->m_d3dStereoDirty = 0;
 
@@ -4218,6 +4221,60 @@ LPDIRECT3DSURFACE9 CGxDeviceD3d9Ex::ITexLockScratch(EGxTexFormat format, uint32_
     return nullptr;
 }
 
+LPDIRECT3DTEXTURE9 CGxDeviceD3d9Ex::ITexAcquireStaging(EGxTexFormat format, uint32_t width, uint32_t height, uint32_t levels) {
+    for (StagingTexture& staging : this->m_staging) {
+        if (staging.m_format != format || staging.m_width != width || staging.m_height != height || staging.m_levels != levels) {
+            continue;
+        }
+
+        if (this->m_stagingFrame - staging.m_frame < STAGING_FRAMES_IN_FLIGHT) {
+            continue;
+        }
+
+        D3DLOCKED_RECT lockedRect;
+
+        if (FAILED(staging.m_texture->LockRect(0, &lockedRect, nullptr, D3DLOCK_DONOTWAIT))) {
+            continue;
+        }
+
+        staging.m_texture->UnlockRect(0);
+        staging.m_frame = this->m_stagingFrame;
+        return staging.m_texture;
+    }
+
+    size_t bytes = (static_cast<size_t>(width) * height * CGxDevice::s_texFormatBitDepth[format] / 8) * 4 / 3;
+
+    if (this->m_stagingBytes + bytes > STAGING_POOL_BYTES) {
+        return nullptr;
+    }
+
+    LPDIRECT3DTEXTURE9 texture = nullptr;
+
+    if (FAILED(this->m_d3dDevice->CreateTexture(width, height, levels, 0, s_GxTexFmtToD3dFmt[format], D3DPOOL_SYSTEMMEM, &texture, nullptr))) {
+        return nullptr;
+    }
+
+    this->m_staging.push_back({ texture, format, width, height, levels, bytes, this->m_stagingFrame });
+    this->m_stagingBytes += bytes;
+    return texture;
+}
+
+void CGxDeviceD3d9Ex::ITexTrimStaging(int32_t all) {
+    for (size_t i = 0; i < this->m_staging.size();) {
+        StagingTexture& staging = this->m_staging[i];
+
+        if (!all && this->m_stagingFrame - staging.m_frame < STAGING_IDLE_FRAMES) {
+            i++;
+            continue;
+        }
+
+        staging.m_texture->Release();
+        this->m_stagingBytes -= staging.m_bytes;
+        staging = this->m_staging.back();
+        this->m_staging.pop_back();
+    }
+}
+
 // VERIFY: 9294c6f5 auto
 // OFFSET: 0x006A6130
 void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch, EGxTexFormat bitsFormat) {
@@ -4277,6 +4334,11 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
 
     int32_t compressed = texId->m_dataFormat >= GxTex_Dxt1 && texId->m_dataFormat <= GxTex_Dxt5;
     uint32_t faceCount = texId->m_target == GxTex_CubeMap ? GxTexCubeFaces_Last : 1;
+    LPDIRECT3DTEXTURE9 staging = nullptr;
+
+    if (texId->m_target != GxTex_CubeMap && texId->m_apiSpecificData && !texId->m_flags.m_renderTarget && texId->m_updateRect.minX <= 0 && texId->m_updateRect.minY <= 0 && texId->m_updateRect.maxX >= static_cast<int32_t>(texId->m_width) && texId->m_updateRect.maxY >= static_cast<int32_t>(texId->m_height)) {
+        staging = this->ITexAcquireStaging(texId->m_format, width, height, mipCount - baseMip);
+    }
 
     for (uint32_t face = 0; face < faceCount; face++) {
         uint32_t mipWidth = width;
@@ -4287,7 +4349,32 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
             texels = nullptr;
             texId->m_userFunc(GxTex_Latch, mipWidth, mipHeight, face, mip, texId->m_userArg, texelStrideInBytes, texels);
 
-            if (texels && texelStrideInBytes && texId->m_apiSpecificData && !texId->m_flags.m_renderTarget) {
+            if (staging && texels && texelStrideInBytes) {
+                C2iVector size;
+                size.x = compressed ? (mipWidth + 3) & ~3u : mipWidth;
+                size.y = compressed ? (mipHeight + 3) & ~3u : mipHeight;
+                D3DLOCKED_RECT lockedRect;
+
+                if (SUCCEEDED(staging->LockRect(level, &lockedRect, nullptr, 0))) {
+                    Blit(size, BlitAlpha_0, texels, texelStrideInBytes, GxGetBlitFormat(texId->m_dataFormat), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
+                    staging->UnlockRect(level);
+
+                    LPDIRECT3DSURFACE9 source = nullptr;
+                    LPDIRECT3DSURFACE9 dest = nullptr;
+
+                    if (SUCCEEDED(staging->GetSurfaceLevel(level, &source)) && SUCCEEDED(static_cast<IDirect3DTexture9*>(texId->m_apiSpecificData)->GetSurfaceLevel(level, &dest))) {
+                        this->m_d3dDevice->UpdateSurface(source, nullptr, dest, nullptr);
+                    }
+
+                    if (source) {
+                        source->Release();
+                    }
+
+                    if (dest) {
+                        dest->Release();
+                    }
+                }
+            } else if (texels && texelStrideInBytes && texId->m_apiSpecificData && !texId->m_flags.m_renderTarget) {
                 RECT rect;
                 rect.left = texId->m_updateRect.minX >> mip;
                 rect.top = texId->m_updateRect.minY >> mip;
@@ -4401,6 +4488,8 @@ void CGxDeviceD3d9Ex::ITexForceRecreation(int32_t all) {
             }
         }
     }
+
+    this->ITexTrimStaging(1);
 
     CGxTex* next;
 

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 #include <windows.h>
 #include <d3d9.h>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -214,6 +215,20 @@ class CGxDeviceD3d9Ex : public CGxDevice {
         uint32_t m_index;
     };
 
+    struct StagingTexture {
+        LPDIRECT3DTEXTURE9 m_texture;
+        EGxTexFormat m_format;
+        uint32_t m_width;
+        uint32_t m_height;
+        uint32_t m_levels;
+        size_t m_bytes;
+        uint32_t m_frame;
+    };
+
+    static const uint32_t STAGING_FRAMES_IN_FLIGHT = 4;
+    static const uint32_t STAGING_IDLE_FRAMES = 600;
+    static const size_t STAGING_POOL_BYTES = 256u * 1024u * 1024u;
+
     /* 3968 */ HWND m_hwnd;
     /* 396C */ ATOM m_hwndClass;
     /* 396E */ uint16_t unused_396E;
@@ -263,6 +278,9 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     IDirect3DDevice9Ex* m_d3dDeviceEx = nullptr;
     uint32_t m_texMemBudget = 0;
     int32_t m_resetLosesResources = 0;
+    std::vector<StagingTexture> m_staging;
+    size_t m_stagingBytes = 0;
+    uint32_t m_stagingFrame = 0;
 
     virtual void ITexMarkAsUpdated(CGxTex* texId);
     virtual void IRsSendToHw(EGxRenderState which);
@@ -410,6 +428,8 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     void ITexTouch(CGxTex* texId);
     void ITexUnlinkBound();
     void ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch, EGxTexFormat bitsFormat);
+    LPDIRECT3DTEXTURE9 ITexAcquireStaging(EGxTexFormat format, uint32_t width, uint32_t height, uint32_t levels);
+    void ITexTrimStaging(int32_t all);
     void ITexForceRecreation(int32_t all);
     void ITexUpload(CGxTex* texId);
     void IXformSetTex(uint32_t tmu);

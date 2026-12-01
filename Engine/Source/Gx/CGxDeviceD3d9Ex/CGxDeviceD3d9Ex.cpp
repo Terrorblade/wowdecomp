@@ -5,6 +5,7 @@
 #include <new>
 #include "Engine/Source/Gx/CGxDeviceD3d9Ex/CGxDeviceD3d9Ex.h"
 #include "HoT/Profiler/Profiler.h"
+#include "HoT/Runtime/LuaRuntime.h"
 #include "Engine/Source/Gx/Blit.h"
 #include "Engine/Source/Gx/CGxBuf.h"
 #include "Engine/Source/Gx/CGxPool.h"
@@ -18,6 +19,7 @@
 #include "GameVersion.h"
 
 typedef IDirect3D9* (WINAPI* Direct3DCreate9Proc)(UINT sdkVersion);
+typedef HRESULT (WINAPI* Direct3DCreate9ExProc)(UINT sdkVersion, IDirect3D9Ex** d3d);
 
 // STATIC: 0x00A2F3E8
 const D3DFORMAT CGxDeviceD3d9Ex::s_GxFormatToD3dFormat[CGxFormat::Formats_Last] = { D3DFMT_R5G6B5, D3DFMT_X8R8G8B8, D3DFMT_A8R8G8B8, D3DFMT_A2R10G10B10, D3DFMT_D16, D3DFMT_D24X8, D3DFMT_D24S8, D3DFMT_D32 };
@@ -131,6 +133,8 @@ int32_t CGxDeviceD3d9Ex::BufUnlock(CGxBuf* buf, uint32_t size) {
 // VERIFY: 054f73c7 manual
 // OFFSET: 0x0068FB10
 char* CGxDeviceD3d9Ex::IBufLock(CGxBuf* buf) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::BufLocks);
+    HoT::Profiler::Count(HoT::Profiler::Counter::BufLockBytes, buf->m_size);
     CGxPool* pool = buf->m_pool;
 
     if (!this->m_context) {
@@ -144,6 +148,7 @@ char* CGxDeviceD3d9Ex::IBufLock(CGxBuf* buf) {
 
         if (index + buf->m_size > static_cast<uint32_t>(pool->m_size)) {
             flags = D3DLOCK_DISCARD;
+            HoT::Profiler::Count(HoT::Profiler::Counter::BufDiscards);
             pool->Discard();
             buf->m_index = 0;
             pool->m_offset = buf->m_size;
@@ -206,6 +211,7 @@ char* CGxDeviceD3d9Ex::IBufLock(CGxBuf* buf) {
 // VERIFY: 496b202a auto
 // OFFSET: 0x0068FCE0
 char* CGxDeviceD3d9Ex::BufLock(CGxBuf* buf) {
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::BufLock);
     CGxDevice::BufLock(buf);
 
     return this->IBufLock(buf);
@@ -238,7 +244,7 @@ void CGxDeviceD3d9Ex::IUnloadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d) {
 // VERIFY: 01b7ea49 manual
 // OFFSET: 0x0068E180
 LPDIRECT3DINDEXBUFFER9 CGxDeviceD3d9Ex::ICreateD3dIB(EGxPoolUsage usage, uint32_t size, int32_t wide) {
-    D3DPOOL d3dPool = D3DPOOL_MANAGED;
+    D3DPOOL d3dPool = this->m_d3dDeviceEx ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED;
     DWORD d3dUsage = D3DUSAGE_WRITEONLY | (this->m_d3dIsHwDevice ? 0 : D3DUSAGE_SOFTWAREPROCESSING);
 
     if (usage == GxPoolUsage_Stream || usage == GxPoolUsage_Dynamic) {
@@ -374,11 +380,15 @@ void CGxDeviceD3d9Ex::ICursorDraw() {
 void CGxDeviceD3d9Ex::ICursorCreate(const CGxFormat& format) {
     CGxDevice::ICursorCreate(format);
 
-    if (this->m_hwCursor && !this->m_hwCursorTexture) {
-        this->m_d3dDevice->CreateTexture(32, 32, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &this->m_hwCursorTexture, nullptr);
+    if (this->m_hwCursor && !this->m_hwCursorTexture && !this->m_hwCursorBitmap) {
+        if (this->m_d3dDeviceEx) {
+            this->m_d3dDevice->CreateOffscreenPlainSurface(32, 32, D3DFMT_A8R8G8B8, D3DPOOL_SCRATCH, &this->m_hwCursorBitmap, nullptr);
+        } else {
+            this->m_d3dDevice->CreateTexture(32, 32, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &this->m_hwCursorTexture, nullptr);
 
-        if (this->m_hwCursorTexture) {
-            this->m_hwCursorTexture->GetSurfaceLevel(0, &this->m_hwCursorBitmap);
+            if (this->m_hwCursorTexture) {
+                this->m_hwCursorTexture->GetSurfaceLevel(0, &this->m_hwCursorBitmap);
+            }
         }
 
         this->m_hwCursorDirty = 1;
@@ -477,11 +487,26 @@ bool CGxDeviceD3d9Ex::QueryGetParam(CGxQuery* query, EGxQueryParam param, uint32
 // VERIFY: 1721b50d manual
 // OFFSET: 0x006A0AA0
 int32_t CGxDeviceD3d9Ex::ILoadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d) {
+    IDirect3D9Ex* d3dEx;
+    return CGxDeviceD3d9Ex::ILoadD3dLib(d3dLib, d3d, d3dEx);
+}
+
+int32_t CGxDeviceD3d9Ex::ILoadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d, IDirect3D9Ex*& d3dEx) {
     d3dLib = nullptr;
     d3d = nullptr;
+    d3dEx = nullptr;
     d3dLib = LoadLibraryA("d3d9.dll");
 
     if (d3dLib) {
+        Direct3DCreate9ExProc d3dCreateExProc = reinterpret_cast<Direct3DCreate9ExProc>(GetProcAddress(d3dLib, "Direct3DCreate9Ex"));
+
+        if (d3dCreateExProc && SUCCEEDED(d3dCreateExProc(D3D_SDK_VERSION, &d3dEx)) && d3dEx) {
+            d3d = d3dEx;
+            return 1;
+        }
+
+        d3dEx = nullptr;
+
         Direct3DCreate9Proc d3dCreateProc = reinterpret_cast<Direct3DCreate9Proc>(GetProcAddress(d3dLib, "Direct3DCreate9"));
 
         if (d3dCreateProc) {
@@ -523,7 +548,7 @@ void CGxDeviceD3d9Ex::ISetWindowFocus(int32_t focus) {
 // VERIFY: 19cbc2ae manual
 // OFFSET: 0x0069FB00
 LPDIRECT3DVERTEXBUFFER9 CGxDeviceD3d9Ex::ICreateD3dVB(EGxPoolUsage usage, uint32_t size) {
-    D3DPOOL d3dPool = D3DPOOL_MANAGED;
+    D3DPOOL d3dPool = this->m_d3dDeviceEx ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED;
     DWORD d3dUsage = D3DUSAGE_WRITEONLY | (this->m_d3dIsHwDevice ? 0 : D3DUSAGE_SOFTWAREPROCESSING);
 
     if (usage == GxPoolUsage_Stream || usage == GxPoolUsage_Dynamic) {
@@ -587,6 +612,7 @@ void CGxDeviceD3d9Ex::DeviceOverride(EGxOverride override, uint32_t value) {
 // VERIFY: 8201a77c auto
 // OFFSET: 0x0069FF80
 void CGxDeviceD3d9Ex::PoolSizeSet(CGxPool* pool, uint32_t size) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::PoolResizes);
     this->IReleaseD3dPool(pool);
     pool->m_size = size;
 
@@ -803,6 +829,8 @@ void CGxDeviceD3d9Ex::XformSetView(const C44Matrix& matrix) {
 // VERIFY: ad3f6a3b auto
 // OFFSET: 0x006AA070
 void CGxDeviceD3d9Ex::IShaderCreatePixel(CGxShader* shader) {
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::ShaderCreate);
+    HoT::Profiler::Count(HoT::Profiler::Counter::ShaderCreates);
     shader->m_valid = 0;
 
     if (!this->m_context) {
@@ -822,6 +850,8 @@ void CGxDeviceD3d9Ex::IShaderCreatePixel(CGxShader* shader) {
 // VERIFY: d17e64b7 auto
 // OFFSET: 0x006AA0D0
 void CGxDeviceD3d9Ex::IShaderCreateVertex(CGxShader* shader) {
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::ShaderCreate);
+    HoT::Profiler::Count(HoT::Profiler::Counter::ShaderCreates);
     shader->m_valid = 0;
 
     if (!this->m_context) {
@@ -1529,6 +1559,7 @@ void CGxDeviceD3d9Ex::ISetTexture(uint32_t tmu, CGxTex* texId) {
     }
 
     if (texId) {
+        HoT::Profiler::Count(HoT::Profiler::Counter::TexBinds);
         bool acquired = false;
 
         if (!texId->m_flags.m_renderTarget && !texId->m_apiSpecificData) {
@@ -1624,6 +1655,7 @@ void CGxDeviceD3d9Ex::ISetTexGen(uint32_t tmu, int32_t texGen) {
 // VERIFY: 2a15c7ca manual
 // OFFSET: 0x006A8BD0
 void CGxDeviceD3d9Ex::IRsSendToHw(EGxRenderState which) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::RenderStates);
     CGxStateBom& value = this->m_appRenderStates[which].m_value;
 
     switch (which) {
@@ -2129,6 +2161,7 @@ void CGxDeviceD3d9Ex::IXformSetTex(uint32_t tmu) {
 // VERIFY: a7fd2b55 manual
 // OFFSET: 0x006AA210
 void CGxDeviceD3d9Ex::IBindPixelShader(CGxShader* shader) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::PixelShaderBinds);
     if (shader) {
         if (!shader->m_loaded) {
             this->IShaderCreatePixel(shader);
@@ -2178,6 +2211,7 @@ void CGxDeviceD3d9Ex::IXformSetViewport() {
 // VERIFY: 2442bb55 manual
 // OFFSET: 0x006A9FE0
 void CGxDeviceD3d9Ex::IShaderConstantsFlush() {
+    HoT::Profiler::Count(HoT::Profiler::Counter::ConstantFlushes);
     ShadowConstants& vs = CGxDevice::s_shadowConstants[1];
 
     if (vs.dirtyMin <= vs.dirtyMax) {
@@ -2200,6 +2234,7 @@ void CGxDeviceD3d9Ex::IShaderConstantsFlush() {
 // VERIFY: 591d4da5 manual
 // OFFSET: 0x006AA2F0
 void CGxDeviceD3d9Ex::IBindVertexShader(CGxShader* shader) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::VertexShaderBinds);
     if (shader) {
         if (!shader->m_loaded) {
             this->IShaderCreateVertex(shader);
@@ -2543,6 +2578,49 @@ void CGxDeviceD3d9Ex::ISetCaps(const CGxFormat& format) {
     this->m_caps.unk_0138 = this->m_caps.m_shaderTargets[GxSh_Pixel] != GxShPS_ps_3_0;
 }
 
+static void FullscreenDisplayMode(const D3DPRESENT_PARAMETERS& d3dpp, D3DDISPLAYMODEEX& mode) {
+    memset(&mode, 0, sizeof(mode));
+    mode.Size = sizeof(mode);
+    mode.Width = d3dpp.BackBufferWidth;
+    mode.Height = d3dpp.BackBufferHeight;
+    mode.RefreshRate = d3dpp.FullScreen_RefreshRateInHz;
+    mode.Format = d3dpp.BackBufferFormat;
+    mode.ScanLineOrdering = D3DSCANLINEORDERING_PROGRESSIVE;
+}
+
+HRESULT CGxDeviceD3d9Ex::IResetDevice(D3DPRESENT_PARAMETERS& d3dpp) {
+    if (!this->m_d3dDeviceEx) {
+        return this->m_d3dDevice->Reset(&d3dpp);
+    }
+
+    D3DDISPLAYMODEEX fullscreenMode;
+    FullscreenDisplayMode(d3dpp, fullscreenMode);
+
+    HRESULT result = this->m_d3dDeviceEx->ResetEx(&d3dpp, d3dpp.Windowed ? nullptr : &fullscreenMode);
+
+    if (SUCCEEDED(result)) {
+        this->ISetFrameLatency(this->m_format.m_fixLag);
+    }
+
+    return result;
+}
+
+int32_t CGxDeviceD3d9Ex::IDeviceCanReset() {
+    if (!this->m_d3dDeviceEx) {
+        return this->m_d3dDevice->TestCooperativeLevel() == D3DERR_DEVICENOTRESET;
+    }
+
+    HRESULT state = this->m_d3dDeviceEx->CheckDeviceState(this->m_hwnd);
+
+    return state == S_OK || state == S_PRESENT_MODE_CHANGED || state == D3DERR_DEVICEHUNG;
+}
+
+void CGxDeviceD3d9Ex::ISetFrameLatency(bool fixLag) {
+    if (this->m_d3dDeviceEx) {
+        this->m_d3dDeviceEx->SetMaximumFrameLatency(fixLag ? 1 : 0);
+    }
+}
+
 // VERIFY: 5091454f manual
 // OFFSET: 0x006A1080
 int32_t CGxDeviceD3d9Ex::ICreateD3dDevice(const CGxFormat& format) {
@@ -2598,11 +2676,28 @@ int32_t CGxDeviceD3d9Ex::ICreateD3dDevice(const CGxFormat& format) {
     this->ISetPresentParms(d3dpp, format);
 
     DWORD behaviorFlags = hwTnL ? D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_PUREDEVICE | D3DCREATE_FPU_PRESERVE : D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
+    HRESULT result;
 
-    if (FAILED(this->m_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, this->m_hwnd, behaviorFlags, &d3dpp, &this->m_d3dDevice))) {
+    if (this->m_d3dEx) {
+        D3DDISPLAYMODEEX fullscreenMode;
+        FullscreenDisplayMode(d3dpp, fullscreenMode);
+        result = this->m_d3dEx->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, this->m_hwnd, behaviorFlags, &d3dpp, d3dpp.Windowed ? nullptr : &fullscreenMode, &this->m_d3dDeviceEx);
+        this->m_d3dDevice = SUCCEEDED(result) ? this->m_d3dDeviceEx : nullptr;
+    } else {
+        result = this->m_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, this->m_hwnd, behaviorFlags, &d3dpp, &this->m_d3dDevice);
+    }
+
+    if (FAILED(result)) {
         this->m_d3dDevice = nullptr;
+        this->m_d3dDeviceEx = nullptr;
         return 0;
     }
+
+    this->ISetFrameLatency(format.m_fixLag);
+
+    uint64_t textureBudget = static_cast<uint64_t>(this->m_d3dDevice->GetAvailableTextureMem()) * 3 / 4;
+    this->m_texMemBudget = static_cast<uint32_t>(textureBudget < 0x80000000ull ? textureBudget : 0x80000000ull);
+    this->TexSetCacheSize(this->m_texCacheSize);
 
     if (this->m_d3dNVAPI) {
         NvU8 stereoEnabled = 0;
@@ -2624,6 +2719,8 @@ int32_t CGxDeviceD3d9Ex::ICreateD3dDevice(const CGxFormat& format) {
 
     this->ISetCaps(format);
     this->Log(this->m_caps);
+    CGxDevice::Log("\tD3D9Ex: %d", this->m_d3dDeviceEx != nullptr);
+    CGxDevice::Log("\ttexture budget: %u MB", this->m_texMemBudget >> 20);
     CGxDevice::Log("\tNVAPI: %d", this->m_d3dNVAPI);
     CGxDevice::Log("\tstereoHandle: %x", this->m_d3dStereoHandle);
 
@@ -2713,7 +2810,7 @@ int32_t CGxDeviceD3d9Ex::DeviceWM(EGxWM wm, uintptr_t param1, uintptr_t param2) 
                 D3DPRESENT_PARAMETERS d3dpp;
                 this->ISetPresentParms(d3dpp, this->m_format);
 
-                if (this->m_d3dDevice->Reset(&d3dpp) == D3D_OK) {
+                if (SUCCEEDED(this->IResetDevice(d3dpp))) {
                     this->IStateSetD3DDefaults();
                     this->ISetWindowFocus(1);
                     this->m_context = 1;
@@ -2784,6 +2881,8 @@ void CGxDeviceD3d9Ex::IDestroyD3d() {
         this->m_d3dDevice->Release();
         this->m_d3dDevice = nullptr;
     }
+
+    this->m_d3dDeviceEx = nullptr;
 
     if (this->m_d3dNVAPI) {
         NvU8 stereoEnabled;
@@ -2860,6 +2959,8 @@ void CGxDeviceD3d9Ex::DeviceDestroy() {
         this->m_d3d = nullptr;
     }
 
+    this->m_d3dEx = nullptr;
+
     if (this->m_d3dLib) {
         FreeLibrary(this->m_d3dLib);
         this->m_d3dLib = nullptr;
@@ -2869,7 +2970,7 @@ void CGxDeviceD3d9Ex::DeviceDestroy() {
 // VERIFY: 1417060c manual
 // OFFSET: 0x006A21F0
 int32_t CGxDeviceD3d9Ex::ICreateD3d() {
-    if (CGxDeviceD3d9Ex::ILoadD3dLib(this->m_d3dLib, this->m_d3d) && SUCCEEDED(this->m_d3d->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &this->m_d3dCaps))) {
+    if (CGxDeviceD3d9Ex::ILoadD3dLib(this->m_d3dLib, this->m_d3d, this->m_d3dEx) && SUCCEEDED(this->m_d3d->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &this->m_d3dCaps))) {
         if (this->m_desktopDisplayMode.Format) {
             return 1;
         }
@@ -2884,6 +2985,7 @@ int32_t CGxDeviceD3d9Ex::ICreateD3d() {
 
     this->IDestroyD3d();
     CGxDeviceD3d9Ex::IUnloadD3dLib(this->m_d3dLib, this->m_d3d);
+    this->m_d3dEx = nullptr;
 
     return 0;
 }
@@ -2959,6 +3061,7 @@ void CGxDeviceD3d9Ex::IReleaseD3dPools(int32_t freePools) {
 // VERIFY: c101b583 manual
 // OFFSET: 0x006A6B20
 void CGxDeviceD3d9Ex::TexDestroy(CGxTex* texId) {
+    HoT::Profiler::Count(HoT::Profiler::Counter::TexDestroys);
     texId->m_link2.Unlink();
 
     if (texId->m_apiSpecificData2) {
@@ -3025,13 +3128,13 @@ void CGxDeviceD3d9Ex::ITexMarkAsUpdated(CGxTex* texId) {
 // OFFSET: 0x006A73E0
 void CGxDeviceD3d9Ex::ISceneBegin() {
     if (!this->m_context) {
-        if (this->m_d3dDevice->TestCooperativeLevel() == D3DERR_DEVICENOTRESET) {
+        if (this->IDeviceCanReset()) {
             this->IReleaseD3dResources(0);
 
             D3DPRESENT_PARAMETERS d3dpp;
             this->ISetPresentParms(d3dpp, this->m_format);
 
-            if (this->m_d3dDevice->Reset(&d3dpp) == D3D_OK) {
+            if (SUCCEEDED(this->IResetDevice(d3dpp))) {
                 this->IStateSetD3DDefaults();
                 this->ISetWindowFocus(1);
                 this->m_context = 1;
@@ -3063,7 +3166,9 @@ void CGxDeviceD3d9Ex::ScenePresent() {
         this->ISceneEnd();
         this->ICursorDraw();
 
-        if (this->m_format.m_fixLag) {
+        if (this->m_format.m_fixLag && !this->m_d3dDeviceEx) {
+            HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::GpuSync);
+
             if (this->m_eventQuery) {
                 this->m_eventQuery->Issue(D3DISSUE_END);
 
@@ -3101,8 +3206,9 @@ void CGxDeviceD3d9Ex::ScenePresent() {
 
         {
             HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::Swap);
+            HRESULT result = this->m_d3dDeviceEx ? this->m_d3dDeviceEx->PresentEx(nullptr, nullptr, nullptr, nullptr, 0) : this->m_d3dDevice->Present(nullptr, nullptr, nullptr, nullptr);
 
-            if (FAILED(this->m_d3dDevice->Present(nullptr, nullptr, nullptr, nullptr))) {
+            if (FAILED(result) || result == S_PRESENT_MODE_CHANGED) {
                 this->m_context = 0;
             }
         }
@@ -3264,6 +3370,8 @@ void CGxDeviceD3d9Ex::SceneClear(uint32_t mask, CImVector color) {
     if (!this->m_context) {
         return;
     }
+
+    HoT::Profiler::Count(HoT::Profiler::Counter::Clears);
 
     DWORD flags = (mask & GxBufferBit_Color) != 0;
 
@@ -3564,6 +3672,7 @@ void CGxDeviceD3d9Ex::DeviceSetRenderTarget(EGxBuffer buffer, CGxTex* texture, u
         return;
     }
 
+    HoT::Profiler::Count(HoT::Profiler::Counter::RenderTargets);
     CGxDevice::DeviceSetRenderTarget(buffer, texture, plane);
 
     if (target.m_apiSpecific) {
@@ -4009,10 +4118,7 @@ CGxDeviceD3d9Ex::CGxDeviceD3d9Ex() : m_desktopDisplayMode() {
     this->m_hwCursorTexture = nullptr;
     this->m_hwCursorBitmap = nullptr;
 
-    for (uint32_t i = 0; i < GxTexFormats_Last; i++) {
-        this->m_scratchTextures[i].m_textures[0] = nullptr;
-        this->m_scratchTextures[i].m_index = 0;
-    }
+    memset(this->m_scratchTextures, 0, sizeof(this->m_scratchTextures));
 
     this->m_texCacheUsed = 0;
     this->m_texCacheSize = 0x1000000;
@@ -4023,6 +4129,8 @@ CGxDeviceD3d9Ex::CGxDeviceD3d9Ex() : m_desktopDisplayMode() {
 // VERIFY: 8b424fae manual
 // OFFSET: 0x006A5FE0
 int32_t CGxDeviceD3d9Ex::ITexAllocD3dTexture(CGxTex* texId) {
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::TexCreate);
+    HoT::Profiler::Count(HoT::Profiler::Counter::TexCreates);
     uint32_t width;
     uint32_t height;
     uint32_t baseMip;
@@ -4070,72 +4178,103 @@ int32_t CGxDeviceD3d9Ex::ITexAllocD3dTexture(CGxTex* texId) {
 // VERIFY: 7c75275f auto
 // OFFSET: 0x006A60B0
 void CGxDeviceD3d9Ex::TexSetCacheSize(uint32_t size) {
-    this->m_texCacheSize = size;
+    this->m_texCacheSize = size > this->m_texMemBudget ? size : this->m_texMemBudget;
 }
 
 // VERIFY: 28216b7e manual
 // OFFSET: 0x006A60C0
-LPDIRECT3DTEXTURE9 CGxDeviceD3d9Ex::ITexGetScratch(EGxTexFormat format) {
+LPDIRECT3DSURFACE9 CGxDeviceD3d9Ex::ITexLockScratch(EGxTexFormat format, uint32_t width, uint32_t height, D3DLOCKED_RECT& lockedRect) {
     CGxDeviceD3d9Ex::ScratchTexture& scratch = this->m_scratchTextures[format];
-    LPDIRECT3DTEXTURE9 texture = scratch.m_textures[scratch.m_index];
+    RECT rect = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
 
-    if (!texture) {
-        // HoT: modern models use 2048 px textures, a 1024 px scratch made their uploads fail.
-        if (FAILED(this->m_d3dDevice->CreateTexture(2048, 2048, 11, 0, s_GxTexFmtToD3dFmt[format], D3DPOOL_SYSTEMMEM, &texture, nullptr))) {
+    for (uint32_t attempt = 0; attempt <= ScratchTexture::SLOTS; attempt++) {
+        uint32_t slot = (scratch.m_index + attempt) % ScratchTexture::SLOTS;
+        LPDIRECT3DTEXTURE9& texture = scratch.m_textures[slot];
+
+        if (texture && (scratch.m_width[slot] < width || scratch.m_height[slot] < height)) {
+            texture->Release();
+            texture = nullptr;
+        }
+
+        if (!texture) {
+            uint32_t scratchWidth = width > 2048 ? width : 2048;
+            uint32_t scratchHeight = height > 2048 ? height : 2048;
+
+            if (FAILED(this->m_d3dDevice->CreateTexture(scratchWidth, scratchHeight, 1, 0, s_GxTexFmtToD3dFmt[format], D3DPOOL_SYSTEMMEM, &texture, nullptr))) {
+                texture = nullptr;
+                return nullptr;
+            }
+
+            scratch.m_width[slot] = scratchWidth;
+            scratch.m_height[slot] = scratchHeight;
+        }
+
+        LPDIRECT3DSURFACE9 surface = nullptr;
+
+        if (FAILED(texture->GetSurfaceLevel(0, &surface))) {
             return nullptr;
         }
 
-        scratch.m_textures[scratch.m_index] = texture;
+        HRESULT result = surface->LockRect(&lockedRect, &rect, attempt < ScratchTexture::SLOTS ? D3DLOCK_DONOTWAIT : 0);
+
+        if (SUCCEEDED(result)) {
+            scratch.m_index = (slot + 1) % ScratchTexture::SLOTS;
+            return surface;
+        }
+
+        surface->Release();
     }
 
-    scratch.m_index = 0;
-
-    return texture;
+    return nullptr;
 }
 
 // VERIFY: 9294c6f5 auto
 // OFFSET: 0x006A6130
 void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch) {
-    LPDIRECT3DSURFACE9 scratchSurface = nullptr;
     LPDIRECT3DSURFACE9 surface = nullptr;
-    LPDIRECT3DTEXTURE9 scratch = this->ITexGetScratch(texId->m_format);
+    HRESULT result;
 
-    if (scratch && SUCCEEDED(scratch->GetSurfaceLevel(level, &scratchSurface))) {
-        HRESULT result;
-
-        if (texId->m_target == GxTex_CubeMap) {
-            result = static_cast<IDirect3DCubeTexture9*>(texId->m_apiSpecificData)->GetCubeMapSurface(s_faceTypes[face], level, &surface);
-        } else {
-            result = static_cast<IDirect3DTexture9*>(texId->m_apiSpecificData)->GetSurfaceLevel(level, &surface);
-        }
-
-        D3DLOCKED_RECT lockedRect;
-
-        if (SUCCEEDED(result) && SUCCEEDED(scratchSurface->LockRect(&lockedRect, &rect, 0))) {
-            C2iVector size;
-            size.x = rect.right - rect.left;
-            size.y = rect.bottom - rect.top;
-            Blit(size, BlitAlpha_0, bits, pitch, GxGetBlitFormat(texId->m_format), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
-
-            scratchSurface->UnlockRect();
-
-            POINT point = { rect.left, rect.top };
-            this->m_d3dDevice->UpdateSurface(scratchSurface, &rect, surface, &point);
-        }
+    if (texId->m_target == GxTex_CubeMap) {
+        result = static_cast<IDirect3DCubeTexture9*>(texId->m_apiSpecificData)->GetCubeMapSurface(s_faceTypes[face], level, &surface);
+    } else {
+        result = static_cast<IDirect3DTexture9*>(texId->m_apiSpecificData)->GetSurfaceLevel(level, &surface);
     }
 
+    if (FAILED(result) || !surface) {
+        return;
+    }
+
+    C2iVector size;
+    size.x = rect.right - rect.left;
+    size.y = rect.bottom - rect.top;
+
+    D3DLOCKED_RECT lockedRect;
+    LPDIRECT3DSURFACE9 scratchSurface = this->ITexLockScratch(texId->m_format, size.x, size.y, lockedRect);
+
     if (scratchSurface) {
+        Blit(size, BlitAlpha_0, bits, pitch, GxGetBlitFormat(texId->m_format), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
+        scratchSurface->UnlockRect();
+
+        RECT sourceRect = { 0, 0, size.x, size.y };
+        POINT point = { rect.left, rect.top };
+        this->m_d3dDevice->UpdateSurface(scratchSurface, &sourceRect, surface, &point);
         scratchSurface->Release();
     }
 
-    if (surface) {
-        surface->Release();
-    }
+    surface->Release();
 }
 
 // VERIFY: 01bc9a37 manual
 // OFFSET: 0x006A6260
 void CGxDeviceD3d9Ex::ITexUploadAll(CGxTex* texId) {
+    HoT::LuaRuntime::Timer timer(HoT::LuaRuntime::Phase::TexUpload);
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::TexUpload);
+    HoT::Profiler::Count(HoT::Profiler::Counter::TexUploads);
+
+    if (HoT::Profiler::g_enabled) {
+        HoT::Profiler::Count(HoT::Profiler::Counter::TexUploadBytes, this->ITexBitsSize(texId, 0xFFFFFFFF, 0xFFFFFFFF));
+    }
+
     uint32_t width;
     uint32_t height;
     uint32_t baseMip;
@@ -4201,6 +4340,14 @@ void CGxDeviceD3d9Ex::ITexUploadAll(CGxTex* texId) {
 // VERIFY: 87b48313 manual
 // OFFSET: 0x006A63E0
 void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
+    HoT::LuaRuntime::Timer timer(HoT::LuaRuntime::Phase::TexUpload);
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::TexUpload);
+    HoT::Profiler::Count(HoT::Profiler::Counter::TexUploads);
+
+    if (HoT::Profiler::g_enabled) {
+        HoT::Profiler::Count(HoT::Profiler::Counter::TexUploadBytes, this->ITexBitsSize(texId, 0xFFFFFFFF, 0xFFFFFFFF));
+    }
+
     uint32_t texelStrideInBytes;
     const void* texels = nullptr;
     texId->m_userFunc(GxTex_Lock, texId->m_width, texId->m_height, 0, 0, texId->m_userArg, texelStrideInBytes, texels);
@@ -4338,9 +4485,11 @@ void CGxDeviceD3d9Ex::ITexReleaseD3dTexture(CGxTex* texId) {
 // OFFSET: 0x006A68F0
 void CGxDeviceD3d9Ex::ITexForceRecreation(int32_t all) {
     for (uint32_t i = 0; i < GxTexFormats_Last; i++) {
-        if (this->m_scratchTextures[i].m_textures[0]) {
-            this->m_scratchTextures[i].m_textures[0]->Release();
-            this->m_scratchTextures[i].m_textures[0] = nullptr;
+        for (uint32_t slot = 0; slot < ScratchTexture::SLOTS; slot++) {
+            if (this->m_scratchTextures[i].m_textures[slot]) {
+                this->m_scratchTextures[i].m_textures[slot]->Release();
+                this->m_scratchTextures[i].m_textures[slot] = nullptr;
+            }
         }
     }
 

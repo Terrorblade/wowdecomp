@@ -206,8 +206,12 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     };
 
     struct ScratchTexture {
-        /* 0000 */ LPDIRECT3DTEXTURE9 m_textures [1];
-        /* 0004 */ uint32_t m_index;
+        static const uint32_t SLOTS = 4;
+
+        LPDIRECT3DTEXTURE9 m_textures [SLOTS];
+        uint32_t m_width [SLOTS];
+        uint32_t m_height [SLOTS];
+        uint32_t m_index;
     };
 
     /* 3968 */ HWND m_hwnd;
@@ -255,6 +259,9 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     /* 3F20 */ bool m_texEnabled [8];
     uint32_t m_d3dStreamCount = 0;
     uint32_t m_d3dInstanceStreams = 0;
+    IDirect3D9Ex* m_d3dEx = nullptr;
+    IDirect3DDevice9Ex* m_d3dDeviceEx = nullptr;
+    uint32_t m_texMemBudget = 0;
 
     virtual void ITexMarkAsUpdated(CGxTex* texId);
     virtual void IRsSendToHw(EGxRenderState which);
@@ -334,6 +341,7 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     static const uint32_t s_gxAttribToD3dAttribUsageIndex[GxVAs_Last];
 
     static int32_t ILoadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d);
+    static int32_t ILoadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d, IDirect3D9Ex*& d3dEx);
     static void IUnloadD3dLib(HINSTANCE& d3dLib, LPDIRECT3D9& d3d);
     static LRESULT CALLBACK WindowProcD3d(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
@@ -361,6 +369,9 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     void IReleaseD3dResources(int32_t freeTextures);
     void IReleaseD3dShaders(int32_t freeShaders);
     void IReleaseD3dVertexDecl();
+    HRESULT IResetDevice(D3DPRESENT_PARAMETERS& d3dpp);
+    int32_t IDeviceCanReset();
+    void ISetFrameLatency(bool fixLag);
     void ISceneBegin();
     void ISceneEnd();
     void ISetAlphaOp(uint32_t tmu, uint32_t op);
@@ -390,7 +401,7 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     int32_t ITexAllocD3dTexture(CGxTex* texId);
     void ITexCreate(CGxTex* texId);
     int32_t ITexEvictFor(CGxTex* texId, uint32_t size);
-    LPDIRECT3DTEXTURE9 ITexGetScratch(EGxTexFormat format);
+    LPDIRECT3DSURFACE9 ITexLockScratch(EGxTexFormat format, uint32_t width, uint32_t height, D3DLOCKED_RECT& lockedRect);
     void ITexLinkBound();
     void ITexReleaseD3dTexture(CGxTex* texId);
     void ITexTakeD3dTexture(CGxTex* dest, CGxTex* source);

@@ -9,6 +9,7 @@ void Register() {
     CVars::Register("talentCameraY", "Talent tree camera offset above the tree origin, in pixels.", "0");
     CVars::Register("talentCameraZoom", "Talent tree camera zoom: 0.25 is fully out, 1.0 fully in.", "0.45");
     CVars::Register("talentFrameSizeMode", "Talent frame window size: 1 is maximised, 2 is the smaller window.", "1");
+    CVars::Register("talentShowAvailableLinks", "Talent tree draws the links from learnt talents to the talents available to learn.", "1");
     CVars::Register("talentUIPanSeen", "Set once the talent tree's drag-to-pan hint has been shown.", "0");
 }
 

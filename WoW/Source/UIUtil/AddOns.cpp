@@ -1113,9 +1113,35 @@ bool LoadAddOn(const char* name, bool demandLoad, CStatus* status) {
     return true;
 }
 
+// HoT: LoadAddOn checks each secure addon's files against m_digest, which stock only takes in SetAddOnInfoRequest at
+// login, so a /reload after a Blizzard addon changed on disk closed the game. Take it again from the current files
+// before every UI load, as login does; an addon whose signature no longer holds turns insecure as it would at login.
+static void RefreshAddOnDigests() {
+    for (UIADDON* addon = s_addons.m_fulllist.Head(); addon; addon = s_addons.m_fulllist.Next(addon)) {
+        if (!addon->m_secure || addon->m_status != UIADDON_SECURITY_SECURE) {
+            continue;
+        }
+
+        const char* name = addon->m_key.m_str;
+        char toc[260];
+        char bindings[260];
+        SStrPrintf(toc, sizeof(toc), "Interface\\AddOns\\%s\\%s.toc", name, name);
+        SStrPrintf(bindings, sizeof(bindings), "Interface\\AddOns\\%s\\Bindings.xml", name);
+
+        int32_t result = FrameXML_CheckSignature(toc, bindings, addon->m_hasPublicKey ? addon->m_publicKey : nullptr, addon->m_digest);
+
+        if (result != XML_SIGNATURE_VALID) {
+            addon->m_status = UIADDON_SECURITY_INSECURE;
+            addon->m_signed = result == XML_SIGNATURE_MODIFIED;
+        }
+    }
+}
+
 // VERIFY: 96a89a20 auto
 // OFFSET: 0x005F84A0
 void LoadAddOns(CStatus* status) {
+    RefreshAddOnDigests();
+
     for (UIADDON* addon = s_addons.m_fulllist.Head(); addon; addon = s_addons.m_fulllist.Next(addon)) {
         for (uint32_t i = 0; i < addon->m_loadManagers.Count(); i++) {
             if (LoadAddOn(addon->m_loadManagers[i], false, status)) {

@@ -1,5 +1,6 @@
 #include "Map.h"
 #include "HoT/Core/Log.h"
+#include "HoT/Features/MapObjVariants.h"
 #include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/WorldClient/WorldLightingConstants.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -2886,6 +2887,12 @@ CMapObjDef* CMap::CreateMapObjDef(char* fileName, SMMapObjDef* mapObjectDef, C3V
     mapObjDef->m_sphere.r = sqrtf(dx * dx + dy * dy + dz * dz);
 
     mapObjDef->m_lightsArray.m_count = 0;
+
+    // HoT: the server can swap the WMO file of an ADT placement.
+    if (cached) {
+        fileName = const_cast<char*>(HoT::MapObjVariants::Resolve(mapObjectDef->m_uniqueId, fileName));
+    }
+
     mapObjDef->m_owner = CMapObj::Create(fileName);
 
     return mapObjDef;

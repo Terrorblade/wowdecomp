@@ -1,5 +1,6 @@
 #include "World.h"
 #include "HoT/Editor/Map/WorldHooks.h"
+#include "HoT/Features/MapObjVariants.h"
 #include "HoT/Features/VoidFloors.h"
 #include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -1489,6 +1490,8 @@ void CWorldScene::ClearObjectFadeoutList() {
 void World::UnloadMap() {
     // HoT: the map editor drops its chunk pointers and buffers before the map goes away.
     HoT::Editor::Map::OnWorldUnload();
+    // HoT: drops the WMO variants of the map being left.
+    HoT::MapObjVariants::OnWorldUnload();
     CWorldScene::ClearObjectFadeoutList();
 
     if (CMap::bActive) {

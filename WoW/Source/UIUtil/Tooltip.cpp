@@ -6719,7 +6719,8 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
 
     if (rolls) {
         if (rolls->m_statGroup[0]) {
-            this->AddLine(rolls->m_statGroup, nullptr, textColor, textColor, 0);
+            const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
+            this->AddLine(rolls->m_statGroup, nullptr, greenColor, greenColor, 0);
         }
 
         if (rolls->m_unavailable) {

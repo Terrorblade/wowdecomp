@@ -94,6 +94,10 @@ enum class Zone : uint16_t {
     M2AdvanceTime,
     M2BuildElements,
     M2SortElements,
+    TexStagingCreate,
+    TexStagingBlit,
+    TexStagingCopy,
+    BufPoolCreate,
     Count,
 };
 

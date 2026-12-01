@@ -565,6 +565,8 @@ LPDIRECT3DVERTEXBUFFER9 CGxDeviceD3d9Ex::ICreateD3dVB(EGxPoolUsage usage, uint32
 // VERIFY: 3adc423a auto
 // OFFSET: 0x0069FB70
 int32_t CGxDeviceD3d9Ex::CreatePoolAPI(CGxPool* pool) {
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::BufPoolCreate);
+
     switch (pool->m_target) {
         case GxPoolTarget_Vertex:
             pool->m_apiSpecific = this->ICreateD3dVB(pool->m_usage, pool->m_size);
@@ -4248,6 +4250,7 @@ LPDIRECT3DTEXTURE9 CGxDeviceD3d9Ex::ITexAcquireStaging(EGxTexFormat format, uint
         return nullptr;
     }
 
+    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::TexStagingCreate);
     LPDIRECT3DTEXTURE9 texture = nullptr;
 
     if (FAILED(this->m_d3dDevice->CreateTexture(width, height, levels, 0, s_GxTexFmtToD3dFmt[format], D3DPOOL_SYSTEMMEM, &texture, nullptr))) {
@@ -4354,10 +4357,20 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
                 size.x = compressed ? (mipWidth + 3) & ~3u : mipWidth;
                 size.y = compressed ? (mipHeight + 3) & ~3u : mipHeight;
                 D3DLOCKED_RECT lockedRect;
+                HRESULT locked;
 
-                if (SUCCEEDED(staging->LockRect(level, &lockedRect, nullptr, 0))) {
-                    Blit(size, BlitAlpha_0, texels, texelStrideInBytes, GxGetBlitFormat(texId->m_dataFormat), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
-                    staging->UnlockRect(level);
+                {
+                    HoT::Profiler::Scope blitScope(HoT::Profiler::Zone::TexStagingBlit);
+                    locked = staging->LockRect(level, &lockedRect, nullptr, 0);
+
+                    if (SUCCEEDED(locked)) {
+                        Blit(size, BlitAlpha_0, texels, texelStrideInBytes, GxGetBlitFormat(texId->m_dataFormat), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
+                        staging->UnlockRect(level);
+                    }
+                }
+
+                if (SUCCEEDED(locked)) {
+                    HoT::Profiler::Scope copyScope(HoT::Profiler::Zone::TexStagingCopy);
 
                     LPDIRECT3DSURFACE9 source = nullptr;
                     LPDIRECT3DSURFACE9 dest = nullptr;

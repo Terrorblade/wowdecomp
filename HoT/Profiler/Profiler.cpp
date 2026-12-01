@@ -128,6 +128,10 @@ static const ZoneInfo s_zones[ZONE_COUNT] = {
     { "M2 advance time", Zone::Frame, ZONE_FLAT },
     { "M2 build draw elements", Zone::Frame, ZONE_FLAT },
     { "M2 sort draw elements", Zone::Frame, ZONE_FLAT },
+    { "Texture staging create", Zone::Frame, ZONE_FLAT },
+    { "Texture staging blit", Zone::Frame, ZONE_FLAT },
+    { "Texture staging copy", Zone::Frame, ZONE_FLAT },
+    { "Buffer pool create", Zone::Frame, ZONE_FLAT },
 };
 
 struct CounterInfo {

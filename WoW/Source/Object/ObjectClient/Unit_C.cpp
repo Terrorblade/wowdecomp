@@ -12,6 +12,7 @@
 #include "HoT/Character/HD/HDCharacters.h"
 #include "HoT/Character/PlayerRenderLimit.h"
 #include "HoT/Character/UnitFixes.h"
+#include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -14050,11 +14051,14 @@ int32_t CGUnit_C::InitializeExtendedDisplay(CGPlayer_C* player, int32_t hasDispl
         }
     }
 
+    // HoT: a game editor look override keeps its choices, any row of the race is allowed.
+    bool overridden = HoT::Editor::Customization::ApplyOverride(this, &data);
+
     data.m_model = this->m_worldModel;
     data.m_flags ^= (data.m_flags ^ (static_cast<uint32_t>(this->m_obj->m_guid == ClntObjMgrGetActivePlayer()) << 1)) & 0x2;
     data.m_model->m_refCount++;
 
-    if (player) {
+    if (player && !overridden) {
         CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_1);
     } else {
         CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);

@@ -509,6 +509,8 @@ const std::vector<Store>& Stores() {
         Make(g_vehicleSeatDB, "VehicleSeat"),
         Make(g_chrRacesDB, "ChrRaces"),
         Make(g_skillLineCategoryDB, "SkillLineCategory"),
+        Make(g_charSectionsDB, "CharSections"),
+        Make(g_charHairGeosetsDB, "CharHairGeosets"),
     };
 
     return stores;

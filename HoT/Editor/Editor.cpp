@@ -6,6 +6,7 @@
 #include "HoT/Core/Modules.h"
 #include "HoT/Editor/Camera/CameraEditor.h"
 #include "HoT/Editor/CreatureEditor.h"
+#include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "HoT/Editor/Dbc/DbcEditor.h"
 #include "HoT/Editor/FreeCam.h"
 #include "HoT/Editor/GobEditor.h"
@@ -91,6 +92,7 @@ class EditorModule : public Module {
         ModelEditor::Apply();
         WorldPreview::Apply();
         CameraEditor::Apply();
+        Customization::Apply();
     }
 
     void OnPlayerClientInitialize() override {
@@ -106,6 +108,7 @@ class EditorModule : public Module {
 
     void OnIdle() override {
         Dbc::OnIdle();
+        Customization::OnIdle();
         SpellPreview::OnIdle();
         WorldPreview::OnIdle();
         Mode::OnIdle();
@@ -131,6 +134,7 @@ class EditorModule : public Module {
         TemplateSearch::OnGameDestroy();
         ModelEditor::OnGameDestroy();
         CameraEditor::OnGameDestroy();
+        Customization::OnGameDestroy();
     }
 };
 

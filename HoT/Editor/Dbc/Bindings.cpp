@@ -6,6 +6,8 @@
 #include "WoW/Source/DB/Rec/AreaGroupRec.h"
 #include "WoW/Source/DB/Rec/AreaTableRec.h"
 #include "WoW/Source/DB/Rec/AuctionHouseRec.h"
+#include "WoW/Source/DB/Rec/CharHairGeosetsRec.h"
+#include "WoW/Source/DB/Rec/CharSectionsRec.h"
 #include "WoW/Source/DB/Rec/CharTitlesRec.h"
 #include "WoW/Source/DB/Rec/ChrRacesRec.h"
 #include "WoW/Source/DB/Rec/CinematicCameraRec.h"
@@ -1503,6 +1505,30 @@ static void BindSkillLineCategory(Builder& builder) {
     DBC_VALUE(m_sortIndex);
 }
 
+static void BindCharSections(Builder& builder) {
+    using Rec = CharSectionsRec;
+    DBC_VALUE(m_id);
+    DBC_VALUE(m_raceID);
+    DBC_VALUE(m_sexID);
+    DBC_VALUE(m_baseSection);
+    DBC_VALUE(m_textureName[0]);
+    DBC_VALUE(m_textureName[1]);
+    DBC_VALUE(m_textureName[2]);
+    DBC_VALUE(m_flags);
+    DBC_VALUE(m_variationIndex);
+    DBC_VALUE(m_colorIndex);
+}
+
+static void BindCharHairGeosets(Builder& builder) {
+    using Rec = CharHairGeosetsRec;
+    DBC_VALUE(m_id);
+    DBC_VALUE(m_raceID);
+    DBC_VALUE(m_sexID);
+    DBC_VALUE(m_variationID);
+    DBC_VALUE(m_geosetID);
+    DBC_VALUE(m_showscalp);
+}
+
 static const Binding s_bindings[] = {
     { "AnimationData", sizeof(AnimationDataRec), BindAnimationData },
     { "CreatureDisplayInfo", sizeof(CreatureDisplayInfoRec), BindCreatureDisplayInfo },
@@ -1574,6 +1600,8 @@ static const Binding s_bindings[] = {
     { "VehicleSeat", sizeof(VehicleSeatRec), BindVehicleSeat },
     { "ChrRaces", sizeof(ChrRacesRec), BindChrRaces },
     { "SkillLineCategory", sizeof(SkillLineCategoryRec), BindSkillLineCategory },
+    { "CharSections", sizeof(CharSectionsRec), BindCharSections },
+    { "CharHairGeosets", sizeof(CharHairGeosetsRec), BindCharHairGeosets },
 };
 
 const Binding* FindBinding(const char* table) {

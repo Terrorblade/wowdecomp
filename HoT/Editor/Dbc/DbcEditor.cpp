@@ -13,6 +13,7 @@
 #include "HoT/Core/Log.h"
 #include "HoT/DB/Custom.h"
 #include "HoT/DB/Refresh.h"
+#include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "HoT/Editor/Dbc/Schema.h"
 #include "HoT/Editor/Dbc/Store.h"
 #include "HoT/Editor/Light/LightEditor.h"
@@ -240,6 +241,8 @@ static void OnRowWritten(const Store& store, int32_t id, bool inserted) {
         s_effectNamesDirty = true;
     } else if (stem == "Light") {
         LightEditor::OnLightWritten();
+    } else if (stem == "CharSections" || stem == "CharHairGeosets" || stem == "CreatureDisplayInfoExtra") {
+        Customization::OnRowWritten(store.stem, id, inserted);
     }
 }
 

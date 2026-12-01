@@ -947,6 +947,7 @@ GameEditorData.Enums.SpellAura = {
     [345] = "MOD_MOVEMENT_FORCE",
     [346] = "MOD_COOLDOWN_RATE",
     [347] = "MOD_THORNS",
+    [348] = "CONVERT_DAMAGE_TAKEN",
 }
 
 -- SharedDefines.h SpellEffects
@@ -1161,6 +1162,7 @@ GameEditorData.Enums.SpellFamily = {
     [15] = "Death Knight",
     [16] = "HoT Spell Extension",
     [17] = "Pet",
+    [18] = "Food",
 }
 
 -- SpellMgr.h SpellGroupStackRule
@@ -2309,6 +2311,7 @@ GameEditorData.EnumTooltips.SpellAura = {
     [345] = "Radial movement force pushing/pulling the target away from/toward the caster, amount is magnitude, misc value is radius, misc value B is MovementForceFlags (custom) SPELL_AURA_MOD_MOVEMENT_FORCE",
     [346] = "Scales how fast all of the target's cooldowns tick, amount is a percent change to the rate so -100 stops them (custom) SPELL_AURA_MOD_COOLDOWN_RATE",
     [347] = "Adds to the thorns stat the ITEM_MOD_THORNS reflect uses, same scale (custom) SPELL_AURA_MOD_THORNS",
+    [348] = "Amount percent of direct hits taken in the misc value school mask is dealt instead by the trigger spell, cast as the attacker (custom) SPELL_AURA_CONVERT_DAMAGE_TAKEN",
 }
 
 GameEditorData.EnumTooltips.SpellEffect = {
@@ -2519,6 +2522,7 @@ GameEditorData.EnumTooltips.SpellFamily = {
     [15] = "SPELLFAMILY_DEATHKNIGHT",
     [16] = "SPELLFAMILY_HOT_SPELL_EXTENSION",
     [17] = "SPELLFAMILY_PET",
+    [18] = "SPELLFAMILY_FOOD",
 }
 
 GameEditorData.EnumTooltips.SpellGroupStackRule = {

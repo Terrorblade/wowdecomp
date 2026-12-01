@@ -43,7 +43,7 @@ DE.NPC_ITEM_SLOTS = {
 
 DE.SEXES = { [0] = "Male", [1] = "Female" };
 
-local LOOK_TIP = "Index into the CharSections of the race, the barber shop number minus one";
+local LOOK_TIP = "Index into the CharSections of the race, the barber shop number minus one. The arrows step through the values the race has";
 local BAKE_TIP = "Texture in Textures\\BakedNpcTextures that replaces the skin, looks and armor textures. Clear it, or tick Ignore bake, to see look and item changes";
 
 -- Column specs of the forms, kind is int, float, text, path, ref, combo, item or flags, anything not listed is an int or float.
@@ -68,11 +68,11 @@ DE.COLUMNS = {
 	CreatureDisplayInfoExtra = {
 		m_displayRaceID = { kind = "ref", ref = "dbc:ChrRaces", label = "Race", tip = "ChrRaces row, picks the character model" },
 		m_displaySexID = { kind = "combo", items = ME.EnumItems(DE.SEXES, 0, 1), label = "Sex" },
-		m_skinID = { label = "Skin color", low = 0, high = 255, tip = LOOK_TIP },
-		m_faceID = { label = "Face", low = 0, high = 255, tip = LOOK_TIP },
-		m_hairStyleID = { label = "Hair style", low = 0, high = 255, tip = LOOK_TIP },
-		m_hairColorID = { label = "Hair color", low = 0, high = 255, tip = LOOK_TIP },
-		m_facialHairID = { label = "Facial hair", low = 0, high = 255, tip = LOOK_TIP },
+		m_skinID = { kind = "look", label = "Skin color", tip = LOOK_TIP },
+		m_faceID = { kind = "look", label = "Face", tip = LOOK_TIP },
+		m_hairStyleID = { kind = "look", label = "Hair style", tip = LOOK_TIP },
+		m_hairColorID = { kind = "look", label = "Hair color", tip = LOOK_TIP },
+		m_facialHairID = { kind = "look", label = "Facial hair", tip = LOOK_TIP },
 		m_flags = { kind = "flags", flags = DE.MODEL_FLAGS, header = "Other" },
 		m_bakeName = { kind = "text", label = "Baked texture", tip = BAKE_TIP },
 	},
@@ -261,6 +261,10 @@ function DE.AddColumns(form, tableName)
 			form:Combo(name, label, spec.items, spec.tip);
 		elseif ( kind == "item" ) then
 			ItemSlotRow(form, name, label, spec.slot);
+		elseif ( kind == "look" and GameEditorCustomization and GameEditorCustomization.LookFormRow ) then
+			GameEditorCustomization.LookFormRow(form, name, label, spec.tip);
+		elseif ( kind == "look" ) then
+			form:Int(name, label, 0, 255, spec.tip);
 		elseif ( kind == "flags" ) then
 			form:Flags(name, label, spec.flags, 32, spec.tip);
 		elseif ( kind == "float" ) then
@@ -415,11 +419,20 @@ end
 
 -- The race model dressed by a CreatureDisplayInfoExtra row, key from DE.ExtraKey skips rebuilding the same look.
 function Preview:ShowExtra(id, key, ignoreBake, scale)
+	self:Dress(key, scale, "ModelEditor_SetPreviewExtra", id, ignoreBake);
+end
+
+-- The race model dressed with a ModelEditor_SetPreviewLook table, key skips rebuilding the same look.
+function Preview:ShowLook(look, key, scale)
+	self:Dress(key, scale, "ModelEditor_SetPreviewLook", look);
+end
+
+function Preview:Dress(key, scale, api, ...)
 	if ( self.extra and key == self.extraKey and not self.dirty ) then
 		return;
 	end
 
-	local ok, path = ME.Quiet("ModelEditor_SetPreviewExtra", self.model, id, ignoreBake);
+	local ok, path = ME.Quiet(api, self.model, ...);
 
 	if ( not ok ) then
 		self:Undress();

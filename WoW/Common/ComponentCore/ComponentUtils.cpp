@@ -280,112 +280,63 @@ int32_t BuildComponentArray(uint32_t count, st_race** lookupOut) {
 
     st_race* lookup = new (__FILE__, __LINE__) st_race[count];
 
-    int32_t variationIndex = 0;
-    CharSectionsRec* first = (0 >= g_charSectionsDB.m_numRecords) ? nullptr : &g_charSectionsDB.m_records[0];
-    int32_t raceID = first->m_raceID;
-    int32_t sexID = first->m_sexID;
-    int32_t baseSection = first->m_baseSection;
-
-    for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; i++) {
-        CharSectionsRec* rec = (i < 0 || i >= g_charSectionsDB.m_numRecords) ? nullptr : &g_charSectionsDB.m_records[i];
-
-        if (rec->m_baseSection >= CHARTEXTUREVARIATIONS_NUM) {
-            continue;
+    // Rows can come in any order, the editor appends new ones at the end of the table.
+    auto listOf = [lookup, count](const CharSectionsRec* rec) -> CharVariationList* {
+        if (rec->m_baseSection < 0 || rec->m_baseSection >= CHARTEXTUREVARIATIONS_NUM || rec->m_raceID < 0 || rec->m_sexID < 0 || rec->m_sexID >= UNITSEX_NUM_SEXES || rec->m_variationIndex < 0 || rec->m_colorIndex < 0) {
+            return nullptr;
         }
 
-        if (raceID != rec->m_raceID || sexID != rec->m_sexID || baseSection != rec->m_baseSection) {
-            CharVariationList& list = lookup[raceID * 2 + sexID].m_variation[baseSection];
-            list.m_numVariations = variationIndex + 1;
+        uint32_t index = static_cast<uint32_t>(rec->m_raceID) * UNITSEX_NUM_SEXES + static_cast<uint32_t>(rec->m_sexID);
+        return index < count ? &lookup[index].m_variation[rec->m_baseSection] : nullptr;
+    };
 
+    for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; i++) {
+        CharSectionsRec* rec = &g_charSectionsDB.m_records[i];
+
+        if (CharVariationList* list = listOf(rec)) {
+            if (list->m_numVariations <= rec->m_variationIndex) {
+                list->m_numVariations = rec->m_variationIndex + 1;
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        for (CharVariationList& list : lookup[i].m_variation) {
             if (list.m_numVariations > 0) {
                 list.m_variation = new (__FILE__, __LINE__) CharColorList[list.m_numVariations];
             }
-
-            variationIndex = 0;
         }
-
-        if (variationIndex <= rec->m_variationIndex) {
-            variationIndex = rec->m_variationIndex;
-        }
-
-        raceID = rec->m_raceID;
-        sexID = rec->m_sexID;
-        baseSection = rec->m_baseSection;
     }
-
-    CharVariationList& lastList = lookup[raceID * 2 + sexID].m_variation[baseSection];
-    lastList.m_numVariations = variationIndex + 1;
-
-    if (lastList.m_numVariations > 0) {
-        lastList.m_variation = new (__FILE__, __LINE__) CharColorList[lastList.m_numVariations];
-    }
-
-    sexID = 0;
-    raceID = RACE_HUMAN;
-    baseSection = VARIATION_SKIN;
-    variationIndex = 0;
-    int32_t colorIndex = 0;
 
     for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; i++) {
-        CharSectionsRec* rec = (i < 0 || i >= g_charSectionsDB.m_numRecords) ? nullptr : &g_charSectionsDB.m_records[i];
+        CharSectionsRec* rec = &g_charSectionsDB.m_records[i];
 
-        if (rec->m_baseSection >= CHARTEXTUREVARIATIONS_NUM) {
-            continue;
+        if (CharVariationList* list = listOf(rec)) {
+            CharColorList& colors = list->m_variation[rec->m_variationIndex];
+
+            if (colors.m_numColors <= rec->m_colorIndex) {
+                colors.m_numColors = rec->m_colorIndex + 1;
+            }
         }
+    }
 
-        if (raceID != rec->m_raceID || sexID != rec->m_sexID || baseSection != rec->m_baseSection || variationIndex != rec->m_variationIndex) {
-            CharVariationList& list = lookup[raceID * 2 + sexID].m_variation[baseSection];
-
-            if (list.m_numVariations > 0) {
-                CharColorList& colors = list.m_variation[variationIndex];
-                colors.m_numColors = colorIndex + 1;
+    for (uint32_t i = 0; i < count; i++) {
+        for (CharVariationList& list : lookup[i].m_variation) {
+            for (int32_t v = 0; v < list.m_numVariations; v++) {
+                CharColorList& colors = list.m_variation[v];
 
                 if (colors.m_numColors > 0) {
-                    colors.m_color = new (__FILE__, __LINE__) CharSectionsRec*[colorIndex + 1]();
+                    colors.m_color = new (__FILE__, __LINE__) CharSectionsRec*[colors.m_numColors]();
                 }
             }
-
-            colorIndex = 0;
-        }
-
-        if (colorIndex <= rec->m_colorIndex) {
-            colorIndex = rec->m_colorIndex;
-        }
-
-        raceID = rec->m_raceID;
-        sexID = rec->m_sexID;
-        baseSection = rec->m_baseSection;
-        variationIndex = rec->m_variationIndex;
-    }
-
-    CharVariationList& lastColors = lookup[raceID * 2 + sexID].m_variation[baseSection];
-
-    if (lastColors.m_numVariations > 0) {
-        CharColorList& colors = lastColors.m_variation[variationIndex];
-        colors.m_numColors = colorIndex + 1;
-
-        if (colors.m_numColors > 0) {
-            colors.m_color = new (__FILE__, __LINE__) CharSectionsRec*[colorIndex + 1]();
         }
     }
 
     for (int32_t i = 0; i < g_charSectionsDB.m_numRecords; i++) {
-        CharSectionsRec* rec = (i < 0 || i >= g_charSectionsDB.m_numRecords) ? nullptr : &g_charSectionsDB.m_records[i];
+        CharSectionsRec* rec = &g_charSectionsDB.m_records[i];
 
-        if (rec->m_baseSection >= CHARTEXTUREVARIATIONS_NUM) {
-            continue;
-        }
-
-        int32_t recVariation = rec->m_variationIndex;
-        int32_t recColor = rec->m_colorIndex;
-        CharVariationList& list = lookup[rec->m_raceID * UNITSEX_NUM_SEXES + rec->m_sexID].m_variation[rec->m_baseSection];
-
-        if (list.m_numVariations > 0 && recVariation < list.m_numVariations) {
-            CharColorList& colors = list.m_variation[recVariation];
-
-            if (colors.m_numColors > 0 && recColor < colors.m_numColors) {
-                colors.m_color[recColor] = rec;
-            }
+        if (CharVariationList* list = listOf(rec)) {
+            list->m_variation[rec->m_variationIndex].m_color[rec->m_colorIndex] = rec;
         }
     }
 

@@ -13,6 +13,28 @@ local store = DE.store;
 
 local panels = {};
 local pendingSelection;
+local unbakedExtra = 0;
+
+-- NPCs in view that use this character display build their texture from the choices instead of the bake, 0 for none.
+local function SetUnbaked(extraId)
+	extraId = Num(extraId);
+
+	if ( extraId ~= unbakedExtra ) then
+		unbakedExtra = extraId;
+		ME.Quiet("CustomizationEditor_SetIgnoreBake", extraId);
+	end
+end
+
+-- Previews and forms again, invalidate when CharSections rows changed under the same display values.
+function DE.RefreshPanels(invalidate)
+	for _, panel in pairs(panels) do
+		if ( invalidate ) then
+			panel.preview:Invalidate();
+		end
+
+		panel:Refresh();
+	end
+end
 
 local modelInfo = GameEditor_CreateWorldRow("creature_model_info", function()
 	if ( panels.creature ) then
@@ -532,7 +554,7 @@ local function BuildPanel(parent, kind)
 			store:Changed();
 		end);
 		panel.ignoreBake:SetPoint("RIGHT", actions, "RIGHT", 0, 0);
-		Common.Tooltip(panel.ignoreBake, "Preview the looks and items instead of the baked texture, the game still uses the bake");
+		Common.Tooltip(panel.ignoreBake, "Show the looks and items instead of the baked texture, in the preview and on NPCs in view that use this display. The row keeps its bake");
 	end
 
 	if ( kind == "creature" ) then
@@ -602,6 +624,7 @@ local function BuildPanel(parent, kind)
 		end
 
 		if ( not doc ) then
+			SetUnbaked(0);
 			self.preview:Show(nil, nil, nil, "Nothing open");
 			actions:Hide();
 			self.container:Hide();
@@ -640,6 +663,8 @@ local function BuildPanel(parent, kind)
 				self.ignoreBake:Hide();
 			end
 		end
+
+		SetUnbaked(DE.ignoreBake and extra and extraId or 0);
 
 		if ( extra ) then
 			local scale = kind == "creature" and Num(doc.values.m_creatureModelScale) > 0 and Num(doc.values.m_creatureModelScale) or 1;
@@ -766,4 +791,7 @@ GameEditor_RegisterWorkspace({
 		return false;
 	end,
 	status = BuildStatus,
+	onDeactivate = function()
+		SetUnbaked(0);
+	end,
 });

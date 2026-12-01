@@ -13,6 +13,9 @@ Module* GetRefreshModule();
 // Grows the known spell bit array when Spell.dbc gains ids past the old maximum.
 void GrowKnownSpellBits();
 
+// Rebuilds the CharSections and facial hair lookups every character component reads.
+void RebuildCharacterComponentLookups();
+
 }
 
 #endif

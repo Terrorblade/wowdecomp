@@ -132,6 +132,8 @@ static const ZoneInfo s_zones[ZONE_COUNT] = {
     { "Texture staging blit", Zone::Frame, ZONE_FLAT },
     { "Texture staging copy", Zone::Frame, ZONE_FLAT },
     { "Buffer pool create", Zone::Frame, ZONE_FLAT },
+    { "Texture upload callbacks", Zone::Frame, ZONE_FLAT },
+    { "Texture staging acquire", Zone::Frame, ZONE_FLAT },
 };
 
 struct CounterInfo {
@@ -183,6 +185,8 @@ static const CounterInfo s_counters[COUNTER_COUNT] = {
     { "Units", "Collision queries" },
     { "Units", "BSP digest rebuilds" },
     { "Units", "Doodad collision mesh builds" },
+    { "Textures", "Staging pool busy skips" },
+    { "Textures", "Staging pool misses" },
 };
 
 struct ZoneFrame {

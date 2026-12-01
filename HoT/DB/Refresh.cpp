@@ -58,7 +58,7 @@ static void RefreshGroundEffectDoodads(const char* stem) {
 }
 
 // The old lookups leak on purpose, the component thread reads them without a lock.
-static void RefreshCharacterComponents(const char* stem) {
+void RebuildCharacterComponentLookups() {
     uint32_t count = 2 * g_chrRacesDB.m_maxID + 2;
     st_race* lookup = nullptr;
     uint32_t* facialFeatures = nullptr;
@@ -70,6 +70,10 @@ static void RefreshCharacterComponents(const char* stem) {
     CCharacterComponent::s_chrVarArray = lookup;
     CCharacterComponent::s_characterFacialHairStylesList = facialFeatures;
     CCharacterComponent::s_chrVarArrayLength = count;
+}
+
+static void RefreshCharacterComponents(const char* stem) {
+    RebuildCharacterComponentLookups();
 }
 
 static void RefreshResistances(const char* stem) {

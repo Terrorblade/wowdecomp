@@ -14,6 +14,7 @@
 #include "Engine/Source/Model2/M2Shared.h"
 #include "Engine/Source/Model2/Types.h"
 #include "HoT/Character/HD/HDCharacters.h"
+#include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "HoT/Editor/Model/ModelFiles.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Models/ModernM2.h"
@@ -476,6 +477,54 @@ static int32_t Script_SetPreviewTexture(lua_State* L) {
     return 1;
 }
 
+// Loads the race model on the frame and dresses it like CGDressUpModelFrame dresses an NPC, returns the model path or null.
+static const char* Dress(CSimpleModel* frame, const CharacterPreferences& prefs, const char* bakeName, const int32_t* items, uint32_t itemCount) {
+    FreeDressed(frame);
+    Customization::FlushLookups();
+
+    // GetModelDataRec is fatal on a bad sex and crashes on a missing race display, edited rows can have either.
+    ChrRacesRec* race = g_chrRacesDB.GetRecord(static_cast<int32_t>(prefs.m_raceID));
+    int32_t displayId = !race ? 0 : prefs.m_sexID == 0 ? race->m_maleDisplayID : prefs.m_sexID == 1 ? race->m_femaleDisplayID : 0;
+    CreatureDisplayInfoRec* displayRec = displayId ? g_creatureDisplayInfoDB.GetRecord(displayId) : nullptr;
+    CreatureModelDataRec* modelRec = displayRec ? g_creatureModelDataDB.GetRecord(displayRec->m_modelID) : nullptr;
+
+    if (!modelRec || !modelRec->m_modelName || !*modelRec->m_modelName) {
+        return nullptr;
+    }
+
+    const char* path = HoT::HD::GlueModelPath(modelRec->m_modelName);
+    frame->SetModel(path);
+    CCharacterComponent* component = frame->m_model ? CCharacterComponent::AllocComponent() : nullptr;
+
+    if (!component) {
+        return nullptr;
+    }
+
+    ComponentData data;
+    data.m_preferences = prefs;
+    data.m_model = frame->m_model;
+
+    if (bakeName && *bakeName) {
+        data.m_flags |= 0x1;
+        snprintf(data.m_npcSkinTexture, sizeof(data.m_npcSkinTexture), "Textures\\BakedNpcTextures\\%s", bakeName);
+    } else {
+        CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);
+    }
+
+    data.m_model->m_refCount++;
+    HoT::HD::ApplyNpcBake(nullptr, &data);
+    component->Init(&data, nullptr);
+
+    for (uint32_t i = 0; i < itemCount; i++) {
+        if (items[i]) {
+            component->AddItem(static_cast<ITEM_SLOT>(i), items[i], 0);
+        }
+    }
+
+    s_dressed[frame] = component;
+    return path;
+}
+
 // ModelEditor_SetPreviewExtra(frame, extraId [, ignoreBake]) -> ok, model path. Loads the race model and dresses it like CGDressUpModelFrame dresses an NPC.
 static int32_t Script_SetPreviewExtra(lua_State* L) {
     CSimpleModel* frame = FrameArg(L);
@@ -487,57 +536,72 @@ static int32_t Script_SetPreviewExtra(lua_State* L) {
         return 1;
     }
 
-    FreeDressed(frame);
-
-    // GetModelDataRec is fatal on a bad sex and crashes on a missing race display, edited rows can have either.
-    ChrRacesRec* race = extra ? g_chrRacesDB.GetRecord(extra->m_displayRaceID) : nullptr;
-    int32_t displayId = !race ? 0 : extra->m_displaySexID == 0 ? race->m_maleDisplayID : extra->m_displaySexID == 1 ? race->m_femaleDisplayID : 0;
-    CreatureDisplayInfoRec* displayRec = displayId ? g_creatureDisplayInfoDB.GetRecord(displayId) : nullptr;
-    CreatureModelDataRec* modelRec = displayRec ? g_creatureModelDataDB.GetRecord(displayRec->m_modelID) : nullptr;
-
-    if (!modelRec || !modelRec->m_modelName || !*modelRec->m_modelName) {
+    if (!extra) {
+        FreeDressed(frame);
         lua_pushboolean(L, false);
         return 1;
     }
 
-    const char* path = HoT::HD::GlueModelPath(modelRec->m_modelName);
-    frame->SetModel(path);
-    CCharacterComponent* component = frame->m_model ? CCharacterComponent::AllocComponent() : nullptr;
+    CharacterPreferences prefs = {};
+    prefs.m_raceID = extra->m_displayRaceID;
+    prefs.m_sexID = extra->m_displaySexID;
+    prefs.m_classId = 1;
+    prefs.m_skinID = extra->m_skinID;
+    prefs.m_faceId = extra->m_faceID;
+    prefs.m_hairStyleId = extra->m_hairStyleID;
+    prefs.m_hairColorId = extra->m_hairColorID;
+    prefs.m_facialHairId = extra->m_facialHairID;
 
-    if (!component) {
+    const char* path = Dress(frame, prefs, ignoreBake ? nullptr : extra->m_bakeName, extra->m_npcitemDisplay, 11);
+
+    if (!path) {
         lua_pushboolean(L, false);
         return 1;
     }
 
-    ComponentData data;
-    data.m_preferences.m_raceID = extra->m_displayRaceID;
-    data.m_preferences.m_sexID = extra->m_displaySexID;
-    data.m_preferences.m_classId = 1;
-    data.m_preferences.m_skinID = extra->m_skinID;
-    data.m_preferences.m_faceId = extra->m_faceID;
-    data.m_preferences.m_hairStyleId = extra->m_hairStyleID;
-    data.m_preferences.m_hairColorId = extra->m_hairColorID;
-    data.m_preferences.m_facialHairId = extra->m_facialHairID;
-    data.m_model = frame->m_model;
+    lua_pushboolean(L, true);
+    lua_pushstring(L, path);
+    return 2;
+}
 
-    if (!ignoreBake && extra->m_bakeName && *extra->m_bakeName) {
-        data.m_flags |= 0x1;
-        snprintf(data.m_npcSkinTexture, sizeof(data.m_npcSkinTexture), "Textures\\BakedNpcTextures\\%s", extra->m_bakeName);
-    } else {
-        CCharacterComponent::ValidateComponentData(&data, COMPONENT_CONTEXT_2);
+// ModelEditor_SetPreviewLook(frame, { race, sex, class, skin, face, hairStyle, hairColor, facialHair, items = { [slot] = displayId } }) -> ok, model path.
+static int32_t Script_SetPreviewLook(lua_State* L) {
+    CSimpleModel* frame = FrameArg(L);
+
+    if (!frame || lua_type(L, 2) != LUA_TTABLE) {
+        lua_pushboolean(L, false);
+        return 1;
     }
 
-    data.m_model->m_refCount++;
-    HoT::HD::ApplyNpcBake(nullptr, &data);
-    component->Init(&data, nullptr);
+    CharacterPreferences prefs = {};
+    prefs.m_raceID = static_cast<uint32_t>(Field(L, 2, "race", 1.0f));
+    prefs.m_sexID = static_cast<uint32_t>(Field(L, 2, "sex", 0.0f));
+    prefs.m_classId = static_cast<uint32_t>(Field(L, 2, "class", 1.0f));
+    prefs.m_skinID = static_cast<uint32_t>(Field(L, 2, "skin", 0.0f));
+    prefs.m_faceId = static_cast<uint32_t>(Field(L, 2, "face", 0.0f));
+    prefs.m_hairStyleId = static_cast<uint32_t>(Field(L, 2, "hairStyle", 0.0f));
+    prefs.m_hairColorId = static_cast<uint32_t>(Field(L, 2, "hairColor", 0.0f));
+    prefs.m_facialHairId = static_cast<uint32_t>(Field(L, 2, "facialHair", 0.0f));
 
-    for (uint32_t i = 0; i < 11; i++) {
-        if (extra->m_npcitemDisplay[i]) {
-            component->AddItem(static_cast<ITEM_SLOT>(i), extra->m_npcitemDisplay[i], 0);
+    int32_t items[11] = {};
+    lua_getfield(L, 2, "items");
+
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        for (int32_t slot = 0; slot < 11; slot++) {
+            lua_rawgeti(L, -1, slot);
+            items[slot] = lua_isnumber(L, -1) ? static_cast<int32_t>(lua_tonumber(L, -1)) : 0;
+            lua_pop(L, 1);
         }
     }
 
-    s_dressed[frame] = component;
+    lua_pop(L, 1);
+    const char* path = Dress(frame, prefs, nullptr, items, 11);
+
+    if (!path) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+
     lua_pushboolean(L, true);
     lua_pushstring(L, path);
     return 2;
@@ -696,6 +760,7 @@ void Apply(bool (*hasAccess)()) {
     Lua::RegisterFunction("ModelEditor_SetPreviewSkin", Gated<Script_SetPreviewSkin>);
     Lua::RegisterFunction("ModelEditor_SetPreviewTexture", Gated<Script_SetPreviewTexture>);
     Lua::RegisterFunction("ModelEditor_SetPreviewExtra", Gated<Script_SetPreviewExtra>);
+    Lua::RegisterFunction("ModelEditor_SetPreviewLook", Gated<Script_SetPreviewLook>);
     Lua::RegisterFunction("ModelEditor_UpdatePreviewExtra", Gated<Script_UpdatePreviewExtra>);
     Lua::RegisterFunction("ModelEditor_GetPreviewAttachments", Gated<Script_GetPreviewAttachments>);
     Lua::RegisterFunction("ModelEditor_GetPreviewSequences", Gated<Script_GetPreviewSequences>);

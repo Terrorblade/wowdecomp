@@ -4236,6 +4236,7 @@ LPDIRECT3DTEXTURE9 CGxDeviceD3d9Ex::ITexAcquireStaging(EGxTexFormat format, uint
         D3DLOCKED_RECT lockedRect;
 
         if (FAILED(staging.m_texture->LockRect(0, &lockedRect, nullptr, D3DLOCK_DONOTWAIT))) {
+            HoT::Profiler::Count(HoT::Profiler::Counter::TexStagingBusy);
             continue;
         }
 
@@ -4327,7 +4328,11 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
 
     uint32_t texelStrideInBytes;
     const void* texels = nullptr;
-    texId->m_userFunc(GxTex_Lock, texId->m_width, texId->m_height, 0, 0, texId->m_userArg, texelStrideInBytes, texels);
+
+    {
+        HoT::Profiler::Scope callbackScope(HoT::Profiler::Zone::TexCallbacks);
+        texId->m_userFunc(GxTex_Lock, texId->m_width, texId->m_height, 0, 0, texId->m_userArg, texelStrideInBytes, texels);
+    }
 
     uint32_t width;
     uint32_t height;
@@ -4340,7 +4345,12 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
     LPDIRECT3DTEXTURE9 staging = nullptr;
 
     if (texId->m_target != GxTex_CubeMap && texId->m_apiSpecificData && !texId->m_flags.m_renderTarget && texId->m_updateRect.minX <= 0 && texId->m_updateRect.minY <= 0 && texId->m_updateRect.maxX >= static_cast<int32_t>(texId->m_width) && texId->m_updateRect.maxY >= static_cast<int32_t>(texId->m_height)) {
+        HoT::Profiler::Scope acquireScope(HoT::Profiler::Zone::TexStagingAcquire);
         staging = this->ITexAcquireStaging(texId->m_format, width, height, mipCount - baseMip);
+
+        if (!staging) {
+            HoT::Profiler::Count(HoT::Profiler::Counter::TexStagingMisses);
+        }
     }
 
     for (uint32_t face = 0; face < faceCount; face++) {
@@ -4350,7 +4360,11 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
 
         for (uint32_t mip = baseMip; mip != mipCount; mip++, level++) {
             texels = nullptr;
-            texId->m_userFunc(GxTex_Latch, mipWidth, mipHeight, face, mip, texId->m_userArg, texelStrideInBytes, texels);
+
+            {
+                HoT::Profiler::Scope callbackScope(HoT::Profiler::Zone::TexCallbacks);
+                texId->m_userFunc(GxTex_Latch, mipWidth, mipHeight, face, mip, texId->m_userArg, texelStrideInBytes, texels);
+            }
 
             if (staging && texels && texelStrideInBytes) {
                 C2iVector size;
@@ -4430,6 +4444,7 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
     }
 
     texels = nullptr;
+    HoT::Profiler::Scope callbackScope(HoT::Profiler::Zone::TexCallbacks);
     texId->m_userFunc(GxTex_Unlock, texId->m_width, texId->m_height, 0, 0, texId->m_userArg, texelStrideInBytes, texels);
 }
 

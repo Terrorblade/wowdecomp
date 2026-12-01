@@ -98,6 +98,8 @@ enum class Zone : uint16_t {
     TexStagingBlit,
     TexStagingCopy,
     BufPoolCreate,
+    TexCallbacks,
+    TexStagingAcquire,
     Count,
 };
 
@@ -145,6 +147,8 @@ enum class Counter : uint16_t {
     CollisionQueries,
     BspDigestBuilds,
     DoodadMeshBuilds,
+    TexStagingBusy,
+    TexStagingMisses,
     Count,
 };
 

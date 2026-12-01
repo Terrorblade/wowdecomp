@@ -13,6 +13,7 @@ Data\Groups.lua
 Data\SpellEnums.lua
 Data\SpellFields.lua
 Data\SpellGroups.lua
+Data\CustomizationNames.lua
 GameEditor.lua
 Widgets\PropertyGrid.lua
 Widgets\DbcDocs.lua
@@ -31,4 +32,5 @@ Item\Item.xml
 Loot\Loot.xml
 Enchant\Enchant.xml
 Display\Display.xml
+Customization\Customization.xml
 GameEditor.xml

@@ -425,3 +425,5 @@ CMakeSettings.json
 
 # Cross compile sysroots and caches (Tools/Cross/cross.py)
 /.cross/
+
+/HoT/Editor/DataGen/*

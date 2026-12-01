@@ -4201,7 +4201,7 @@ bool ResolveItemSetItem(ItemSetTooltipData* data, int32_t pass, int32_t itemId, 
 }
 
 // INLINED
-static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32_t itemId, int32_t randomPropertiesId, int32_t nameOnly, int32_t append, int32_t destroyGem) {
+static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32_t itemId, int32_t randomPropertiesId, int32_t nameOnly, int32_t append, int32_t destroyGem, const HoT::ItemRolls::Ranges* rolls) {
     const CImVector& textColor = *reinterpret_cast<const CImVector*>(&s_tooltipTextColor);
     const CImVector& grayColor = *reinterpret_cast<const CImVector*>(&s_tooltipGrayColor);
     const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
@@ -4221,6 +4221,11 @@ static void AddItemNameLines(CGTooltip* tooltip, const ItemStats_C* stats, int32
 
     const CImVector* nameColor = destroyGem ? &grayColor : CGTooltip::GetItemQualityColor(stats->m_quality);
     tooltip->AddLine(name, nullptr, *nameColor, *nameColor, 0);
+
+    if (rolls && rolls->m_statGroup[0]) {
+        tooltip->AddLine(rolls->m_statGroup, nullptr, greenColor, greenColor, 0);
+    }
+
     CVar* colorblindMode = CVar::Lookup("colorblindMode");
 
     if (colorblindMode && colorblindMode->m_intValue) {
@@ -6630,7 +6635,7 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
         }
     }
 
-    AddItemNameLines(this, stats, itemId, randomPropertiesId, nameOnly, append, destroyGem);
+    AddItemNameLines(this, stats, itemId, randomPropertiesId, nameOnly, append, destroyGem, rolls);
 
     if (item && !AddItemPetitionLines(this, item, itemGuid)) {
         return 0;
@@ -6717,15 +6722,8 @@ int32_t CGTooltip::SetItem(int32_t itemId, const WOWGUID* requester, const WOWGU
 
     AddItemLevelLines(this, stats, player, distribution, displayedLevel);
 
-    if (rolls) {
-        if (rolls->m_statGroup[0]) {
-            const CImVector& greenColor = *reinterpret_cast<const CImVector*>(&s_tooltipGreenColor);
-            this->AddLine(rolls->m_statGroup, nullptr, greenColor, greenColor, 0);
-        }
-
-        if (rolls->m_unavailable) {
-            this->AddLine(FrameScript_GetText("ITEM_ROLL_RANGES_UNAVAILABLE", -1, GENDER_NOT_APPLICABLE), nullptr, grayColor, grayColor, 0);
-        }
+    if (rolls && rolls->m_unavailable) {
+        this->AddLine(FrameScript_GetText("ITEM_ROLL_RANGES_UNAVAILABLE", -1, GENDER_NOT_APPLICABLE), nullptr, grayColor, grayColor, 0);
     }
 
     if (!socketPreview) {

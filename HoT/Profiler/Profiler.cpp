@@ -1068,7 +1068,8 @@ static std::string WriteReport() {
 
         for (size_t i = 0; i < COUNTER_COUNT; i++) {
             if (hitch.m_counters[i]) {
-                fprintf(file, "  %-32s %llu\n", s_counters[i].m_name, static_cast<unsigned long long>(hitch.m_counters[i]));
+                bool kb = i == static_cast<size_t>(Counter::BufLockBytes) || i == static_cast<size_t>(Counter::TexUploadBytes) || i == static_cast<size_t>(Counter::NetBytes);
+                fprintf(file, "  %-32s %.0f\n", s_counters[i].m_name, static_cast<double>(hitch.m_counters[i]) / (kb ? 1024.0 : 1.0));
             }
         }
     }

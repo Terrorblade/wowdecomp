@@ -262,6 +262,7 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     IDirect3D9Ex* m_d3dEx = nullptr;
     IDirect3DDevice9Ex* m_d3dDeviceEx = nullptr;
     uint32_t m_texMemBudget = 0;
+    int32_t m_resetLosesResources = 0;
 
     virtual void ITexMarkAsUpdated(CGxTex* texId);
     virtual void IRsSendToHw(EGxRenderState which);
@@ -404,11 +405,11 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     LPDIRECT3DSURFACE9 ITexLockScratch(EGxTexFormat format, uint32_t width, uint32_t height, D3DLOCKED_RECT& lockedRect);
     void ITexLinkBound();
     void ITexReleaseD3dTexture(CGxTex* texId);
-    void ITexTakeD3dTexture(CGxTex* dest, CGxTex* source);
+    void ITexTakeD3dTexture(CGxTex* dest, CGxTex* source, int32_t sourceDestroyed);
+    void ITexMarkLost(CGxTex* texId);
     void ITexTouch(CGxTex* texId);
     void ITexUnlinkBound();
-    void ITexUploadAll(CGxTex* texId);
-    void ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch);
+    void ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch, EGxTexFormat bitsFormat);
     void ITexForceRecreation(int32_t all);
     void ITexUpload(CGxTex* texId);
     void IXformSetTex(uint32_t tmu);

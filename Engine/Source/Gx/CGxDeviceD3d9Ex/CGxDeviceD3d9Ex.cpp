@@ -1560,19 +1560,7 @@ void CGxDeviceD3d9Ex::ISetTexture(uint32_t tmu, CGxTex* texId) {
 
     if (texId) {
         HoT::Profiler::Count(HoT::Profiler::Counter::TexBinds);
-        bool acquired = false;
-
-        if (!texId->m_flags.m_renderTarget && !texId->m_apiSpecificData) {
-            this->ITexAcquire(texId);
-            acquired = true;
-        }
-
         this->ITexMarkAsUpdated(texId);
-
-        if (acquired) {
-            this->ITexUploadAll(texId);
-        }
-
         this->ITexTouch(texId);
         this->m_d3dDevice->SetTexture(tmu, static_cast<IDirect3DBaseTexture9*>(texId->m_apiSpecificData));
 
@@ -2600,6 +2588,7 @@ HRESULT CGxDeviceD3d9Ex::IResetDevice(D3DPRESENT_PARAMETERS& d3dpp) {
 
     if (SUCCEEDED(result)) {
         this->ISetFrameLatency(this->m_format.m_fixLag);
+        this->m_resetLosesResources = 0;
     }
 
     return result;
@@ -2611,6 +2600,10 @@ int32_t CGxDeviceD3d9Ex::IDeviceCanReset() {
     }
 
     HRESULT state = this->m_d3dDeviceEx->CheckDeviceState(this->m_hwnd);
+
+    if (state == D3DERR_DEVICEHUNG) {
+        this->m_resetLosesResources = 1;
+    }
 
     return state == S_OK || state == S_PRESENT_MODE_CHANGED || state == D3DERR_DEVICEHUNG;
 }
@@ -3092,15 +3085,12 @@ void CGxDeviceD3d9Ex::ITexCreate(CGxTex* texId) {
 
     texId->m_format = s_GxTexFormatToUse[texId->m_format];
 
-    if (!texId->m_flags.m_renderTarget) {
-        texId->m_apiSpecificData2 = SMemAlloc(this->ITexBitsSize(texId, 0xFFFFFFFF, 0xFFFFFFFF), __FILE__, __LINE__, 0);
-        texId->m_needsCreation = 0;
-    } else {
+    if (!texId->m_apiSpecificData) {
         this->ITexAcquire(texId);
+    }
 
-        if (texId->m_apiSpecificData) {
-            texId->m_needsCreation = 0;
-        }
+    if (texId->m_apiSpecificData) {
+        texId->m_needsCreation = 0;
     }
 }
 
@@ -4230,7 +4220,7 @@ LPDIRECT3DSURFACE9 CGxDeviceD3d9Ex::ITexLockScratch(EGxTexFormat format, uint32_
 
 // VERIFY: 9294c6f5 auto
 // OFFSET: 0x006A6130
-void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch) {
+void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t level, const RECT& rect, const void* bits, uint32_t pitch, EGxTexFormat bitsFormat) {
     LPDIRECT3DSURFACE9 surface = nullptr;
     HRESULT result;
 
@@ -4252,7 +4242,7 @@ void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t leve
     LPDIRECT3DSURFACE9 scratchSurface = this->ITexLockScratch(texId->m_format, size.x, size.y, lockedRect);
 
     if (scratchSurface) {
-        Blit(size, BlitAlpha_0, bits, pitch, GxGetBlitFormat(texId->m_format), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
+        Blit(size, BlitAlpha_0, bits, pitch, GxGetBlitFormat(bitsFormat), lockedRect.pBits, lockedRect.Pitch, GxGetBlitFormat(texId->m_format));
         scratchSurface->UnlockRect();
 
         RECT sourceRect = { 0, 0, size.x, size.y };
@@ -4262,79 +4252,6 @@ void CGxDeviceD3d9Ex::ITexUploadRect(CGxTex* texId, uint32_t face, uint32_t leve
     }
 
     surface->Release();
-}
-
-// VERIFY: 01bc9a37 manual
-// OFFSET: 0x006A6260
-void CGxDeviceD3d9Ex::ITexUploadAll(CGxTex* texId) {
-    HoT::LuaRuntime::Timer timer(HoT::LuaRuntime::Phase::TexUpload);
-    HoT::Profiler::Scope profilerScope(HoT::Profiler::Zone::TexUpload);
-    HoT::Profiler::Count(HoT::Profiler::Counter::TexUploads);
-
-    if (HoT::Profiler::g_enabled) {
-        HoT::Profiler::Count(HoT::Profiler::Counter::TexUploadBytes, this->ITexBitsSize(texId, 0xFFFFFFFF, 0xFFFFFFFF));
-    }
-
-    uint32_t width;
-    uint32_t height;
-    uint32_t baseMip;
-    uint32_t mipCount;
-    this->ITexWHDStartEnd(texId, width, height, baseMip, mipCount);
-
-    int32_t compressed = texId->m_dataFormat >= GxTex_Dxt1 && texId->m_dataFormat <= GxTex_Dxt5;
-    const uint8_t* bits = static_cast<const uint8_t*>(texId->m_apiSpecificData2);
-    uint32_t faceCount = texId->m_target == GxTex_CubeMap ? GxTexCubeFaces_Last : 1;
-
-    for (uint32_t face = 0; face < faceCount; face++) {
-        uint32_t mipWidth = width;
-        uint32_t mipHeight = height;
-        uint32_t level = 0;
-
-        for (uint32_t mip = baseMip; mip != mipCount; mip++, level++) {
-            RECT rect;
-            rect.left = 0;
-            rect.top = 0;
-            rect.right = mipWidth;
-            rect.bottom = mipHeight;
-
-            if (compressed) {
-                rect.left = 0;
-                rect.top = 0;
-                rect.right = (mipWidth + 3) & ~3;
-                rect.bottom = (mipHeight + 3) & ~3;
-            }
-
-            uint32_t pitch = GxCalcTexelStrideInBytes(texId->m_format, mipWidth);
-            const uint8_t* src;
-
-            if (compressed) {
-                src = bits + s_texFormatBytesPerBlock[texId->m_dataFormat] * (rect.left >> 2) + pitch * (rect.top >> 2);
-            } else {
-                src = bits + ((rect.left * s_texFormatBitDepth[texId->m_dataFormat]) >> 3) + rect.top * pitch;
-            }
-
-            if (texId->m_apiSpecificData) {
-                this->ITexUploadRect(texId, face, level, rect, src, pitch);
-            }
-
-            if (compressed) {
-                bits += pitch * (mipHeight >> 2);
-            } else {
-                bits += mipHeight * pitch;
-            }
-
-            mipHeight >>= 1;
-            mipWidth >>= 1;
-
-            if (!mipWidth) {
-                mipWidth = 1;
-            }
-
-            if (!mipHeight) {
-                mipHeight = 1;
-            }
-        }
-    }
 }
 
 // VERIFY: 87b48313 manual
@@ -4360,7 +4277,6 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
 
     int32_t compressed = texId->m_dataFormat >= GxTex_Dxt1 && texId->m_dataFormat <= GxTex_Dxt5;
     uint32_t faceCount = texId->m_target == GxTex_CubeMap ? GxTexCubeFaces_Last : 1;
-    uint8_t* bits = static_cast<uint8_t*>(texId->m_apiSpecificData2);
 
     for (uint32_t face = 0; face < faceCount; face++) {
         uint32_t mipWidth = width;
@@ -4371,7 +4287,7 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
             texels = nullptr;
             texId->m_userFunc(GxTex_Latch, mipWidth, mipHeight, face, mip, texId->m_userArg, texelStrideInBytes, texels);
 
-            if (texels && !texId->m_flags.m_renderTarget) {
+            if (texels && texelStrideInBytes && texId->m_apiSpecificData && !texId->m_flags.m_renderTarget) {
                 RECT rect;
                 rect.left = texId->m_updateRect.minX >> mip;
                 rect.top = texId->m_updateRect.minY >> mip;
@@ -4397,29 +4313,7 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
                     }
                 }
 
-                uint32_t pitch = GxCalcTexelStrideInBytes(texId->m_format, mipWidth);
-                uint8_t* dest;
-
-                if (compressed) {
-                    dest = bits + s_texFormatBytesPerBlock[texId->m_dataFormat] * (rect.left >> 2) + pitch * (rect.top >> 2);
-                } else {
-                    dest = bits + ((rect.left * s_texFormatBitDepth[texId->m_dataFormat]) >> 3) + rect.top * pitch;
-                }
-
-                C2iVector size;
-                size.x = rect.right - rect.left;
-                size.y = rect.bottom - rect.top;
-                Blit(size, BlitAlpha_0, src, texelStrideInBytes, GxGetBlitFormat(texId->m_dataFormat), dest, pitch, GxGetBlitFormat(texId->m_format));
-
-                if (texId->m_apiSpecificData) {
-                    this->ITexUploadRect(texId, face, level, rect, dest, pitch);
-                }
-
-                if (compressed) {
-                    bits += pitch * (mipHeight >> 2);
-                } else {
-                    bits += mipHeight * pitch;
-                }
+                this->ITexUploadRect(texId, face, level, rect, src, texelStrideInBytes, texId->m_dataFormat);
             }
 
             mipHeight >>= 1;
@@ -4441,14 +4335,28 @@ void CGxDeviceD3d9Ex::ITexUpload(CGxTex* texId) {
 
 // VERIFY: c7790afe manual
 // OFFSET: 0x006A66C0
-void CGxDeviceD3d9Ex::ITexTakeD3dTexture(CGxTex* dest, CGxTex* source) {
+void CGxDeviceD3d9Ex::ITexTakeD3dTexture(CGxTex* dest, CGxTex* source, int32_t sourceDestroyed) {
     dest->m_apiSpecificData = source->m_apiSpecificData;
     source->m_apiSpecificData = nullptr;
     source->m_link2.Unlink();
 
-    if (!source->m_apiSpecificData2) {
+    if (sourceDestroyed) {
         CGxDevice::TexDestroy(source);
+    } else {
+        this->ITexMarkLost(source);
     }
+}
+
+void CGxDeviceD3d9Ex::ITexMarkLost(CGxTex* texId) {
+    if (texId->m_flags.m_renderTarget) {
+        return;
+    }
+
+    texId->m_needsUpdate = 1;
+    texId->m_updateRect.minY = 0;
+    texId->m_updateRect.minX = 0;
+    texId->m_updateRect.maxY = texId->m_height;
+    texId->m_updateRect.maxX = texId->m_width;
 }
 
 // VERIFY: ae3317ab manual
@@ -4479,6 +4387,7 @@ void CGxDeviceD3d9Ex::ITexReleaseD3dTexture(CGxTex* texId) {
     texture->Release();
     texId->m_apiSpecificData = nullptr;
     texId->m_link2.Unlink();
+    this->ITexMarkLost(texId);
 }
 
 // VERIFY: b9a5e5a7 manual
@@ -4501,7 +4410,13 @@ void CGxDeviceD3d9Ex::ITexForceRecreation(int32_t all) {
         CGxDevice::TexDestroy(texId);
     }
 
+    int32_t keepTextures = !all && this->m_d3dDeviceEx && !this->m_resetLosesResources;
+
     for (CGxTex* texId = this->m_textures.Head(); texId; texId = this->m_textures.Next(texId)) {
+        if (keepTextures && !texId->m_flags.m_renderTarget) {
+            continue;
+        }
+
         this->ITexReleaseD3dTexture(texId);
 
         if (all || texId->m_flags.m_renderTarget) {
@@ -4532,7 +4447,7 @@ void CGxDeviceD3d9Ex::ITexForceRecreation(int32_t all) {
 int32_t CGxDeviceD3d9Ex::ITexEvictFor(CGxTex* texId, uint32_t size) {
     for (CGxTex* cached = this->m_texCacheList.Tail(); cached && cached->m_lastUsedFrame == static_cast<uint32_t>(this->m_frameCount); cached = this->m_texCacheList.Prev(cached)) {
         if (texId->m_flags.m_filter == cached->m_flags.m_filter && texId->m_flags.m_renderTarget == cached->m_flags.m_renderTarget && texId->m_format == cached->m_format && texId->m_target == cached->m_target && texId->m_width == cached->m_width && texId->m_height == cached->m_height) {
-            this->ITexTakeD3dTexture(texId, cached);
+            this->ITexTakeD3dTexture(texId, cached, 0);
             return 1;
         }
     }
@@ -4570,7 +4485,7 @@ void CGxDeviceD3d9Ex::ITexAcquire(CGxTex* texId) {
 
     for (CGxTex* destroyed = this->m_texDestroyList.Head(); destroyed; destroyed = this->m_texDestroyList.Next(destroyed)) {
         if (texId->m_flags.m_filter == destroyed->m_flags.m_filter && texId->m_flags.m_renderTarget == destroyed->m_flags.m_renderTarget && texId->m_format == destroyed->m_format && texId->m_target == destroyed->m_target && texId->m_width == destroyed->m_width && texId->m_height == destroyed->m_height) {
-            this->ITexTakeD3dTexture(texId, destroyed);
+            this->ITexTakeD3dTexture(texId, destroyed, 1);
             return;
         }
     }
@@ -4583,7 +4498,7 @@ void CGxDeviceD3d9Ex::ITexAcquire(CGxTex* texId) {
 
     for (CGxTex* cached = this->m_texCacheList.Head(); cached && cached->m_lastUsedFrame != static_cast<uint32_t>(this->m_frameCount); cached = this->m_texCacheList.Next(cached)) {
         if (texId->m_flags.m_filter == cached->m_flags.m_filter && texId->m_flags.m_renderTarget == cached->m_flags.m_renderTarget && texId->m_format == cached->m_format && texId->m_target == cached->m_target && texId->m_width == cached->m_width && texId->m_height == cached->m_height) {
-            this->ITexTakeD3dTexture(texId, cached);
+            this->ITexTakeD3dTexture(texId, cached, 0);
             return;
         }
     }

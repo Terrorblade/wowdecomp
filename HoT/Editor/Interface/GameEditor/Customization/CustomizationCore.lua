@@ -72,6 +72,7 @@ CE.state = CE.state or {
 	section = 0,
 	look = { skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialHair = 0 },
 	ignoreBake = true,
+	hideGear = false,
 };
 
 local listeners = {};
@@ -516,20 +517,19 @@ function CE.ApplyTo(which)
 		return;
 	end
 
-	if ( not info.hasComponent ) then
-		GameEditor_Notify(format("%s has no character model, it needs a player or a character display", Who(info)), "error");
-		return;
-	end
-
-	if ( Num(info.race) ~= CE.state.race or Num(info.sex) ~= CE.state.sex ) then
-		GameEditor_Notify(format("%s is %s %s, the look is for %s %s, the index values are applied as they are", Who(info), DE.RaceName(info.race), CE.SEXES[Num(info.sex)] or "?", DE.RaceName(CE.state.race), CE.SEXES[CE.state.sex] or "?"), "info");
-	end
-
-	local look = CE.state.look;
-	local ok, err = ME.Do("CustomizationEditor_SetUnit", unit, { skin = look.skin, face = look.face, hairStyle = look.hairStyle, hairColor = look.hairColor, facialHair = look.facialHair, ignoreBake = CE.state.ignoreBake });
+	local state = CE.state;
+	local look = state.look;
+	local ok, err = ME.Do("CustomizationEditor_SetUnit", unit, {
+		race = state.race, sex = state.sex,
+		skin = look.skin, face = look.face, hairStyle = look.hairStyle, hairColor = look.hairColor, facialHair = look.facialHair,
+		ignoreBake = state.ignoreBake, hideGear = state.hideGear,
+	});
 
 	if ( ok ) then
-		GameEditor_Notify(format("Showing the look on %s, only this client sees it", Who(info)), "ok");
+		local swapped = Num(info.nativeRace) ~= state.race or Num(info.nativeSex) ~= state.sex;
+		GameEditor_Notify(format("Showing the look on %s%s%s, only this client sees it", Who(info),
+			swapped and format(" as %s %s", DE.RaceName(state.race), CE.SEXES[state.sex] or "?") or "",
+			state.hideGear and " without gear" or ""), "ok");
 		CE.Changed();
 	end
 

@@ -4,7 +4,9 @@
 #include <cstdint>
 
 class CGUnit_C;
+class CM2Model;
 class ComponentData;
+class CreatureDisplayInfoRec;
 
 // Client half of the customization editor: CharSections queries for Lua and client only look overrides on units in the world.
 namespace HoT::Editor::Customization {
@@ -21,6 +23,12 @@ void FlushLookups();
 
 // Called while a unit builds its character component, true when the editor overrides its look.
 bool ApplyOverride(const CGUnit_C* unit, ComponentData* data);
+
+// The race display a unit renders while the editor overrides its race, null otherwise. The unit keeps its own display extra.
+CreatureDisplayInfoRec* DisplayOverride(const CGUnit_C* unit);
+
+// True for the world model of a unit the editor previews without its gear.
+bool HidesGear(const CM2Model* model);
 
 }
 

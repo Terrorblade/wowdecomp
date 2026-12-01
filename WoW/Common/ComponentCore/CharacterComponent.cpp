@@ -14,6 +14,7 @@
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "HoT/Character/HandItemDisplay.h"
 #include "HoT/Character/HD/HDCharacters.h"
+#include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Base/ObjectAlloc.h"
 #include "Engine/Source/Base/Prop.h"
@@ -2146,6 +2147,11 @@ CM2Model* CCharacterComponent::MakeAmmoModel(CM2Model* model, const ItemDisplayI
 // OFFSET: 0x004EACD0
 MODEL_ATTACHMENT_ID CCharacterComponent::AddHandItem(CM2Model* model, const ItemDisplayInfoRec* displayRec, INVENTORY_SLOTS invSlot, SHEATHE_TYPE sheatheType, bool sheathed, bool shield, bool mainHand, int32_t itemVisual) {
     if (!model || !displayRec || static_cast<uint32_t>(invSlot) > INVSLOT_TABARD) {
+        return ATTACH_NONE;
+    }
+
+    // HoT: a unit the game editor previews without gear holds nothing.
+    if (HoT::Editor::Customization::HidesGear(model)) {
         return ATTACH_NONE;
     }
 
@@ -5631,6 +5637,11 @@ bool CCharacterComponent::Init(ComponentData* data, const char* debug) {
 // VERIFY: 474cb696 manual
 // OFFSET: 0x004F2640
 void CCharacterComponent::AddItem(ITEM_SLOT itemSlot, const ItemDisplayInfoRec* displayRec, int32_t itemVisual) {
+    // HoT: a unit the game editor previews without gear wears nothing.
+    if (HoT::Editor::Customization::HidesGear(this->m_data.m_model)) {
+        return;
+    }
+
     this->m_flags |= GEOSETS_DIRTY;
     this->m_itemDisplayID[itemSlot] = displayRec->m_id;
 

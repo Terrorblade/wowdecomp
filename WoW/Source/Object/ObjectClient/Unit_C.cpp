@@ -1082,6 +1082,11 @@ int32_t CGUnit_C::DisplayInfoNeedsUpdate() {
         return 0;
     }
 
+    // HoT: a game editor race override stands in for the unit's display, same as in RefreshDataPointers.
+    if (CreatureDisplayInfoRec* look = HoT::Editor::Customization::DisplayOverride(this)) {
+        displayInfo = look;
+    }
+
     if (displayInfo == this->m_displayInfo) {
         return 0;
     }
@@ -7095,6 +7100,11 @@ CreatureModelDataRec* CGUnit_C::GetModelData() const {
 
     CreatureDisplayInfoRec* displayInfo = g_creatureDisplayInfoDB.GetRecord(displayId);
 
+    // HoT: a game editor race override loads that race's model file.
+    if (CreatureDisplayInfoRec* look = HoT::Editor::Customization::DisplayOverride(this)) {
+        displayInfo = look;
+    }
+
     if (!displayInfo) {
         SysMsgPrintf(SYSMSG_WARNING, SYSMSG_FILTER_WORLD, "NOCREATUREDISPLAYIDFOUND|%d", displayId);
         return nullptr;
@@ -9889,6 +9899,11 @@ void CGUnit_C::RefreshDataPointers() {
     CreatureDisplayInfoRec* displayInfo = this->m_displayInfo;
     this->m_displayInfoExtra = g_creatureDisplayInfoExtraDB.GetRecord(displayInfo->m_extendedDisplayInfoID);
 
+    // HoT: a game editor race override renders that race's model and the unit keeps its own display extra.
+    if (CreatureDisplayInfoRec* look = HoT::Editor::Customization::DisplayOverride(this)) {
+        this->m_displayInfo = displayInfo = look;
+    }
+
     CreatureModelDataRec* modelData = g_creatureModelDataDB.GetRecord(displayInfo->m_modelID);
     this->m_modelData = modelData;
 
@@ -10135,6 +10150,11 @@ void CGUnit_C::PostInit(uint32_t time, const CClientObjCreate& create, bool reen
 // OFFSET: 0x00722AE0
 float CGUnit_C::GetModelScale(uint32_t displayId) {
     CreatureDisplayInfoRec* displayInfo = g_creatureDisplayInfoDB.GetRecord(displayId);
+
+    // HoT: a game editor race override scales like the race model it renders.
+    if (CreatureDisplayInfoRec* look = HoT::Editor::Customization::DisplayOverride(this)) {
+        displayInfo = look;
+    }
 
     if (!displayInfo) {
         return 1.0f;
@@ -14029,7 +14049,8 @@ int32_t CGUnit_C::InitializeExtendedDisplay(CGPlayer_C* player, int32_t hasDispl
         data.m_preferences.m_hairStyleId = player->m_player->m_playerBytes[2];
         data.m_preferences.m_hairColorId = player->m_player->m_playerBytes[3];
         data.m_preferences.m_facialHairId = player->m_player->m_playerBytes2[0];
-    } else {
+    } else if (this->m_displayInfoExtra) {
+        // HoT: a creature the game editor gave a race has no extra, its whole look comes from the override.
         data.m_preferences.m_skinID = this->m_displayInfoExtra->m_skinID;
         data.m_preferences.m_faceId = this->m_displayInfoExtra->m_faceID;
         data.m_preferences.m_hairStyleId = this->m_displayInfoExtra->m_hairStyleID;
@@ -14122,6 +14143,9 @@ int32_t CGUnit_C::InitializeComponent() {
         }
     } else if ((this->m_obj->m_type & TYPE_PLAYER) && (this->m_modelData->m_flags & CreatureModelDataRec::IS_PLAYER_MODEL)) {
         this->InitializeExtendedDisplay(static_cast<CGPlayer_C*>(this), 0);
+    } else if (HoT::Editor::Customization::DisplayOverride(this)) {
+        // HoT: any creature the game editor gave a race gets a character component.
+        this->InitializeExtendedDisplay(nullptr, 0);
     }
 
     if (!(this->m_obj->m_type & TYPE_PLAYER) || !static_cast<CGPlayer_C*>(this)->RefreshVisibleItems()) {

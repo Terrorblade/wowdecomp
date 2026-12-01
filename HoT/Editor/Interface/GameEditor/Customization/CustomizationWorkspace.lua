@@ -265,7 +265,7 @@ local function OverrideText(info)
 		return format("|cff808080unit %s, not in view|r", info.guid);
 	end
 
-	return format("%s  |cff808080%s %s|r", info.name ~= "" and info.name or "unit", DE.RaceName(info.race), CE.SEXES[Num(info.sex)] or "?");
+	return format("%s  |cff808080%s %s%s|r", info.name ~= "" and info.name or "unit", DE.RaceName(info.race), CE.SEXES[Num(info.sex)] or "?", info.hideGear and ", no gear" or "");
 end
 
 local function BuildLooks(parent)
@@ -306,6 +306,11 @@ local function BuildLooks(parent)
 	end);
 	ignoreBake:SetPoint("LEFT", onMe, "RIGHT", 8, 0);
 	Common.Tooltip(ignoreBake, "NPCs with a baked texture ignore skin, face and hair textures, this builds the texture from the choices instead");
+	local hideGear = NoggitCheckBox_Create(showRow, "Hide gear", state.hideGear, function(_, checked)
+		state.hideGear = checked and true or false;
+	end);
+	hideGear:SetPoint("LEFT", ignoreBake, "RIGHT", 8, 0);
+	Common.Tooltip(hideGear, "Draw the unit without armor, weapons or a bake so only the customizations show. Takes effect the next time you show the look");
 
 	local unitRow = CreateFrame("Frame", NoggitUI_NewName("GameEditorCustomizationWorld"), panel);
 	unitRow:SetHeight(22);

@@ -9,6 +9,7 @@
 #include "HoT/Features/GemSocket.h"
 #include "HoT/Game/Dev.h"
 #include "HoT/Game/Session.h"
+#include "HoT/Features/ItemRolls.h"
 #include "HoT/Features/Items.h"
 #include "HoT/Features/Units.h"
 #include "HoT/Lua/Builtins.h"
@@ -60,6 +61,7 @@ std::vector<Module*>& Modules() {
         ItemGen::GetModule(),
         Items::GetModule(),
         ItemLevel::GetModule(),
+        ItemRolls::GetModule(),
         LootWindow::GetModule(),
         Minigame::GetModule(),
         MovementForce::GetModule(),

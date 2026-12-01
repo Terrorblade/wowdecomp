@@ -256,7 +256,7 @@ class CGTooltip : public CSimpleFrame {
     /* 050C */ FrameScript_Object::ScriptIx m_onTooltipSetAchievement;
     /* 0514 */ FrameScript_Object::ScriptIx m_onTooltipSetEquipmentSet;
     /* 051C */ FrameScript_Object::ScriptIx m_onTooltipSetFrameStack;
-    /* 0524 */ uint32_t unused_0524;
+    /* 0524 */ uint32_t m_itemRollVersion;
 
     ~CGTooltip() override;
     int32_t GetScriptMetaTable() override;

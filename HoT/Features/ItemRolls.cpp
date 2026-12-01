@@ -1,0 +1,352 @@
+#include "HoT/Features/ItemRolls.h"
+#include <unordered_map>
+#include <utility>
+#include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Core/Modules.h"
+#include "HoT/Features/ItemRollGen.h"
+#include "HoT/Net/Handlers.h"
+#include "HoT/Net/Opcodes.h"
+#include "HoT/Net/Packet.h"
+#include "WoW/Source/DB/DBClient/DBCacheInstances.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/GameUI.h"
+
+namespace HoT::ItemRolls {
+
+static const uint32_t ITEM_QUERY_NOT_FOUND = 0x80000000;
+static const char* const RANGE_FORMAT = " |cff808080(%d - %d)|r";
+static const char* const RANGE_FORMAT_FLOAT = " |cff808080(%.1f - %.1f)|r";
+
+struct Entry {
+    GenSeeds m_seeds;
+    Ranges m_ranges;
+    uint32_t m_computedConfig;
+    bool m_received;
+    bool m_found;
+    bool m_pending;
+    bool m_stale;
+    bool m_computed;
+    bool m_empty;
+};
+
+static GenConfig s_config;
+static std::unordered_map<int32_t, Entry> s_entries;
+static uint32_t s_nextVersion = 1;
+
+static bool IsAltDown() {
+    return CGGameUI::IsKeyDown(KEY_LALT) || CGGameUI::IsKeyDown(KEY_RALT);
+}
+
+static bool HasAny(const Ranges& ranges) {
+    if (ranges.m_hasArmor || ranges.m_hasBlock || ranges.m_numStats) {
+        return true;
+    }
+
+    for (uint32_t d = 0; d < NUM_DAMAGES; d++) {
+        if (ranges.m_hasDamage[d]) {
+            return true;
+        }
+    }
+
+    for (uint32_t s = 0; s < NUM_SCHOOLS; s++) {
+        if (ranges.m_hasResist[s]) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void Compute(int32_t itemId, Entry& entry) {
+    if (entry.m_computed && entry.m_computedConfig == s_config.m_version) {
+        return;
+    }
+
+    const ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, WOWGUID(), nullptr, nullptr, false);
+
+    if (!stats) {
+        return;
+    }
+
+    Ranges ranges;
+    bool computed = ComputeRanges(s_config, entry.m_seeds, stats, ranges);
+    entry.m_ranges = ranges;
+    entry.m_ranges.m_version = s_nextVersion++;
+    entry.m_empty = !computed || !HasAny(ranges);
+    entry.m_computed = true;
+    entry.m_computedConfig = s_config.m_version;
+}
+
+static const Entry* Lookup(int32_t itemId) {
+    if (itemId <= 0 || !IsAltDown()) {
+        return nullptr;
+    }
+
+    Entry& entry = s_entries[itemId];
+
+    if ((!entry.m_received || entry.m_stale) && !entry.m_pending && ClntObjMgrGetActivePlayer()) {
+        entry.m_pending = true;
+        Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(itemId).Send();
+    }
+
+    if (!entry.m_received || !entry.m_found || !s_config.m_loaded) {
+        return nullptr;
+    }
+
+    Compute(itemId, entry);
+
+    if (!entry.m_computed || entry.m_empty) {
+        return nullptr;
+    }
+
+    return &entry;
+}
+
+const Ranges* Get(int32_t itemId) {
+    const Entry* entry = Lookup(itemId);
+    return entry ? &entry->m_ranges : nullptr;
+}
+
+uint32_t GetVersion(int32_t itemId) {
+    const Entry* entry = Lookup(itemId);
+    return entry ? entry->m_ranges.m_version : 0;
+}
+
+const Range* FindStat(const Ranges* ranges, uint32_t index, uint32_t type) {
+    if (!ranges) {
+        return nullptr;
+    }
+
+    for (uint32_t i = 0; i < ranges->m_numStats; i++) {
+        const StatRange& stat = ranges->m_stats[i];
+
+        if (stat.m_index == index && stat.m_type == type) {
+            return &stat.m_range;
+        }
+    }
+
+    return nullptr;
+}
+
+void AppendRange(char* text, uint32_t size, int32_t min, int32_t max) {
+    uint32_t length = static_cast<uint32_t>(SStrLen(text));
+
+    if (length + 1 < size) {
+        SStrPrintf(text + length, size - length, RANGE_FORMAT, min, max);
+    }
+}
+
+void AppendRange(char* text, uint32_t size, float min, float max) {
+    uint32_t length = static_cast<uint32_t>(SStrLen(text));
+
+    if (length + 1 < size) {
+        SStrPrintf(text + length, size - length, RANGE_FORMAT_FLOAT, static_cast<double>(min), static_cast<double>(max));
+    }
+}
+
+static bool Truncated(Net::Packet& packet) {
+    return packet.Raw()->m_read > packet.Raw()->m_size;
+}
+
+static void ReadRates(Net::Packet& packet, std::unordered_map<uint32_t, float>& rates) {
+    uint32_t count = packet.ClampCount(packet.GetUInt16(), 8);
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t key = packet.GetUInt32();
+        rates[key] = packet.GetFloat();
+    }
+}
+
+static void ReadStats(Net::Packet& packet, std::vector<uint32_t>& stats) {
+    uint32_t count = packet.ClampCount(packet.GetUInt8(), 4);
+
+    for (uint32_t i = 0; i < count; i++) {
+        stats.push_back(packet.GetUInt32());
+    }
+}
+
+static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    GenConfig config;
+    config.m_version = packet.GetUInt32();
+    config.m_poolMod = packet.GetFloat();
+    config.m_lowBound = packet.GetFloat();
+    config.m_highBound = packet.GetFloat();
+    config.m_primaryMod = packet.GetFloat();
+    config.m_secondaryMod = packet.GetFloat();
+    config.m_lowLevelBoost = packet.GetFloat();
+    config.m_softMaxItemLevel = packet.GetUInt32();
+    config.m_hardMaxItemLevel = packet.GetUInt32();
+
+    uint32_t qualityCount = packet.ClampCount(packet.GetUInt8(), 4);
+
+    for (uint32_t i = 0; i < qualityCount; i++) {
+        config.m_qualityStatMods.push_back(packet.GetFloat());
+    }
+
+    ReadRates(packet, config.m_statRates);
+    ReadRates(packet, config.m_statLowLevelBoosts);
+    ReadRates(packet, config.m_qualityMods);
+    ReadRates(packet, config.m_slotMods);
+
+    uint32_t slotCount = packet.ClampCount(packet.GetUInt16(), 12);
+
+    for (uint32_t i = 0; i < slotCount; i++) {
+        uint32_t quality = packet.GetUInt32();
+        GenStatSlots& slots = config.m_statSlots[quality];
+        slots.m_primary = packet.GetUInt32();
+        slots.m_secondary = packet.GetUInt32();
+    }
+
+    uint32_t groupCount = packet.ClampCount(packet.GetUInt16(), 34);
+
+    for (uint32_t i = 0; i < groupCount; i++) {
+        GenGroup group;
+        group.m_id = packet.GetInt32();
+        group.m_mask = packet.GetUInt32();
+        group.m_trinketGroup = packet.GetInt32();
+        group.m_staminaMod = packet.GetFloat();
+
+        for (float& mod : group.m_armorMods) {
+            mod = packet.GetFloat();
+        }
+
+        ReadStats(packet, group.m_primaryStats);
+        ReadStats(packet, group.m_secondaryStats);
+        int32_t id = group.m_id;
+        config.m_groups[id] = std::move(group);
+    }
+
+    uint32_t legendaryCount = packet.ClampCount(packet.GetUInt16(), 18);
+
+    for (uint32_t i = 0; i < legendaryCount; i++) {
+        uint32_t id = packet.GetUInt32();
+        GenLegendary& legendary = config.m_legendaries[id];
+        legendary.m_primaryStatModifier = packet.GetFloat();
+        legendary.m_secondaryStatModifier = packet.GetFloat();
+        legendary.m_primaryStatCountMod = packet.GetInt8();
+        legendary.m_secondaryStatCountMod = packet.GetInt8();
+        legendary.m_statGroupOverride = packet.GetInt32();
+    }
+
+    uint32_t uniqueCount = packet.ClampCount(packet.GetUInt16(), 57);
+
+    for (uint32_t i = 0; i < uniqueCount; i++) {
+        uint32_t id = packet.GetUInt32();
+        GenUnique& unique = config.m_uniques[id];
+        unique.m_flags = packet.GetUInt32();
+        unique.m_armorMin = packet.GetInt32();
+        unique.m_armorMax = packet.GetInt32();
+        unique.m_blockMin = packet.GetInt32();
+        unique.m_blockMax = packet.GetInt32();
+        unique.m_dmgMinLow = packet.GetFloat();
+        unique.m_dmgMinHigh = packet.GetFloat();
+        unique.m_dmgMaxLow = packet.GetFloat();
+        unique.m_dmgMaxHigh = packet.GetFloat();
+        unique.m_dmg2MinLow = packet.GetFloat();
+        unique.m_dmg2MinHigh = packet.GetFloat();
+        unique.m_dmg2MaxLow = packet.GetFloat();
+        unique.m_dmg2MaxHigh = packet.GetFloat();
+
+        uint32_t statCount = packet.ClampCount(packet.GetUInt8(), 16);
+
+        for (uint32_t s = 0; s < statCount; s++) {
+            GenUniqueStat stat;
+            stat.m_idx = packet.GetUInt32();
+            stat.m_type = packet.GetUInt32();
+            stat.m_min = packet.GetInt32();
+            stat.m_max = packet.GetInt32();
+            unique.m_stats.push_back(stat);
+        }
+    }
+
+    if (Truncated(packet)) {
+        return 1;
+    }
+
+    config.m_loaded = true;
+    s_config = std::move(config);
+    return 1;
+}
+
+static int32_t Packet_SMSG_ITEM_ROLL_SEEDS(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    packet.GetUInt32();
+    uint32_t count = packet.GetUInt8();
+
+    for (uint32_t i = 0; i < count && packet.CanRead(5); i++) {
+        int32_t itemId = packet.GetInt32();
+        bool found = packet.GetUInt8() != 0;
+        GenSeeds seeds = {};
+
+        if (found) {
+            seeds.m_statSeed = packet.GetUInt32();
+            seeds.m_statValueSeed = packet.GetUInt32();
+            seeds.m_damageSeed = packet.GetUInt32();
+            seeds.m_statGroup = packet.GetInt32();
+            seeds.m_legendaryId = packet.GetUInt32();
+            seeds.m_uniqueId = packet.GetUInt32();
+            seeds.m_honeLevel = packet.GetUInt32();
+
+            uint32_t additionalCount = packet.ClampCount(packet.GetUInt8(), 4);
+
+            for (uint32_t a = 0; a < additionalCount; a++) {
+                seeds.m_additionalStats.push_back(packet.GetUInt32());
+            }
+        }
+
+        if (Truncated(packet)) {
+            break;
+        }
+
+        if (itemId <= 0) {
+            continue;
+        }
+
+        Entry& entry = s_entries[itemId];
+        entry.m_seeds = std::move(seeds);
+        entry.m_received = true;
+        entry.m_found = found;
+        entry.m_pending = false;
+        entry.m_stale = false;
+        entry.m_computed = false;
+    }
+
+    return 1;
+}
+
+static void Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE(uint32 opcode, CDataStore* msg) {
+    uint32_t id = 0;
+    msg->Get(id);
+
+    auto it = s_entries.find(static_cast<int32_t>(id & ~ITEM_QUERY_NOT_FOUND));
+
+    if (it != s_entries.end() && it->second.m_received) {
+        it->second.m_stale = true;
+        it->second.m_computed = false;
+    }
+}
+
+class ItemRollsModule : public Module {
+    public:
+    const char* Name() const override {
+        return "ItemRolls";
+    }
+
+    void OnInitializeGlobal() override {
+        Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_CONFIG, Packet_SMSG_ITEM_ROLL_CONFIG);
+        Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_SEEDS, Packet_SMSG_ITEM_ROLL_SEEDS);
+        Net::RegisterObserver(SMSG_ITEM_QUERY_SINGLE_RESPONSE, Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE);
+    }
+
+    void OnEnterWorld() override {
+        s_entries.clear();
+    }
+};
+
+Module* GetModule() {
+    static ItemRollsModule module;
+    return &module;
+}
+
+}

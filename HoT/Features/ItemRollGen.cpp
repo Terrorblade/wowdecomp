@@ -640,7 +640,7 @@ class Replay {
             Rng rng(this->m_seeds.m_statSeed, STREAM_UNIQUE_ARMOR, this->m_bias);
             float armorValue = static_cast<float>(rng.RollInt(unique.m_armorMin, unique.m_armorMax));
             w.m_baseArmor = static_cast<uint32_t>(armorValue * this->m_hone);
-        } else if (w.m_class == ITEM_CLASS_ARMOR && w.m_subClass != ITEM_SUBCLASS_ARMOR_Miscellaneous) {
+        } else if (w.m_class == ITEM_CLASS_ARMOR && w.m_subClass != ITEM_SUBCLASS_ARMOR_Miscellaneous && w.m_inventoryType != INVTYPE_RELIC) {
             float armorValue = static_cast<float>(ilevel);
             armorValue *= this->LowLevelBoostMod(static_cast<float>(ilevel), 1.0f);
             armorValue *= TypeSlotArmorMod(w.m_subClass, w.m_inventoryType);
@@ -735,7 +735,7 @@ class Replay {
             tertiary.push_back(STAT_WEP_DMG_PCT);
         }
 
-        if (armor && inv != INVTYPE_NECK && inv != INVTYPE_FINGER && inv != INVTYPE_TRINKET) {
+        if (armor && inv != INVTYPE_NECK && inv != INVTYPE_FINGER && inv != INVTYPE_TRINKET && inv != INVTYPE_RELIC) {
             tertiary.push_back(STAT_ARMOR_PCT);
         }
 

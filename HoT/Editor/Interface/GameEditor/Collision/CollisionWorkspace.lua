@@ -76,16 +76,18 @@ local function BuildData(panel, y)
 	y = y - 28;
 
 	panel.applyPath = function()
-		local path = widgets.path:GetText() or "";
+		local found = CollisionEditor_SetDataPath(widgets.path:GetText() or "");
+		local path = CollisionEditor_GetDataPath() or "";
+		widgets.path:SetText(path);
 
-		if ( CollisionEditor_SetDataPath(path) ) then
+		if ( found ) then
 			GameEditor_Notify("Collision data folder set", "info");
 		else
 			GameEditor_Notify("No mmaps or vmaps folder under "..path, "error");
 		end
 	end;
 
-	local apply = Common.Button(child, "Use folder", 90, panel.applyPath, "The folder that holds the server's maps, vmaps and mmaps folders (a local copy)");
+	local apply = Common.Button(child, "Use folder", 90, panel.applyPath, "The folder that holds the server's maps, vmaps and mmaps folders, leave it empty for the game folder");
 	apply:SetPoint("TOPLEFT", child, "TOPLEFT", 8, y);
 	local reload = Common.Button(child, "Reload", 70, function()
 		CollisionEditor_Reload();

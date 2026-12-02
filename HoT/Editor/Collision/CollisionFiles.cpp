@@ -10,6 +10,7 @@ static const char* const kSettingsFile = "WTF\\CollisionEditor.txt";
 static const char* const kRootKey = "dataPath=";
 
 static std::string s_root;
+static bool s_customRoot = false;
 
 static std::string Normalized(std::string root) {
     while (!root.empty() && (root.back() == ' ' || root.back() == '\r' || root.back() == '\n')) {
@@ -23,7 +24,19 @@ static std::string Normalized(std::string root) {
     return root;
 }
 
+static void UseRoot(const std::string& root) {
+    s_root = Normalized(root);
+    s_customRoot = !s_root.empty();
+
+    if (!s_customRoot) {
+        char directory[1024] = "";
+        OsGetCurrentDirectory(sizeof(directory), directory);
+        s_root = Normalized(directory);
+    }
+}
+
 void LoadSettings() {
+    UseRoot("");
     FILE* file = OsFileOpenStdio(kSettingsFile, "rb");
 
     if (!file) {
@@ -34,7 +47,7 @@ void LoadSettings() {
 
     while (fgets(line, sizeof(line), file)) {
         if (!strncmp(line, kRootKey, strlen(kRootKey))) {
-            s_root = Normalized(line + strlen(kRootKey));
+            UseRoot(line + strlen(kRootKey));
         }
     }
 
@@ -49,7 +62,7 @@ static void SaveSettings() {
         return;
     }
 
-    fprintf(file, "%s%s\n", kRootKey, s_root.c_str());
+    fprintf(file, "%s%s\n", kRootKey, s_customRoot ? s_root.c_str() : "");
     fclose(file);
 }
 
@@ -58,7 +71,7 @@ const std::string& Root() {
 }
 
 void SetRoot(const std::string& root) {
-    s_root = Normalized(root);
+    UseRoot(root);
     SaveSettings();
 }
 

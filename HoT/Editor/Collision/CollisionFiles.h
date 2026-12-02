@@ -13,6 +13,7 @@ static const float kMapHalfSize = 32.0f * 533.33333f;
 
 void LoadSettings();
 const std::string& Root();
+// An empty root goes back to the game folder.
 void SetRoot(const std::string& root);
 
 bool Read(const std::string& path, std::vector<uint8_t>& out);

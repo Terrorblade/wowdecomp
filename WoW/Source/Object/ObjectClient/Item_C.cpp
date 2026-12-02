@@ -1818,7 +1818,7 @@ void CGItem_C::PostInitWithStats() {
 
 // VERIFY: f72af9bc manual
 // OFFSET: 0x007082B0
-int32_t CGItem_C::CanGoInSlot(int32_t itemId, uint32_t slot, int32_t bypass) {
+int32_t CGItem_C::CanGoInSlot(int32_t itemId, uint32_t slot, int32_t /* bypass */) {
     WOWGUID none = WOWGUID();
     ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, none, nullptr, nullptr, false);
 
@@ -1836,11 +1836,8 @@ int32_t CGItem_C::CanGoInSlot(int32_t itemId, uint32_t slot, int32_t bypass) {
         return rec->m_classID == ITEM_CLASS_PROJECTILE;
     }
 
+    // HoT: every class can put both relics and ranged weapons in the ranged slot.
     if (slot == INVSLOT_RANGED) {
-        if (bypass != (rec->m_inventoryType == INVTYPE_RELIC)) {
-            return 0;
-        }
-
         return (s_inventoryTypeSlots[rec->m_inventoryType] & (1 << slot)) != 0;
     }
 

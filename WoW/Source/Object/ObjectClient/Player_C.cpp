@@ -14052,15 +14052,16 @@ const CGUnitVirtualItem* CGPlayer_C::GetVirtualItem(VIRTUAL_MONSTER_SLOT slot, b
             virtualItem->m_inventoryType = static_cast<uint8_t>(stats->m_inventoryType);
             virtualItem->m_sheatheType = static_cast<uint8_t>(stats->m_sheatheType);
             virtualItem->m_soundOverrideSubclassID = static_cast<uint8_t>(stats->m_soundOverrideSubclass);
-            return virtualItem;
+        } else {
+            virtualItem->m_subclassID = item->GetSubtypeID();
+            virtualItem->m_material = item->GetMaterial();
+            virtualItem->m_inventoryType = item->GetInventoryType();
+            virtualItem->m_sheatheType = item->GetSheatheType();
+            virtualItem->m_soundOverrideSubclassID = item->GetSoundOverrideSubclassID();
         }
 
-        virtualItem->m_subclassID = item->GetSubtypeID();
-        virtualItem->m_material = item->GetMaterial();
-        virtualItem->m_inventoryType = item->GetInventoryType();
-        virtualItem->m_sheatheType = item->GetSheatheType();
-        virtualItem->m_soundOverrideSubclassID = item->GetSoundOverrideSubclassID();
-        return virtualItem;
+        // HoT: a relic in the ranged slot is not a weapon to draw or shoot with.
+        return virtualItem->m_inventoryType == INVTYPE_RELIC ? nullptr : virtualItem;
     }
 
     return nullptr;

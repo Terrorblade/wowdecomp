@@ -17,6 +17,7 @@ static const uint32_t STAT_GROUP_NAME_SIZE = 64;
 struct Range {
     int32_t m_min;
     int32_t m_max;
+    int32_t m_hone;
 };
 
 struct DamageRange {
@@ -24,6 +25,8 @@ struct DamageRange {
     float m_lowMax;
     float m_highMin;
     float m_highMax;
+    float m_baseMin;
+    float m_baseMax;
 };
 
 struct StatRange {
@@ -54,9 +57,9 @@ uint32_t GetVersion(int32_t itemId);
 
 const Range* FindStat(const Ranges* ranges, uint32_t index, uint32_t type);
 
-void AppendRange(char* text, uint32_t size, int32_t min, int32_t max);
-void AppendRange(char* text, uint32_t size, float min, float max);
-void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage);
+void AppendRange(char* text, uint32_t size, const Range& range);
+void AppendRange(char* text, uint32_t size, float min, float max, float hone);
+void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage, float liveMin, float liveMax);
 
 Module* GetModule();
 

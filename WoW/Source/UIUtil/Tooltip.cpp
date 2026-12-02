@@ -4710,7 +4710,7 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
             }
 
             if (rolls && i < HoT::ItemRolls::NUM_DAMAGES && rolls->m_hasDamage[i] && stats->m_class != ITEM_CLASS_PROJECTILE && minDamage != maxDamage) {
-                HoT::ItemRolls::AppendDamageRange(text, sizeof(text), rolls->m_damage[i]);
+                HoT::ItemRolls::AppendDamageRange(text, sizeof(text), rolls->m_damage[i], stats->m_damageMin[i], stats->m_damageMax[i]);
             }
 
             if (!first || stats->m_class != ITEM_CLASS_WEAPON) {
@@ -4734,6 +4734,7 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
         if (rolls && !(stats->m_scalingStatValue & ItemStats_C::DAMAGE_MASK) && seconds > 0.0f) {
             float low = 0.0f;
             float high = 0.0f;
+            float hone = 0.0f;
             bool rolled = false;
 
             for (uint32_t i = 0; i < NUM_ITEM_DAMAGES; i++) {
@@ -4741,6 +4742,7 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
                     const HoT::ItemRolls::DamageRange& damage = rolls->m_damage[i];
                     low += (damage.m_lowMin + damage.m_lowMax) * 0.5f;
                     high += (damage.m_highMin + damage.m_highMax) * 0.5f;
+                    hone += (stats->m_damageMin[i] + stats->m_damageMax[i] - damage.m_baseMin - damage.m_baseMax) * 0.5f;
                     rolled = true;
                 } else {
                     float fixed = (stats->m_damageMin[i] + stats->m_damageMax[i]) * 0.5f;
@@ -4750,7 +4752,7 @@ static float AddItemDamageLines(CGTooltip* tooltip, const ItemStats_C* stats, co
             }
 
             if (rolled) {
-                HoT::ItemRolls::AppendRange(text, sizeof(text), low / seconds, high / seconds);
+                HoT::ItemRolls::AppendRange(text, sizeof(text), low / seconds, high / seconds, hone / seconds);
             }
         }
 
@@ -4778,7 +4780,7 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
         SStrPrintf(text, sizeof(text), format, stats->m_resistances[SPELL_SCHOOL_PHYSICAL]);
 
         if (rolls && rolls->m_hasArmor) {
-            HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_armor.m_min, rolls->m_armor.m_max);
+            HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_armor);
         }
 
         if (stats->m_armorDamageModifier <= 0.0f) {
@@ -4793,7 +4795,7 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
         SStrPrintf(text, sizeof(text), format, stats->m_block);
 
         if (rolls && rolls->m_hasBlock) {
-            HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_block.m_min, rolls->m_block.m_max);
+            HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_block);
         }
 
         tooltip->AddLine(text, nullptr, textColor, textColor, 0);
@@ -4821,7 +4823,7 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
                 SStrPrintf(text, sizeof(text), format, 2 * (value <= 0) + '+', abs(value));
 
                 if (const HoT::ItemRolls::Range* range = HoT::ItemRolls::FindStat(rolls, j, stats->m_statType[j])) {
-                    HoT::ItemRolls::AppendRange(text, sizeof(text), range->m_min, range->m_max);
+                    HoT::ItemRolls::AppendRange(text, sizeof(text), *range);
                 }
 
                 tooltip->AddLine(text, nullptr, textColor, textColor, 1);
@@ -4884,7 +4886,7 @@ static void AddItemArmorAndStatLines(CGTooltip* tooltip, const ItemStats_C* stat
             SStrPrintf(text, sizeof(text), format, 2 * (value <= 0) + '+', abs(value), school);
 
             if (rolls && i < static_cast<int32_t>(HoT::ItemRolls::NUM_SCHOOLS) && rolls->m_hasResist[i]) {
-                HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_resist[i].m_min, rolls->m_resist[i].m_max);
+                HoT::ItemRolls::AppendRange(text, sizeof(text), rolls->m_resist[i]);
             }
 
             tooltip->AddLine(text, nullptr, textColor, textColor, 0);
@@ -5857,7 +5859,7 @@ static void AddItemSpellStatLines(CGTooltip* tooltip, const ItemStats_C* stats, 
                 SStrPrintf(text, sizeof(text), "%s%s", FrameScript_GetText("ITEM_PLUS", -1, GENDER_NOT_APPLICABLE), bonus);
 
                 if (const HoT::ItemRolls::Range* range = HoT::ItemRolls::FindStat(rolls, i, stats->m_statType[i])) {
-                    HoT::ItemRolls::AppendRange(text, sizeof(text), range->m_min, range->m_max);
+                    HoT::ItemRolls::AppendRange(text, sizeof(text), *range);
                 }
 
                 tooltip->AddLine(text, nullptr, greenColor, greenColor, 0);

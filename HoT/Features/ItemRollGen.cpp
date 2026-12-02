@@ -1076,8 +1076,8 @@ class Replay {
     float m_hone;
 };
 
-static Range MakeRange(int32_t a, int32_t b) {
-    return { std::min(a, b), std::max(a, b) };
+static Range MakeRange(int32_t a, int32_t b, int32_t live, int32_t unhoned) {
+    return { std::min(a, b), std::max(a, b), std::max(0, live - unhoned) };
 }
 
 static bool Near(float a, float b) {
@@ -1097,23 +1097,26 @@ bool ComputeRanges(const GenConfig& config, const GenSeeds& seeds, const ItemSta
     Replay natural(config, seeds, stats, ROLL_BIAS_NONE);
     Replay low(config, baseSeeds, stats, ROLL_BIAS_LOW);
     Replay high(config, baseSeeds, stats, ROLL_BIAS_HIGH);
+    Replay unhoned(config, baseSeeds, stats, ROLL_BIAS_NONE);
+    bool honed = seeds.m_honeLevel > 0;
 
-    if (!natural.Run() || !low.Run() || !high.Run()) {
+    if (!natural.Run() || !low.Run() || !high.Run() || (honed && !unhoned.Run())) {
         return false;
     }
 
     const Work& n = natural.m_work;
     const Work& l = low.m_work;
     const Work& h = high.m_work;
+    const Work& u = honed ? unhoned.m_work : natural.m_work;
 
     if (n.m_armor == stats->m_resistances[0] && l.m_armor != h.m_armor) {
         out.m_hasArmor = true;
-        out.m_armor = MakeRange(static_cast<int32_t>(l.m_armor), static_cast<int32_t>(h.m_armor));
+        out.m_armor = MakeRange(static_cast<int32_t>(l.m_armor), static_cast<int32_t>(h.m_armor), static_cast<int32_t>(n.m_armor), static_cast<int32_t>(u.m_armor));
     }
 
     if (n.m_block == stats->m_block && l.m_block != h.m_block) {
         out.m_hasBlock = true;
-        out.m_block = MakeRange(static_cast<int32_t>(l.m_block), static_cast<int32_t>(h.m_block));
+        out.m_block = MakeRange(static_cast<int32_t>(l.m_block), static_cast<int32_t>(h.m_block), static_cast<int32_t>(n.m_block), static_cast<int32_t>(u.m_block));
     }
 
     for (uint32_t d = 0; d < NUM_DAMAGES; d++) {
@@ -1122,7 +1125,7 @@ bool ComputeRanges(const GenConfig& config, const GenSeeds& seeds, const ItemSta
 
         if (matches && rolled) {
             out.m_hasDamage[d] = true;
-            out.m_damage[d] = { l.m_damageMin[d], l.m_damageMax[d], h.m_damageMin[d], h.m_damageMax[d] };
+            out.m_damage[d] = { l.m_damageMin[d], l.m_damageMax[d], h.m_damageMin[d], h.m_damageMax[d], u.m_damageMin[d], u.m_damageMax[d] };
         }
     }
 
@@ -1136,13 +1139,14 @@ bool ComputeRanges(const GenConfig& config, const GenSeeds& seeds, const ItemSta
             continue;
         }
 
-        out.m_stats[out.m_numStats++] = { i, type, MakeRange(l.m_statValue[i], h.m_statValue[i]) };
+        int32_t unhonedValue = i < u.m_statsCount && u.m_statType[i] == type ? u.m_statValue[i] : value;
+        out.m_stats[out.m_numStats++] = { i, type, MakeRange(l.m_statValue[i], h.m_statValue[i], value, unhonedValue) };
     }
 
     for (uint32_t s = 1; s < NUM_SCHOOLS; s++) {
         if (n.m_resist[s] == static_cast<int32_t>(stats->m_resistances[s]) && l.m_resist[s] != h.m_resist[s]) {
             out.m_hasResist[s] = true;
-            out.m_resist[s] = MakeRange(l.m_resist[s], h.m_resist[s]);
+            out.m_resist[s] = MakeRange(l.m_resist[s], h.m_resist[s], n.m_resist[s], u.m_resist[s]);
         }
     }
 

@@ -3413,6 +3413,11 @@ CGxDeviceD3d::~CGxDeviceD3d() {
 // VERIFY: 36fbe9bf manual
 // OFFSET: 0x0068FED0
 void CGxDeviceD3d::DeviceReadPixels(CiRect& rect, TSGrowableArray<CImVector>& pixels) {
+    if (!this->m_context) {
+        pixels.SetCount(0);
+        return;
+    }
+
     this->ClampRectToWindow(rect);
 
     uint32_t height = rect.maxY - rect.minY;

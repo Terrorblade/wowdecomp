@@ -1,4 +1,5 @@
 #include "HoT/Features/ItemRolls.h"
+#include <algorithm>
 #include <unordered_map>
 #include <utility>
 #include "Engine/Source/Storm/H/storm.h"
@@ -17,6 +18,10 @@ static const uint32_t ITEM_QUERY_NOT_FOUND = 0x80000000;
 static const char* const RANGE_FORMAT = " |cff808080(%d - %d)|r";
 static const char* const RANGE_FORMAT_FLOAT = " |cff808080(%.1f - %.1f)|r";
 static const char* const DAMAGE_RANGE_FORMAT = " |cff808080(%d-%d / %d-%d)|r";
+static const char* const HONE_FORMAT = " |cff00ff00+%d|r";
+static const char* const HONE_FORMAT_FLOAT = " |cff00ff00+%.1f|r";
+static const char* const DAMAGE_HONE_FORMAT = " |cff00ff00+%d / +%d|r";
+static const float MIN_SHOWN_FLOAT_HONE = 0.05f;
 
 struct Entry {
     GenSeeds m_seeds;
@@ -77,10 +82,12 @@ static void Compute(int32_t itemId, Entry& entry) {
         ranges.m_unavailable = true;
     }
 
-    auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
+    if (!entry.m_seeds.m_uniqueId) {
+        auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
 
-    if (group != s_config.m_groups.end() && !group->second.m_name.empty()) {
-        SStrCopy(ranges.m_statGroup, group->second.m_name.c_str(), sizeof(ranges.m_statGroup));
+        if (group != s_config.m_groups.end() && !group->second.m_name.empty()) {
+            SStrCopy(ranges.m_statGroup, group->second.m_name.c_str(), sizeof(ranges.m_statGroup));
+        }
     }
 
     entry.m_ranges = ranges;
@@ -141,19 +148,31 @@ const Range* FindStat(const Ranges* ranges, uint32_t index, uint32_t type) {
     return nullptr;
 }
 
-void AppendRange(char* text, uint32_t size, int32_t min, int32_t max) {
+void AppendRange(char* text, uint32_t size, const Range& range) {
     uint32_t length = static_cast<uint32_t>(SStrLen(text));
 
     if (length + 1 < size) {
-        SStrPrintf(text + length, size - length, RANGE_FORMAT, min, max);
+        SStrPrintf(text + length, size - length, RANGE_FORMAT, range.m_min, range.m_max);
+    }
+
+    length = static_cast<uint32_t>(SStrLen(text));
+
+    if (range.m_hone > 0 && length + 1 < size) {
+        SStrPrintf(text + length, size - length, HONE_FORMAT, range.m_hone);
     }
 }
 
-void AppendRange(char* text, uint32_t size, float min, float max) {
+void AppendRange(char* text, uint32_t size, float min, float max, float hone) {
     uint32_t length = static_cast<uint32_t>(SStrLen(text));
 
     if (length + 1 < size) {
         SStrPrintf(text + length, size - length, RANGE_FORMAT_FLOAT, static_cast<double>(min), static_cast<double>(max));
+    }
+
+    length = static_cast<uint32_t>(SStrLen(text));
+
+    if (hone >= MIN_SHOWN_FLOAT_HONE && length + 1 < size) {
+        SStrPrintf(text + length, size - length, HONE_FORMAT_FLOAT, static_cast<double>(hone));
     }
 }
 
@@ -165,11 +184,19 @@ static int32_t RoundDamageMax(float value) {
     return static_cast<int32_t>(value > 0.0f ? value + 0.99995f : value);
 }
 
-void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage) {
+void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage, float liveMin, float liveMax) {
     uint32_t length = static_cast<uint32_t>(SStrLen(text));
 
     if (length + 1 < size) {
         SStrPrintf(text + length, size - length, DAMAGE_RANGE_FORMAT, RoundDamageMin(damage.m_lowMin), RoundDamageMin(damage.m_highMin), RoundDamageMax(damage.m_lowMax), RoundDamageMax(damage.m_highMax));
+    }
+
+    int32_t honeMin = std::max(0, RoundDamageMin(liveMin) - RoundDamageMin(damage.m_baseMin));
+    int32_t honeMax = std::max(0, RoundDamageMax(liveMax) - RoundDamageMax(damage.m_baseMax));
+    length = static_cast<uint32_t>(SStrLen(text));
+
+    if ((honeMin > 0 || honeMax > 0) && length + 1 < size) {
+        SStrPrintf(text + length, size - length, DAMAGE_HONE_FORMAT, honeMin, honeMax);
     }
 }
 

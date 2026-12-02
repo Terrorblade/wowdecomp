@@ -536,12 +536,11 @@ void RegisterStereoCVars() {
 // OFFSET: 0x0076A630
 void RegisterGxCVars() {
     const CGxFormat& format = *s_defaults.m_format;
-    bool window = s_locale == LOCALE_zh_CN;
     char value[260];
 
     s_cvWidescreen = CVar::Register("widescreen", "Allow widescreen support", CVAR_NONE, "1", nullptr, CATEGORY_GRAPHICS, false, nullptr, false);
-    s_cvGxWindow = CVar::Register("gxWindow", "toggle fullscreen/window", CVAR_ARCHIVE_LATCH, window ? "1" : "0", CVGxWindowCallback, CATEGORY_GRAPHICS, false, nullptr, false);
-    s_cvGxMaximize = CVar::Register("gxMaximize", "maximize game window", CVAR_ARCHIVE_LATCH, window ? "1" : "0", CVGxMaximizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvGxWindow = CVar::Register("gxWindow", "toggle fullscreen/window", CVAR_ARCHIVE_LATCH, "1", CVGxWindowCallback, CATEGORY_GRAPHICS, false, nullptr, false);
+    s_cvGxMaximize = CVar::Register("gxMaximize", "maximize game window", CVAR_ARCHIVE_LATCH, "1", CVGxMaximizeCallback, CATEGORY_GRAPHICS, false, nullptr, false);
 
     SStrPrintf(value, sizeof(value), "%s", s_formatToInt[format.m_colorFormat]);
     s_cvGxColorBits = CVar::Register("gxColorBits", "color bits", CVAR_ARCHIVE_LATCH, value, CVGxColorBitsCallback, CATEGORY_GRAPHICS, false, nullptr, false);

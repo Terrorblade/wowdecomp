@@ -208,7 +208,6 @@ void ValidateFormatMonitor(CGxFormat& format) {
     int32_t height = format.m_size.y;
     int32_t index = -1;
     uint32_t bpp = s_formatToBpp[format.m_colorFormat];
-    uint32_t minRefresh = 9999;
 
     CGxMonitorMode desktop;
     desktop.m_size.x = 0;
@@ -242,12 +241,14 @@ void ValidateFormatMonitor(CGxFormat& format) {
     }
 
 refresh:
+    uint32_t maxRefresh = 0;
+
     for (uint32_t i = 0; i < s_gxMonitorModes.Count(); i++) {
         CGxMonitorMode& mode = s_gxMonitorModes[i];
 
         if (format.m_size.x == mode.m_size.x && format.m_size.y == mode.m_size.y && bpp == mode.m_bpp) {
-            if (mode.m_refreshRate < minRefresh) {
-                minRefresh = mode.m_refreshRate;
+            if (mode.m_refreshRate > maxRefresh) {
+                maxRefresh = mode.m_refreshRate;
             }
 
             if (format.m_refreshRate == mode.m_refreshRate) {
@@ -256,13 +257,13 @@ refresh:
         }
     }
 
-    if (minRefresh == 9999) {
-        minRefresh = 60;
+    if (maxRefresh == 0) {
+        maxRefresh = 60;
         GxLog("ValidateFormatMonitor(): unable to find monitor refresh");
     }
 
-    GxLog("ValidateFormatMonitor(): invalid refresh rate %d, set to %d", format.m_refreshRate, minRefresh);
-    format.m_refreshRate = minRefresh;
+    GxLog("ValidateFormatMonitor(): invalid refresh rate %d, set to %d", format.m_refreshRate, maxRefresh);
+    format.m_refreshRate = maxRefresh;
 }
 
 // VERIFY: 35de767a auto

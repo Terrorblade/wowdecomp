@@ -432,6 +432,14 @@ void SI2::IntroMusicFinished(SESound* sound, void* param) {
 // VERIFY: a0e10314 manual
 // OFFSET: 0x004C90C0
 void SI2::AIMusicFinished(SESound* sound, void* param) {
+    // HoT: also called once a replaced track has faded out, 4 seconds into the next one, which stock then cleared
+    SI2ZoneMusicTimer* finished = static_cast<SI2ZoneMusicTimer*>(param);
+
+    if (finished && s_zoneSounds[SI2::SOURCE_AI].m_music[AMB_DAY] > 0 && finished->m_soundKitId != s_zoneSounds[SI2::SOURCE_AI].m_music[AMB_DAY]) {
+        delete finished;
+        return;
+    }
+
     s_zoneSounds[SI2::SOURCE_AI].m_music[AMB_DAY] = -1;
     s_zoneSounds[SI2::SOURCE_AI].m_music[AMB_NIGHT] = -1;
     s_zoneSounds[SI2::SOURCE_AI].m_silenceMin[AMB_DAY] = 0;
@@ -494,6 +502,12 @@ int32_t SI2::PlaySoundFile(const char* filename, int32_t group, float volume) {
 // VERIFY: 14578d5d auto
 // OFFSET: 0x004C92B0
 void SI2::PlayAIMusic(int32_t soundKitId) {
+    // HoT: 0 stops it; stock kept 0 as the music to play, which silenced the zone's own
+    if (soundKitId == 0) {
+        SI2::StopAIMusic();
+        return;
+    }
+
     s_zoneSounds[SI2::SOURCE_AI].m_silenceMin[AMB_DAY] = 0;
     s_zoneSounds[SI2::SOURCE_AI].m_silenceMin[AMB_NIGHT] = 0;
     s_zoneSounds[SI2::SOURCE_AI].m_silenceMax[AMB_DAY] = 0;

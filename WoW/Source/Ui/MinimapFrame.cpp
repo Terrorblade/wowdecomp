@@ -1041,10 +1041,13 @@ void MinimapShutdown() {
     s_md5Names.InternalClear(0);
 }
 
-// HoT: the tile textures are kept until the map changes, so make it look changed.
+// HoT: the tile textures are kept while the tiles stay the same, so the next position update drops them.
+static bool s_reloadTiles = false;
+
 void MinimapReloadTiles() {
+    s_reloadTiles = true;
+    // The player may be standing still.
     s_minimapMapId = -1;
-    s_tileMinX = -1;
 }
 
 // VERIFY: 885c45ba manual
@@ -1367,6 +1370,13 @@ static void SetupTextureHandles(const int32_t* tile, int32_t reset, MINIMAPTILE*
 // OFFSET: 0x007F5930
 static int32_t MinimapUpdatePosition(int32_t mapId, const C3Vector* position, C2Vector* center, float* scale, MINIMAPTILE* tiles) {
     int32_t mapChanged = mapId != s_minimapMapId;
+
+    if (s_reloadTiles) {
+        s_reloadTiles = false;
+        mapChanged = 1;
+        s_tileMinX = -1;
+    }
+
     s_playerPosition = *position;
     s_minimapMapId = mapId;
     UpdatePointsOfInterest();

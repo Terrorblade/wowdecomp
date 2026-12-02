@@ -32,6 +32,9 @@ namespace HoT::CinematicSkip {
 bool SkipCinematic(int32_t cinematicId);
 bool SkipMovie(uint32_t movieId);
 
+// The server marks a sequence just before starting it; Escape then does not end it.
+bool IsPlayingLocked();
+
 Module* GetModule();
 
 }

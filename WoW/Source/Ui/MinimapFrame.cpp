@@ -1,4 +1,5 @@
 #include "WoW/Source/WorldClient/WorldConstants.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "MinimapFrame.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Services/Texture.h"
@@ -1040,6 +1041,12 @@ void MinimapShutdown() {
     s_md5Names.InternalClear(0);
 }
 
+// HoT: the tile textures are kept until the map changes, so make it look changed.
+void MinimapReloadTiles() {
+    s_minimapMapId = -1;
+    s_tileMinX = -1;
+}
+
 // VERIFY: 885c45ba manual
 // OFFSET: 0x007F6730
 void MinimapInitialize(int32_t mapId) {
@@ -1272,8 +1279,18 @@ static int32_t MinimapBuildSource(const int32_t* tile, char* path, uint32_t size
         return 0;
     }
 
-    SStrPrintf(path, size, s_minimapTileFormat, map->m_directory, tile[0], tile[1]);
-    MINIMAPMD5NAME* name = s_md5Names.Ptr(path);
+    MINIMAPMD5NAME* name = nullptr;
+
+    // HoT: a terrain variant's own tiles come first.
+    if (const char* directory = HoT::TerrainVariants::MinimapDirectory(s_minimapMapId)) {
+        SStrPrintf(path, size, s_minimapTileFormat, directory, tile[0], tile[1]);
+        name = s_md5Names.Ptr(path);
+    }
+
+    if (!name) {
+        SStrPrintf(path, size, s_minimapTileFormat, map->m_directory, tile[0], tile[1]);
+        name = s_md5Names.Ptr(path);
+    }
 
     if (!name) {
         SysMsgPrintf(SYSMSG_ERROR, SYSMSG_FILTER_WORLD, "No minimap texture: \"%s\"", path);

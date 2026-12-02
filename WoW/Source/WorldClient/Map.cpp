@@ -1,6 +1,7 @@
 #include "Map.h"
 #include "HoT/Core/Log.h"
 #include "HoT/Features/MapObjVariants.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/WorldClient/WorldLightingConstants.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -4270,7 +4271,8 @@ CTexture* CMap::LoadTexture(const char* fileName) {
 // OFFSET: 0x007D9A20
 void CMap::LoadArea(CMapArea* area) {
     char fileName[256];
-    SStrPrintf(fileName, sizeof(fileName), "%s\\%s_%d_%d.adt", CMap::mapPath, CMap::mapName, area->m_index.x, area->m_index.y);
+    // HoT: a terrain variant has its own copy of some tiles.
+    HoT::TerrainVariants::TilePath(area->m_index.x, area->m_index.y, fileName, sizeof(fileName));
     area->Load(fileName);
 }
 
@@ -5400,6 +5402,11 @@ int32_t ForeignAreaOverride(int32_t areaId) {
 
     if (!owner || !owner->m_directory || !map->m_directory || SStrCmpI(owner->m_directory, map->m_directory, STORM_MAX_STR) != 0) {
         return 0;
+    }
+
+    // A terrain variant can name its own area.
+    if (int32_t variantArea = HoT::TerrainVariants::AreaId()) {
+        return variantArea;
     }
 
     return map->m_areaTableID;

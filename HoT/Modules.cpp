@@ -12,6 +12,7 @@
 #include "HoT/Features/ItemRolls.h"
 #include "HoT/Features/Items.h"
 #include "HoT/Features/MapObjVariants.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "HoT/Features/Units.h"
 #include "HoT/Lua/Builtins.h"
 #include "HoT/MSDF/MSDF.h"
@@ -65,6 +66,7 @@ std::vector<Module*>& Modules() {
         ItemRolls::GetModule(),
         LootWindow::GetModule(),
         MapObjVariants::GetModule(),
+        TerrainVariants::GetModule(),
         Minigame::GetModule(),
         MovementForce::GetModule(),
         LFGQueueStatus::GetModule(),

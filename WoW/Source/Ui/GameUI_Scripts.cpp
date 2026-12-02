@@ -2734,6 +2734,11 @@ static int32_t Script_GetTotemTimeLeft(lua_State* L) {
 // VERIFY: 4b5496f9 auto
 // OFFSET: 0x00524980
 static int32_t Script_StopCinematic(lua_State* L) {
+    // HoT: the server can have a cinematic play to its end.
+    if (HoT::CinematicSkip::IsPlayingLocked()) {
+        return 0;
+    }
+
     SI2::StopSound(&CGGameUI::m_cinematic.m_cameraMusic, 1, -1.0f, 1);
     EnableFadingScreen(0.25f, &CGGameUI::StopCinematicInternal, nullptr);
     return 0;

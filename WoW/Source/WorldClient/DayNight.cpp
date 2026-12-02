@@ -2086,6 +2086,44 @@ DayNight::LightQE DayNight::LightQueue::Pop() {
     return top;
 }
 
+// HoT: an override's skybox was only ever added, so under one without a skybox the area's own stayed drawn over the new
+// sky. The area's now fades out with every override.
+static void FadeSkyUnderOverrides(DayNight::CurrentLight* light, int32_t underwater) {
+    float keep = 1.0f;
+
+    for (uint32_t i = 0; i < s_areaLightOverrides.m_count; i++) {
+        const DayNight::AreaLightOverride& entry = s_areaLightOverrides.m_data[i];
+        const LightRec* rec = entry.m_light;
+        float dx = DayNight::g_dnInfo.m_lightRefPos.x - rec->m_gameCoords[0];
+        float dy = DayNight::g_dnInfo.m_lightRefPos.y - rec->m_gameCoords[1];
+        float dz = DayNight::g_dnInfo.m_lightRefPos.z - rec->m_gameCoords[2];
+        float distance = sqrt(dx * dx + dy * dy + dz * dz);
+        float weight = entry.m_fade;
+
+        if (distance >= rec->m_gameFalloffEnd) {
+            weight = 0.0f;
+        } else if (distance > rec->m_gameFalloffStart) {
+            float falloff = 1.0f - (distance - rec->m_gameFalloffStart) / (rec->m_gameFalloffEnd - rec->m_gameFalloffStart);
+            weight = falloff < weight ? falloff : weight;
+        }
+
+        keep *= 1.0f - weight;
+    }
+
+    for (DayNight::CurrentLight::SkyboxBlend& skybox : light->m_skyboxes) {
+        bool fromOverride = false;
+
+        for (uint32_t i = 0; i < s_areaLightOverrides.m_count; i++) {
+            const LightParamsRec* params = g_lightParamsDB.GetRecord(s_areaLightOverrides.m_data[i].m_light->m_lightParamsID[underwater != 0]);
+            fromOverride = fromOverride || (params && static_cast<uint32_t>(params->m_lightSkyboxID) == skybox.m_id);
+        }
+
+        if (skybox.m_id && !fromOverride) {
+            skybox.m_weight *= keep;
+        }
+    }
+}
+
 // VERIFY: 882785f0 manual
 // OFFSET: 0x007F1360
 void DayNight::DoAreaLights(CurrentLight* light, int32_t underwater) {
@@ -2173,6 +2211,8 @@ void DayNight::DoAreaLights(CurrentLight* light, int32_t underwater) {
             i--;
         }
     }
+
+    FadeSkyUnderOverrides(light, underwater);
 }
 
 // VERIFY: 729edd43 manual

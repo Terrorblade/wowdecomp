@@ -1,6 +1,7 @@
 #include "World.h"
 #include "HoT/Editor/Map/WorldHooks.h"
 #include "HoT/Features/MapObjVariants.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "HoT/Features/VoidFloors.h"
 #include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -1492,6 +1493,7 @@ void World::UnloadMap() {
     HoT::Editor::Map::OnWorldUnload();
     // HoT: drops the WMO variants of the map being left.
     HoT::MapObjVariants::OnWorldUnload();
+    HoT::TerrainVariants::OnWorldUnload();
     CWorldScene::ClearObjectFadeoutList();
 
     if (CMap::bActive) {
@@ -1523,6 +1525,12 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
     if (minY < maxY && minX < maxX) {
         CWorld::status.m_chunksChanged = 0;
     } else {
+        CWorld::status.m_chunksChanged = 1;
+        CShadowCache::s_needsRebuild = 1;
+    }
+
+    // HoT: a new terrain variant purges and reloads every tile, as a long teleport does.
+    if (HoT::TerrainVariants::TakeReload()) {
         CWorld::status.m_chunksChanged = 1;
         CShadowCache::s_needsRebuild = 1;
     }

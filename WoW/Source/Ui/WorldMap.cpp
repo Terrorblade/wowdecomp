@@ -1,4 +1,5 @@
 #include "WorldMap.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include <cmath>
 #include <cstdlib>
@@ -1032,6 +1033,11 @@ const char* CGWorldMap::GetCurrentMapName() {
 
     if (!area) {
         return nullptr;
+    }
+
+    // HoT: a terrain variant has its own picture.
+    if (const char* variant = HoT::TerrainVariants::WorldMapName(area->m_mapID)) {
+        return variant;
     }
 
     return area->m_areaName;

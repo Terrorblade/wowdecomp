@@ -1,5 +1,6 @@
 #include "WorldFrame.h"
 #include "HoT/Character/PlayerRenderLimit.h"
+#include "HoT/Features/TerrainVariants.h"
 #include "HoT/Spells/Targeting.h"
 #include "HoT/Editor/Editor.h"
 #include "HoT/Editor/Mode.h"
@@ -1695,13 +1696,20 @@ void CGWorldFrame::UpdateDayNight(float deltaSec) {
 
     MapRec* map = g_mapDB.GetRecord(World::QueryMapId());
 
-    if (map->m_timeOfDayOverride != -1) {
+    // HoT: a terrain variant can hold its own time of day.
+    int32_t timeOfDay = HoT::TerrainVariants::TimeOfDay(World::QueryMapId());
+
+    if (timeOfDay == -1) {
+        timeOfDay = map->m_timeOfDayOverride;
+    }
+
+    if (timeOfDay != -1) {
         info->m_timeOfDay = 0;
-        info->m_dayProgression = map->m_timeOfDayOverride * (1.0f / 1440.0f);
+        info->m_dayProgression = timeOfDay * (1.0f / 1440.0f);
         info->m_day = 0.0f;
 
         if (info->m_dayProgression < 0.0f || info->m_dayProgression > 1.0f) {
-            SysMsgPrintf(SYSMSG_ERROR, "Invalid time of day override in Map ID %d. TOD = %d.", World::QueryMapId(), map->m_timeOfDayOverride);
+            SysMsgPrintf(SYSMSG_ERROR, "Invalid time of day override in Map ID %d. TOD = %d.", World::QueryMapId(), timeOfDay);
             info->m_dayProgression = 0.5f;
         }
     }

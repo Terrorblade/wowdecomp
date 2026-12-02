@@ -248,6 +248,7 @@ AreaPOIRec* MinimapGetGossipPoi();
 void UpdatePointsOfInterest();
 void RefreshWorldStatePOIs(uint32_t state);
 void MinimapShutdown();
+void MinimapReloadTiles();
 void MinimapSetDynamicPOI(int32_t index, int32_t flags, float x, float y, int32_t icon, int32_t importance, const char* name);
 void MinimapSetCorpsePOI(float x, float y);
 void MinimapSetSpiritHealerPOI(float x, float y);

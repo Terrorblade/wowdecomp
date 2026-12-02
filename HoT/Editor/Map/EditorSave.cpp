@@ -1,4 +1,5 @@
 #include "HoT/Editor/Map/EditorSave.h"
+#include "HoT/Features/TerrainVariants.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -622,7 +623,8 @@ static bool SaveArea(CMapArea* area) {
     }
 
     char gamePath[512];
-    snprintf(gamePath, sizeof(gamePath), "%s\\%s_%d_%d.adt", CMap::mapPath, CMap::mapName, area->m_index.x, area->m_index.y);
+    // The file it was loaded from, which may be a terrain variant's
+    HoT::TerrainVariants::TilePath(area->m_index.x, area->m_index.y, gamePath, sizeof(gamePath));
     return WriteGameFile(gamePath, data.data(), data.size());
 }
 

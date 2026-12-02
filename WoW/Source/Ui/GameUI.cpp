@@ -7470,6 +7470,8 @@ void CGGameUI::StartCinematic(int32_t cinematic) {
             properties.ResetToDefaults();
             properties.m_group = SI2_SOUND_GROUP_CINEMATIC;
             properties.m_loopMode = SE2_LOOP_MODE_LOOPING;
+            // HoT: looping sounds start at a random point; cinematic music starts from the beginning.
+            properties.m_noRandomStart = 1;
             SI2::PlaySoundKit(CGGameUI::m_cinematic.m_sequence->m_soundID, nullptr, &CGGameUI::m_cinematic.m_music, &properties, 0, nullptr, 1, 0);
         }
 

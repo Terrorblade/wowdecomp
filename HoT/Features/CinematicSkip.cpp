@@ -5,6 +5,8 @@
 #include "HoT/Core/CVars.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/Features.h"
+#include "HoT/Net/Handlers.h"
+#include "HoT/Net/Opcodes.h"
 #include "HoT/Net/Packet.h"
 #include "HoT/Streaming/Paths.h"
 #include "WoW/Source/Net/Types.h"
@@ -19,6 +21,8 @@ enum Kind : char {
 static bool s_enabled = false;
 static bool s_loaded = false;
 static std::unordered_set<uint64_t> s_viewed;
+static uint32_t s_lockedNext = 0;
+static bool s_playingLocked = false;
 
 static void OnEnabledChanged(const char* value) {
     s_enabled = CVars::Bool(value);
@@ -75,7 +79,10 @@ static bool ShouldSkip(Kind kind, uint32_t id) {
 }
 
 bool SkipCinematic(int32_t cinematicId) {
-    if (!ShouldSkip(KIND_CINEMATIC, static_cast<uint32_t>(cinematicId))) {
+    s_playingLocked = cinematicId && static_cast<uint32_t>(cinematicId) == s_lockedNext;
+    s_lockedNext = 0;
+
+    if (!ShouldSkip(KIND_CINEMATIC, static_cast<uint32_t>(cinematicId)) || s_playingLocked) {
         return false;
     }
 
@@ -92,6 +99,16 @@ bool SkipMovie(uint32_t movieId) {
     return true;
 }
 
+bool IsPlayingLocked() {
+    return s_playingLocked;
+}
+
+static int32_t Packet_SMSG_CINEMATIC_LOCK(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    s_lockedNext = packet.GetUInt32();
+    return 1;
+}
+
 class CinematicSkipModule : public Module {
     public:
     const char* Name() const override {
@@ -100,6 +117,7 @@ class CinematicSkipModule : public Module {
 
     void OnInitializeGlobal() override {
         CVars::Register("skipViewedCinematics", "Skip cinematics and movies that have already been watched once.", "0", OnEnabledChanged);
+        Net::RegisterWorldHandler(Net::SMSG_CINEMATIC_LOCK, Packet_SMSG_CINEMATIC_LOCK);
     }
 };
 

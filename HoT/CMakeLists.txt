@@ -71,6 +71,7 @@ endif ()
 target_link_libraries(HoT
     PUBLIC
         freetype
+        recastnavigation
 )
 
 if (TARGET msdfgen::msdfgen-ext)

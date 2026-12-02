@@ -5,6 +5,7 @@
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Editor/Camera/CameraEditor.h"
+#include "HoT/Editor/Collision/CollisionEditor.h"
 #include "HoT/Editor/CreatureEditor.h"
 #include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "HoT/Editor/Dbc/DbcEditor.h"
@@ -93,6 +94,7 @@ class EditorModule : public Module {
         WorldPreview::Apply();
         CameraEditor::Apply();
         Customization::Apply();
+        Collision::Apply();
     }
 
     void OnPlayerClientInitialize() override {

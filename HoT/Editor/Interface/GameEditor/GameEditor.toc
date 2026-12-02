@@ -33,4 +33,5 @@ Loot\Loot.xml
 Enchant\Enchant.xml
 Display\Display.xml
 Customization\Customization.xml
+Collision\Collision.xml
 GameEditor.xml

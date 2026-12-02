@@ -227,3 +227,31 @@ if (WIN32)
             ${CMAKE_SOURCE_DIR}
     )
 endif ()
+
+# The collision editor reads server navmesh tiles, this is HoTEmulator's patched copy so tile and poly refs match.
+add_library(recastnavigation STATIC
+    recastnavigation/Detour/Source/DetourAlloc.cpp
+    recastnavigation/Detour/Source/DetourAssert.cpp
+    recastnavigation/Detour/Source/DetourCommon.cpp
+    recastnavigation/Detour/Source/DetourNavMesh.cpp
+    recastnavigation/Detour/Source/DetourNavMeshBuilder.cpp
+    recastnavigation/Detour/Source/DetourNavMeshQuery.cpp
+    recastnavigation/Detour/Source/DetourNode.cpp
+    recastnavigation/Recast/Source/Recast.cpp
+    recastnavigation/Recast/Source/RecastAlloc.cpp
+    recastnavigation/Recast/Source/RecastArea.cpp
+    recastnavigation/Recast/Source/RecastAssert.cpp
+    recastnavigation/Recast/Source/RecastContour.cpp
+    recastnavigation/Recast/Source/RecastFilter.cpp
+    recastnavigation/Recast/Source/RecastLayers.cpp
+    recastnavigation/Recast/Source/RecastMesh.cpp
+    recastnavigation/Recast/Source/RecastMeshDetail.cpp
+    recastnavigation/Recast/Source/RecastRasterization.cpp
+    recastnavigation/Recast/Source/RecastRegion.cpp
+)
+
+target_include_directories(recastnavigation
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/recastnavigation/Detour/Include
+        ${CMAKE_CURRENT_SOURCE_DIR}/recastnavigation/Recast/Include
+)

@@ -699,9 +699,12 @@ The codex lists every legendary effect and unique item that a player on the real
 | `GetCodexInfo()` | numLegendaries, numUniques, undiscoveredLegendaries, undiscoveredUniques | The sizes of the lists from the last time the codex was opened. |
 | `GetCodexCatalyst(index)` | name | Short name of a stat group catalyst, or nothing past the end. The index is also its bit in `catalystMask`, where index 1 is the lowest bit. |
 | `GetCodexItemType(index)` | class, subClass, inventoryType | One of the item types the generator can build, or nothing past the end. Comparing an entry against the whole list tells whether it fits any armor or any weapon. |
-| `GetCodexEntryInfo(category, index)` | name, quality, displayId, sourceFlags, catalystMask, numEffects, numTypes | `name` is empty when the entry takes its name from its first effect spell. `displayId` is 0 for legendaries. `sourceFlags` is 1 for crafted items only, 2 for essences only and 4 for corruption only. `catalystMask` is 0 for uniques. |
+| `GetCodexEntryInfo(category, index)` | name, quality, displayId, sourceFlags, catalystMask, numEffects, numTypes, minItemLevel, maxItemLevel, finderName, finderTime | `name` is empty when the entry takes its name from its first effect spell. `displayId` is 0 for legendaries. `sourceFlags` is 1 for crafted items only, 2 for essences only and 4 for corruption only. `catalystMask` is 0 for uniques. An item level of 0 means there is no limit on that end. `finderName` is the first player to find the entry, or empty when nobody is credited, and `finderTime` is when, in unix time. |
 | `GetCodexEntryEffect(category, index, effect)` | spellId, trigger | One effect spell and its item spell trigger. |
 | `GetCodexEntryType(category, index, type)` | class, subClass, inventoryType | One item type the entry can appear on. -1 means any. |
+| `GetCodexEntryItemStats(category, index)` | armorMin, armorMax, blockMin, blockMax, delayMin, delayMax, socket1, socket2, socket3, numDamages, numStats | The values a unique rolls between, with its own percent armor already counted. The delay is in milliseconds, the sockets are socket color masks and 0 means none. Everything is 0 for legendaries. |
+| `GetCodexEntryDamage(category, index, damage)` | minLow, minHigh, maxLow, maxHigh, school | One weapon damage line of a unique. The low end of the hit rolls between the first two and the high end between the last two. `school` is 0 for physical. |
+| `GetCodexEntryStat(category, index, stat)` | statType, minValue, maxValue | One stat of a unique and the range it rolls in. `statType` is the item stat id, or 5000 to 5005 for holy, fire, nature, frost, shadow and arcane resistance. |
 
 | Event | Args | Description |
 |---|---|---|

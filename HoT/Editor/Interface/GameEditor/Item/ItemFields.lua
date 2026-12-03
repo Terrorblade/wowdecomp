@@ -422,6 +422,8 @@ Flags.ItemGenUniqueFlags = {
     {bit = 0, name = "NO_HONE", tooltip = "Honing leaves the values of this item alone"},
     {bit = 1, name = "NO_ADDITIONAL_STATS", tooltip = "Extra stat effects can not be applied to it"},
     {bit = 2, name = "IGNORE_STAT_CAPS", tooltip = "Authored values ignore even the hard stat ceiling"},
+    {bit = 3, name = "CODEX_UNLOCKED", tooltip = "In the codex from the start, nobody has to find it first"},
+    {bit = 4, name = "CODEX_HIDDEN", tooltip = "Never in the codex and not counted as undiscovered"},
 }
 
 -- VirtualItemMgr.h LegendaryFlags
@@ -429,6 +431,8 @@ Flags.ItemGenLegendaryFlags = {
     {bit = 0, name = "CRAFTED_ONLY", tooltip = "Only rolls on crafted items"},
     {bit = 1, name = "DROP_DISABLED", tooltip = "Only gained through essences"},
     {bit = 2, name = "TIME_WARPED", tooltip = "Only gained by Time Warping an item, the warp then rolls nothing else"},
+    {bit = 3, name = "CODEX_UNLOCKED", tooltip = "In the codex from the start, nobody has to find it first"},
+    {bit = 4, name = "CODEX_HIDDEN", tooltip = "Never in the codex and not counted as undiscovered"},
 }
 
 local Fields = {}

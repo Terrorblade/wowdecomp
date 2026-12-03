@@ -27,14 +27,41 @@ struct ItemType {
     int32_t inventoryType = -1;
 };
 
+struct Damage {
+    float minLow = 0.0f;
+    float minHigh = 0.0f;
+    float maxLow = 0.0f;
+    float maxHigh = 0.0f;
+    uint32_t school = 0;
+};
+
+struct Stat {
+    uint32_t type = 0;
+    int32_t minValue = 0;
+    int32_t maxValue = 0;
+};
+
 struct Entry {
     std::string name;
+    std::string finderName;
+    uint32_t finderTime = 0;
+    uint32_t minItemLevel = 0;
+    uint32_t maxItemLevel = 0;
     uint32_t quality = 0;
     uint32_t displayId = 0;
     uint32_t sourceFlags = 0;
     uint32_t catalystMask = 0;
     std::vector<Effect> effects;
     std::vector<ItemType> types;
+    uint32_t armorMin = 0;
+    uint32_t armorMax = 0;
+    uint32_t blockMin = 0;
+    uint32_t blockMax = 0;
+    uint32_t delayMin = 0;
+    uint32_t delayMax = 0;
+    uint32_t sockets[3] = {};
+    std::vector<Damage> damages;
+    std::vector<Stat> stats;
 };
 
 static std::vector<std::string> s_catalysts;
@@ -72,6 +99,17 @@ static const Entry* LuaEntry(lua_State* L) {
     return &s_entries[category - 1][index - 1];
 }
 
+static void ReadHeader(Net::Packet& packet, Entry& entry) {
+    char text[256] = {};
+    packet.GetString(text, sizeof(text));
+    entry.name = text;
+    packet.GetString(text, sizeof(text));
+    entry.finderName = text;
+    entry.finderTime = packet.GetUInt32();
+    entry.minItemLevel = packet.GetUInt16();
+    entry.maxItemLevel = packet.GetUInt16();
+}
+
 static void ReadEffects(Net::Packet& packet, Entry& entry) {
     uint32_t count = packet.ClampCount(packet.GetUInt8(), 5);
     entry.effects.reserve(count);
@@ -81,6 +119,43 @@ static void ReadEffects(Net::Packet& packet, Entry& entry) {
         effect.spellId = packet.GetUInt32();
         effect.trigger = packet.GetUInt8();
         entry.effects.push_back(effect);
+    }
+}
+
+static void ReadItemStats(Net::Packet& packet, Entry& entry) {
+    entry.armorMin = packet.GetUInt32();
+    entry.armorMax = packet.GetUInt32();
+    entry.blockMin = packet.GetUInt32();
+    entry.blockMax = packet.GetUInt32();
+    entry.delayMin = packet.GetUInt32();
+    entry.delayMax = packet.GetUInt32();
+
+    for (uint32_t& socket : entry.sockets) {
+        socket = packet.GetUInt8();
+    }
+
+    uint32_t damages = packet.ClampCount(packet.GetUInt8(), 17);
+    entry.damages.reserve(damages);
+
+    for (uint32_t i = 0; i < damages; i++) {
+        Damage damage;
+        damage.minLow = packet.GetFloat();
+        damage.minHigh = packet.GetFloat();
+        damage.maxLow = packet.GetFloat();
+        damage.maxHigh = packet.GetFloat();
+        damage.school = packet.GetUInt8();
+        entry.damages.push_back(damage);
+    }
+
+    uint32_t stats = packet.ClampCount(packet.GetUInt8(), 10);
+    entry.stats.reserve(stats);
+
+    for (uint32_t i = 0; i < stats; i++) {
+        Stat stat;
+        stat.type = packet.GetUInt16();
+        stat.minValue = packet.GetInt32();
+        stat.maxValue = packet.GetInt32();
+        entry.stats.push_back(stat);
     }
 }
 
@@ -121,13 +196,12 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
             s_itemTypes.push_back(ReadType(packet));
         }
 
-        uint32_t legendaries = packet.ClampCount(packet.GetUInt16(), 8);
+        uint32_t legendaries = packet.ClampCount(packet.GetUInt16(), 17);
         s_entries[CATEGORY_LEGENDARY].reserve(legendaries);
 
         for (uint32_t i = 0; i < legendaries; i++) {
             Entry entry;
-            packet.GetString(text, sizeof(text));
-            entry.name = text;
+            ReadHeader(packet, entry);
             entry.quality = 5;
             entry.sourceFlags = packet.GetUInt8();
             entry.catalystMask = packet.GetUInt32();
@@ -143,17 +217,17 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
             s_entries[CATEGORY_LEGENDARY].push_back(std::move(entry));
         }
 
-        uint32_t uniques = packet.ClampCount(packet.GetUInt16(), 10);
+        uint32_t uniques = packet.ClampCount(packet.GetUInt16(), 48);
         s_entries[CATEGORY_UNIQUE].reserve(uniques);
 
         for (uint32_t i = 0; i < uniques; i++) {
             Entry entry;
-            packet.GetString(text, sizeof(text));
-            entry.name = text;
+            ReadHeader(packet, entry);
             entry.displayId = packet.GetUInt32();
             entry.quality = packet.GetUInt8();
             entry.types.push_back(ReadType(packet));
             ReadEffects(packet, entry);
+            ReadItemStats(packet, entry);
             s_entries[CATEGORY_UNIQUE].push_back(std::move(entry));
         }
 
@@ -208,7 +282,11 @@ static int32_t Script_GetCodexEntryInfo(lua_State* L) {
     lua_pushnumber(L, entry->catalystMask);
     lua_pushnumber(L, static_cast<double>(entry->effects.size()));
     lua_pushnumber(L, static_cast<double>(entry->types.size()));
-    return 7;
+    lua_pushnumber(L, entry->minItemLevel);
+    lua_pushnumber(L, entry->maxItemLevel);
+    lua_pushstring(L, entry->finderName.c_str());
+    lua_pushnumber(L, entry->finderTime);
+    return 11;
 }
 
 static int32_t Script_GetCodexEntryEffect(lua_State* L) {
@@ -236,6 +314,61 @@ static int32_t Script_GetCodexEntryType(lua_State* L) {
     return PushType(L, entry->types[index - 1]);
 }
 
+static int32_t Script_GetCodexEntryItemStats(lua_State* L) {
+    const Entry* entry = LuaEntry(L);
+
+    if (!entry) {
+        return 0;
+    }
+
+    lua_pushnumber(L, entry->armorMin);
+    lua_pushnumber(L, entry->armorMax);
+    lua_pushnumber(L, entry->blockMin);
+    lua_pushnumber(L, entry->blockMax);
+    lua_pushnumber(L, entry->delayMin);
+    lua_pushnumber(L, entry->delayMax);
+
+    for (uint32_t socket : entry->sockets) {
+        lua_pushnumber(L, socket);
+    }
+
+    lua_pushnumber(L, static_cast<double>(entry->damages.size()));
+    lua_pushnumber(L, static_cast<double>(entry->stats.size()));
+    return 11;
+}
+
+static int32_t Script_GetCodexEntryDamage(lua_State* L) {
+    const Entry* entry = LuaEntry(L);
+    uint32_t index = LuaIndex(L, 3);
+
+    if (!entry || !index || index > entry->damages.size()) {
+        return 0;
+    }
+
+    const Damage& damage = entry->damages[index - 1];
+    lua_pushnumber(L, damage.minLow);
+    lua_pushnumber(L, damage.minHigh);
+    lua_pushnumber(L, damage.maxLow);
+    lua_pushnumber(L, damage.maxHigh);
+    lua_pushnumber(L, damage.school);
+    return 5;
+}
+
+static int32_t Script_GetCodexEntryStat(lua_State* L) {
+    const Entry* entry = LuaEntry(L);
+    uint32_t index = LuaIndex(L, 3);
+
+    if (!entry || !index || index > entry->stats.size()) {
+        return 0;
+    }
+
+    const Stat& stat = entry->stats[index - 1];
+    lua_pushnumber(L, stat.type);
+    lua_pushnumber(L, stat.minValue);
+    lua_pushnumber(L, stat.maxValue);
+    return 3;
+}
+
 class CodexModule : public Module {
     public:
     const char* Name() const override {
@@ -251,6 +384,9 @@ class CodexModule : public Module {
         Lua::RegisterFunction("GetCodexEntryInfo", Script_GetCodexEntryInfo);
         Lua::RegisterFunction("GetCodexEntryEffect", Script_GetCodexEntryEffect);
         Lua::RegisterFunction("GetCodexEntryType", Script_GetCodexEntryType);
+        Lua::RegisterFunction("GetCodexEntryItemStats", Script_GetCodexEntryItemStats);
+        Lua::RegisterFunction("GetCodexEntryDamage", Script_GetCodexEntryDamage);
+        Lua::RegisterFunction("GetCodexEntryStat", Script_GetCodexEntryStat);
     }
 
     void OnScriptsLoaded(Lua::State state) override {

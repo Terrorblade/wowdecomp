@@ -461,6 +461,15 @@ int32_t Spell_C_GetPowerCost(const SpellRec* spell, const CGUnit_C* unit) {
     return cost <= 0 ? 0 : cost;
 }
 
+static bool Spell_C_IsCostConvertedToHealth(const SpellRec* spell) {
+    if (Spell_C_GetEffectivePowerType(spell) != POWER_TYPE_HEALTH) {
+        return false;
+    }
+
+    SpellRec authored;
+    return g_spellDB.GetRecordPrefix(spell->m_id, &authored, offsetof(SpellRec, m_powerType) + sizeof(authored.m_powerType)) && authored.m_powerType != POWER_TYPE_HEALTH;
+}
+
 // VERIFY: fc34e07a manual
 // OFFSET: 0x008017E0
 bool Spell_C_HaveSpellPower(CGUnit_C* unit, const SpellRec* spell) {
@@ -471,6 +480,10 @@ bool Spell_C_HaveSpellPower(CGUnit_C* unit, const SpellRec* spell) {
     POWER_TYPE powerType = static_cast<POWER_TYPE>(spell->m_powerType);
 
     if (powerType == POWER_TYPE_HEALTH) {
+        if (unit->IsActivePlayer() && Spell_C_IsCostConvertedToHealth(spell)) {
+            return true;
+        }
+
         int32_t cost = Spell_C_GetPowerCost(spell, unit);
         return cost < static_cast<int32_t>(unit->GetPredictedHealth());
     }

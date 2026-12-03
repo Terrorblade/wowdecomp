@@ -3309,9 +3309,28 @@ void DayNight::UpdateStars() {
     DayNight::g_stars.Update();
 }
 
+// HoT: the clouds are rolled once per launch. Goldshire's return to daylight (map 781) needs a cloud in front of the sun to
+// light up, so it always gets one known good sky. The skybox it fades from covers the clouds at that moment.
+static void SetCloudPattern(uint32_t seed, uint16_t frame) {
+    for (uint32_t i = 0; i < 256; i++) {
+        seed = seed * 214013 + 2531011;
+        s_cloudNoise[i] = 1.0f - ((seed >> 16) & 0x7FFF) * 0.000030518509f * 2.0f;
+    }
+
+    // One frame ahead, so the first finished pass is shown at once
+    DayNight::g_clouds.m_row = 0;
+    DayNight::g_clouds.m_animFrame = frame;
+    DayNight::g_clouds.m_animTime = (frame + 1) / DayNight::g_clouds.m_animSpeed;
+}
+
 // VERIFY: aa435fb6 auto
 // OFFSET: 0x007F10A0
 void DayNight::AddLightOverride(int32_t lightId, int32_t overrideId, uint32_t duration) {
+    // HoT: entering the restored village sends a fade of 1, only the finale's is longer
+    if (lightId == 8013 && overrideId == 1 && duration >= 1000) {
+        SetCloudPattern(1796246511, 30);
+    }
+
     LightRec* light = g_lightDB.GetRecord(lightId);
     LightRec* overrideLight = g_lightDB.GetRecord(overrideId);
 

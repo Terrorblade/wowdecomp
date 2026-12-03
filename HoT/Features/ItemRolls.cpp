@@ -5,6 +5,7 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/ItemRollGen.h"
+#include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
 #include "HoT/Net/Packet.h"
@@ -396,6 +397,89 @@ static void Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE(uint32 opcode, CDataStore* m
     }
 }
 
+static void SetNumberField(lua_State* L, const char* key, lua_Number value) {
+    lua_pushnumber(L, value);
+    lua_setfield(L, -2, key);
+}
+
+static void SetRatesField(lua_State* L, const char* key, const std::unordered_map<uint32_t, float>& rates) {
+    lua_newtable(L);
+
+    for (const auto& [id, rate] : rates) {
+        lua_pushnumber(L, rate);
+        lua_rawseti(L, -2, static_cast<int32_t>(id));
+    }
+
+    lua_setfield(L, -2, key);
+}
+
+template <typename T>
+static void SetListField(lua_State* L, const char* key, const T* values, size_t count, int32_t firstIndex) {
+    lua_newtable(L);
+
+    for (size_t i = 0; i < count; i++) {
+        lua_pushnumber(L, values[i]);
+        lua_rawseti(L, -2, firstIndex + static_cast<int32_t>(i));
+    }
+
+    lua_setfield(L, -2, key);
+}
+
+// The server sends the config ahead of any seeds reply when this session's copy is missing or out of date.
+static int32_t Script_RequestItemRollConfig(lua_State* L) {
+    Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(-1).Send();
+    return 0;
+}
+
+static int32_t Script_GetItemRollConfig(lua_State* L) {
+    if (!s_config.m_loaded) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    lua_newtable(L);
+    SetNumberField(L, "version", s_config.m_version);
+    SetNumberField(L, "poolMod", s_config.m_poolMod);
+    SetNumberField(L, "lowBound", s_config.m_lowBound);
+    SetNumberField(L, "highBound", s_config.m_highBound);
+    SetNumberField(L, "primaryMod", s_config.m_primaryMod);
+    SetNumberField(L, "secondaryMod", s_config.m_secondaryMod);
+    SetNumberField(L, "lowLevelBoost", s_config.m_lowLevelBoost);
+    SetNumberField(L, "softMax", s_config.m_softMaxItemLevel);
+    SetNumberField(L, "hardMax", s_config.m_hardMaxItemLevel);
+    SetListField(L, "armorRates", s_config.m_qualityStatMods.data(), s_config.m_qualityStatMods.size(), 0);
+    SetRatesField(L, "statRates", s_config.m_statRates);
+    SetRatesField(L, "statBoosts", s_config.m_statLowLevelBoosts);
+    SetRatesField(L, "qualityRates", s_config.m_qualityMods);
+    SetRatesField(L, "slotRates", s_config.m_slotMods);
+
+    lua_newtable(L);
+
+    for (const auto& [quality, slots] : s_config.m_statSlots) {
+        lua_newtable(L);
+        SetNumberField(L, "primary", slots.m_primary);
+        SetNumberField(L, "secondary", slots.m_secondary);
+        lua_rawseti(L, -2, static_cast<int32_t>(quality));
+    }
+
+    lua_setfield(L, -2, "statSlots");
+    lua_newtable(L);
+
+    for (const auto& [id, group] : s_config.m_groups) {
+        lua_newtable(L);
+        SetNumberField(L, "mask", group.m_mask);
+        SetNumberField(L, "trinketGroup", group.m_trinketGroup);
+        SetNumberField(L, "stamina", group.m_staminaMod);
+        SetListField(L, "armor", group.m_armorMods, 4, 1);
+        SetListField(L, "primary", group.m_primaryStats.data(), group.m_primaryStats.size(), 1);
+        SetListField(L, "secondary", group.m_secondaryStats.data(), group.m_secondaryStats.size(), 1);
+        lua_rawseti(L, -2, id);
+    }
+
+    lua_setfield(L, -2, "groups");
+    return 1;
+}
+
 class ItemRollsModule : public Module {
     public:
     const char* Name() const override {
@@ -406,6 +490,9 @@ class ItemRollsModule : public Module {
         Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_CONFIG, Packet_SMSG_ITEM_ROLL_CONFIG);
         Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_SEEDS, Packet_SMSG_ITEM_ROLL_SEEDS);
         Net::RegisterObserver(SMSG_ITEM_QUERY_SINGLE_RESPONSE, Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE);
+
+        Lua::RegisterFunction("RequestItemRollConfig", Script_RequestItemRollConfig);
+        Lua::RegisterFunction("GetItemRollConfig", Script_GetItemRollConfig);
     }
 
     void OnEnterWorld() override {

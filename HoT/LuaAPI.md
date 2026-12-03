@@ -580,6 +580,15 @@ Read-only data describing how items are generated. Counts return 0 before data i
 | `HOT_LEGENDARIES` | none | Legendaries received. |
 | `HOT_UNIQUE_ITEMS` | none | Unique items received. |
 
+### Roll configuration
+
+The rates behind the item roll ranges in tooltips.
+
+| Function | Returns | Description |
+|---|---|---|
+| `RequestItemRollConfig()` | nothing | Asks the server to send the configuration if the client's copy is missing or out of date. No event fires, compare `version`. |
+| `GetItemRollConfig()` | table or nil | `version`, `poolMod`, `lowBound`, `highBound`, `primaryMod`, `secondaryMod`, `lowLevelBoost`, `softMax`, `hardMax`, the `[id] = rate` tables `armorRates` (by quality), `statRates`, `statBoosts`, `qualityRates`, `slotRates`, plus `statSlots[quality]` with `primary` and `secondary`, and `groups[id]` with `mask`, `trinketGroup`, `stamina`, `armor` (cloth, leather, mail, plate), `primary` and `secondary`. |
+
 ## Item level breakdown
 
 Per-slot item levels for the character panel. The data is cleared when entering the world, so request it again after a loading screen.

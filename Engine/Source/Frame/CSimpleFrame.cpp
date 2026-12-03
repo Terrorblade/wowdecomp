@@ -1661,6 +1661,22 @@ void CSimpleFrame::SetFrameLevel(int32_t level, int32_t shiftChildren) {
         level = 0;
     }
 
+    int32_t delta = level - this->m_level;
+
+    if (delta > 128) {
+        delta = 128;
+    }
+
+    this->ShiftFrameLevel(delta, shiftChildren);
+}
+
+void CSimpleFrame::ShiftFrameLevel(int32_t delta, int32_t shiftChildren) {
+    int32_t level = this->m_level + delta;
+
+    if (level < 0) {
+        level = 0;
+    }
+
     // Every strata keeps a node per level up to the highest one used, so keep that bounded.
     if (level > 10000) {
         level = 10000;
@@ -1670,17 +1686,13 @@ void CSimpleFrame::SetFrameLevel(int32_t level, int32_t shiftChildren) {
         return;
     }
 
-    int32_t delta = level - this->m_level;
+    delta = level - this->m_level;
 
     if (this->m_isVisible) {
         this->m_simpleTop->HideFrame(this, 1);
     }
 
-    if (delta > 128) {
-        delta = 128;
-    }
-
-    this->m_level += delta;
+    this->m_level = level;
 
     if (this->m_isVisible) {
         this->m_simpleTop->ShowFrame(this, 1);
@@ -1691,7 +1703,7 @@ void CSimpleFrame::SetFrameLevel(int32_t level, int32_t shiftChildren) {
             CSimpleFrame* child = node->m_frame;
 
             if (child->m_strata == this->m_strata) {
-                child->SetFrameLevel(delta + child->m_level, 1);
+                child->ShiftFrameLevel(delta, 1);
             }
         }
     }
@@ -1731,7 +1743,7 @@ void CSimpleFrame::SetParent(CSimpleFrame* parent) {
 
     if (parent) {
         this->SetFrameStrata(static_cast<FRAME_STRATA>(parent->m_strata));
-        this->SetFrameLevel(this->m_parent->m_level + 1, 1);
+        this->ShiftFrameLevel(this->m_parent->m_level + 1 - this->m_level, 1);
         this->UpdateScale(false);
 
         uint8_t alpha = this->m_parent->m_alpha * this->m_parent->m_parentAlpha / 255;

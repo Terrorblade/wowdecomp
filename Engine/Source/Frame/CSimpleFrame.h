@@ -242,6 +242,7 @@ class CSimpleFrame : public CScriptRegion {
     bool SetFrameScale(float scale, bool force);
     void SetFrameStrata(FRAME_STRATA strata);
     void SetHitRectInsets(float left, float right, float top, float bottom);
+    void ShiftFrameLevel(int32_t delta, int32_t shiftChildren);
     int32_t Show();
     int32_t TestHitRect(const C2Vector& pt);
     void UnregisterForEvents(int32_t a2);

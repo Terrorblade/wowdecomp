@@ -71,6 +71,7 @@ std::vector<Module*>& Modules() {
         MovementForce::GetModule(),
         LFGQueueStatus::GetModule(),
         CustomTutorial::GetModule(),
+        Codex::GetModule(),
         Feast::GetModule(),
         Ping::GetModule(),
         PlayerSettings::GetModule(),

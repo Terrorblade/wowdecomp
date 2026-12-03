@@ -105,6 +105,7 @@ static const char* s_events[] = {
     "HOT_TUTORIAL_SHOW",
     "HOT_FEAST_OPEN",
     "HOT_FEAST_CLOSE",
+    "HOT_CODEX_OPEN",
 };
 
 void RegisterEvents() {

@@ -688,6 +688,25 @@ A raid feast opens a window listing its servings in place of a gossip menu. The 
 | `HOT_FEAST_OPEN` | numServings | A feast was used and its servings arrived. |
 | `HOT_FEAST_CLOSE` | none | The server closed the feast window, after a serving or because the feast is gone or out of reach. |
 
+## Codex
+
+The codex lists every legendary effect and unique item that a player on the realm has found. The server sends the whole list when the codex object is used. Entries nobody has found yet arrive only as a count.
+
+`category` is 1 for legendaries and 2 for uniques. All indexes are 1-based.
+
+| Function | Returns | Description |
+|---|---|---|
+| `GetCodexInfo()` | numLegendaries, numUniques, undiscoveredLegendaries, undiscoveredUniques | The sizes of the lists from the last time the codex was opened. |
+| `GetCodexCatalyst(index)` | name | Short name of a stat group catalyst, or nothing past the end. The index is also its bit in `catalystMask`, where index 1 is the lowest bit. |
+| `GetCodexItemType(index)` | class, subClass, inventoryType | One of the item types the generator can build, or nothing past the end. Comparing an entry against the whole list tells whether it fits any armor or any weapon. |
+| `GetCodexEntryInfo(category, index)` | name, quality, displayId, sourceFlags, catalystMask, numEffects, numTypes | `name` is empty when the entry takes its name from its first effect spell. `displayId` is 0 for legendaries. `sourceFlags` is 1 for crafted items only, 2 for essences only and 4 for corruption only. `catalystMask` is 0 for uniques. |
+| `GetCodexEntryEffect(category, index, effect)` | spellId, trigger | One effect spell and its item spell trigger. |
+| `GetCodexEntryType(category, index, type)` | class, subClass, inventoryType | One item type the entry can appear on. -1 means any. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_CODEX_OPEN` | none | The codex was used and its entries arrived. |
+
 ## Test frame
 
 A server-driven test frame.

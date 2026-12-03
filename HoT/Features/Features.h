@@ -105,6 +105,10 @@ namespace HoT::CustomTutorial {
 Module* GetModule();
 }
 
+namespace HoT::Codex {
+Module* GetModule();
+}
+
 namespace HoT::Feast {
 Module* GetModule();
 }

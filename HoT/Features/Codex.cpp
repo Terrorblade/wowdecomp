@@ -43,6 +43,7 @@ struct Stat {
 
 struct Entry {
     std::string name;
+    std::string flavor;
     std::string finderName;
     uint32_t finderTime = 0;
     uint32_t minItemLevel = 0;
@@ -100,9 +101,11 @@ static const Entry* LuaEntry(lua_State* L) {
 }
 
 static void ReadHeader(Net::Packet& packet, Entry& entry) {
-    char text[256] = {};
+    char text[2048] = {};
     packet.GetString(text, sizeof(text));
     entry.name = text;
+    packet.GetString(text, sizeof(text));
+    entry.flavor = text;
     packet.GetString(text, sizeof(text));
     entry.finderName = text;
     entry.finderTime = packet.GetUInt32();
@@ -196,7 +199,7 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
             s_itemTypes.push_back(ReadType(packet));
         }
 
-        uint32_t legendaries = packet.ClampCount(packet.GetUInt16(), 17);
+        uint32_t legendaries = packet.ClampCount(packet.GetUInt16(), 18);
         s_entries[CATEGORY_LEGENDARY].reserve(legendaries);
 
         for (uint32_t i = 0; i < legendaries; i++) {
@@ -217,7 +220,7 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
             s_entries[CATEGORY_LEGENDARY].push_back(std::move(entry));
         }
 
-        uint32_t uniques = packet.ClampCount(packet.GetUInt16(), 48);
+        uint32_t uniques = packet.ClampCount(packet.GetUInt16(), 49);
         s_entries[CATEGORY_UNIQUE].reserve(uniques);
 
         for (uint32_t i = 0; i < uniques; i++) {
@@ -286,7 +289,8 @@ static int32_t Script_GetCodexEntryInfo(lua_State* L) {
     lua_pushnumber(L, entry->maxItemLevel);
     lua_pushstring(L, entry->finderName.c_str());
     lua_pushnumber(L, entry->finderTime);
-    return 11;
+    lua_pushstring(L, entry->flavor.c_str());
+    return 12;
 }
 
 static int32_t Script_GetCodexEntryEffect(lua_State* L) {

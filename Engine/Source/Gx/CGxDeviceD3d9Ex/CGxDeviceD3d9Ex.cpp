@@ -3127,18 +3127,16 @@ void CGxDeviceD3d9Ex::ISceneBegin() {
             this->ISetPresentParms(d3dpp, this->m_format);
 
             if (SUCCEEDED(this->IResetDevice(d3dpp))) {
+                this->m_context = 1;
                 this->IStateSetD3DDefaults();
                 this->ISetWindowFocus(1);
-                this->m_context = 1;
                 this->m_intF5C = 0;
                 this->m_d3dStereoDirty = 1;
                 this->NotifyOnDeviceRestored();
             }
         }
 
-        if (!this->m_context) {
-            return;
-        }
+        return;
     }
 
     this->ShaderConstantsClear();

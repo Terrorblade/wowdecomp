@@ -28,6 +28,7 @@ void CloseFont(Font* font);
 
 const GlyphMetrics* GetGlyph(Font* font, uint32_t codepoint);
 uint32_t EvictionCount(const Font* font);
+void Update();
 
 // Binds the MSDF shaders and the font's atlas pages to s12..s15, false when the shaders cannot be used.
 bool BeginDraw(Font* font);

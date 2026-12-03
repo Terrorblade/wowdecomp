@@ -77,11 +77,13 @@ private:
 };
 
 bool resolveShapeGeometry(Shape& shape) {
-    static ComPtr<ID2D1Factory> factory;
+    static const ComPtr<ID2D1Factory> factory = [] {
+        ComPtr<ID2D1Factory> created;
+        D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, created.GetAddressOf());
+        return created;
+    }();
     if (!factory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()))) {
-            return false;
-        }
+        return false;
     }
 
     ComPtr<ID2D1PathGeometry> pathGeometry;

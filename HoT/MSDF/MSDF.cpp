@@ -164,6 +164,12 @@ uint32_t EvictionCount(const Font* font) {
     return font ? font->EvictionCount() : 0;
 }
 
+void Update() {
+    for (Font* font : s_fonts) {
+        font->AdoptFinishedGlyphs();
+    }
+}
+
 bool BeginDraw(Font* font) {
     if (!font || !s_vertexShader || !s_pixelShader || !s_vertexShader->Valid() || !s_pixelShader->Valid()) {
         return false;

@@ -20,6 +20,7 @@ class FreetypeHandle;
 namespace HoT::MSDF {
 
 class Cache;
+class GlyphWorkers;
 
 // msdfgen's own FreeType library, null when MSDF is off.
 msdfgen::FreetypeHandle* FreetypeLibrary();
@@ -40,6 +41,7 @@ class Font {
 
     const GlyphMetrics* GetGlyph(uint32_t codepoint);
     void FlushDirtyPages();
+    void AdoptFinishedGlyphs();
 
     // Frees the atlas, the cache and the msdfgen face, the object stays as an empty shell.
     void Release();
@@ -84,6 +86,7 @@ class Font {
     uint16_t m_oldestPage = 0;
     uint32_t m_evictionCount = 0;
     std::unique_ptr<Cache> m_cache;
+    std::unique_ptr<GlyphWorkers> m_workers;
     std::vector<std::unique_ptr<AtlasPage>> m_atlasPages;
     HotGlyph m_hotCache[64];
     std::unordered_map<uint32_t, GlyphMetrics> m_glyphPool;

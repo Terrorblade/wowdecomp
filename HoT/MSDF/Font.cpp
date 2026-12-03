@@ -10,6 +10,7 @@
 #include "Engine/Source/Gx/CGxTexFlags.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "HoT/MSDF/Cache.h"
+#include "HoT/MSDF/GlyphWorkers.h"
 #include "HoT/MSDF/Utils.h"
 #include "HoT/MSDF/Validator.h"
 
@@ -54,8 +55,8 @@ Font::Font(FT_Face face, const uint8_t* fontData, size_t dataSize) : m_ftFace(fa
 
     if (this->m_valid) {
         this->m_glyphPool.reserve(4096);
+        this->m_workers = std::make_unique<GlyphWorkers>(fontData, dataSize);
 
-        // Generate printable ASCII now so the first use of the font does not hitch.
         for (uint32_t cp = 32; cp <= 126; cp++) {
             this->GetGlyph(cp);
         }
@@ -68,6 +69,7 @@ Font::~Font() {
 
 void Font::Release() {
     this->m_valid = false;
+    this->m_workers.reset();
     this->m_glyphPool.clear();
     this->ClearHotCache();
 
@@ -156,68 +158,54 @@ const GlyphMetrics* Font::GetGlyph(uint32_t codepoint) {
 }
 
 const GlyphMetrics* Font::LoadAndCache(uint32_t codepoint) {
-    auto [it, inserted] = this->m_glyphPool.try_emplace(codepoint);
-    GlyphMetrics& metrics = it->second;
+    GlyphMetrics metrics;
 
-    if (this->m_cache->TryLoadGlyph(codepoint, metrics)) {
-        this->UploadGlyphToAtlas(metrics, codepoint);
+    if (!this->m_cache->TryLoadGlyph(codepoint, metrics)) {
+        this->m_workers->Request(codepoint);
+        return nullptr;
+    }
+
+    this->UploadGlyphToAtlas(metrics, codepoint);
+    metrics.m_pixels = nullptr;
+
+    const GlyphMetrics* stored = &this->m_glyphPool.insert_or_assign(codepoint, metrics).first->second;
+    this->UpdateHotCache(codepoint, stored);
+
+    return stored;
+}
+
+void Font::AdoptFinishedGlyphs() {
+    if (!this->m_workers) {
+        return;
+    }
+
+    std::vector<GlyphWorkers::Result> finished = this->m_workers->TakeFinished();
+
+    if (finished.empty()) {
+        return;
+    }
+
+    for (GlyphWorkers::Result& result : finished) {
+        GlyphToStore& glyph = result.m_glyph;
+
+        GlyphMetrics metrics;
+        metrics.m_width = glyph.m_width;
+        metrics.m_height = glyph.m_height;
+        metrics.m_bitmapLeft = glyph.m_bitmapLeft;
+        metrics.m_bitmapTop = glyph.m_bitmapTop;
+        metrics.m_pixels = glyph.m_pixels.data();
+        this->UploadGlyphToAtlas(metrics, glyph.m_codepoint);
         metrics.m_pixels = nullptr;
-        this->UpdateHotCache(codepoint, &metrics);
-        return &metrics;
-    }
+        this->m_glyphPool.insert_or_assign(glyph.m_codepoint, metrics);
 
-    GlyphToStore storage;
-    storage.m_codepoint = codepoint;
-
-    if (FT_Set_Pixel_Sizes(this->m_ftFace, SDF_RENDER_SIZE, SDF_RENDER_SIZE) != 0) {
-        this->m_glyphPool.erase(it);
-        return nullptr;
-    }
-
-    FT_UInt glyphIndex = FT_Get_Char_Index(this->m_ftFace, codepoint);
-
-    if (FT_Load_Glyph(this->m_ftFace, glyphIndex, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING) != 0) {
-        this->m_glyphPool.erase(it);
-        return nullptr;
-    }
-
-    FT_GlyphSlot slot = this->m_ftFace->glyph;
-    storage.m_bitmapLeft = slot->bitmap_left;
-    storage.m_bitmapTop = slot->bitmap_top;
-
-    bool hasOutline = slot->format == FT_GLYPH_FORMAT_OUTLINE && slot->outline.n_contours > 0;
-
-    if (hasOutline) {
-        FT_BBox bbox;
-        FT_Outline_Get_BBox(&slot->outline, &bbox);
-
-        uint16_t w = static_cast<uint16_t>(std::max(0, static_cast<int32_t>(((bbox.xMax + 63) >> 6) - (bbox.xMin >> 6))));
-        uint16_t h = static_cast<uint16_t>(std::max(0, static_cast<int32_t>(((bbox.yMax + 63) >> 6) - (bbox.yMin >> 6))));
-
-        if (w > 0 && h > 0) {
-            uint16_t sdfW = w + 2 * SDF_SPREAD;
-            uint16_t sdfH = h + 2 * SDF_SPREAD;
-            storage.m_pixels.reserve(static_cast<size_t>(sdfW) * sdfH * 4);
-
-            if (GenerateMSDF(storage.m_pixels, this->m_msdfFont, codepoint, sdfW, sdfH)) {
-                storage.m_width = sdfW;
-                storage.m_height = sdfH;
-                storage.m_dataSize = static_cast<uint32_t>(storage.m_pixels.size());
-                metrics.m_width = storage.m_width;
-                metrics.m_height = storage.m_height;
-                metrics.m_bitmapLeft = storage.m_bitmapLeft;
-                metrics.m_bitmapTop = storage.m_bitmapTop;
-                metrics.m_pixels = storage.m_pixels.data();
-                this->UploadGlyphToAtlas(metrics, codepoint);
-                metrics.m_pixels = nullptr;
-                this->UpdateHotCache(codepoint, &metrics);
-            }
+        if (result.m_generated) {
+            this->m_cache->StoreGlyph(std::move(glyph));
         }
     }
 
-    this->m_cache->StoreGlyph(std::move(storage));
-
-    return &metrics;
+    this->m_cache->FlushPendingWrites();
+    this->ClearHotCache();
+    this->m_evictionCount++;
 }
 
 bool Font::CreateAtlasPage() {

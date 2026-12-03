@@ -1039,6 +1039,8 @@ int32_t GxuFontDestroyBatch(CGxStringBatch* batch) {
 // VERIFY: 86ae417d manual
 // OFFSET: 0x006BE3E0
 void GxuFontUpdate() {
+    HoT::MSDF::Update();
+
     for (CGxString* string = g_strings.Head(); string; string = g_strings.Next(string)) {
         string->Tick();
     }

@@ -145,6 +145,7 @@ bool Session::Step(unsigned long long budgetMs) {
 
 ArchivePatchResult Session::Close() {
     ArchivePatchResult res = std::move(this->m_result);
+    res.m_mounted = this->m_registered;
 
     if (this->m_open) {
         bool ok = !this->m_failed && this->m_manifestWritten;

@@ -614,6 +614,7 @@ static std::mutex s_batchMutex;
 static std::deque<PassBatch> s_batchQueue;
 // Guarded by s_batchMutex.
 static size_t s_frontJobsDone = 0;
+static std::atomic<bool> s_recheckAfterBatch{ false };
 // Background thread only, published at the end of a pass.
 static PassBatch s_passBatch;
 // Path plus hash, so a re-download of a path still remounts.
@@ -636,6 +637,11 @@ struct QueuedWork {
     std::set<std::wstring> m_paths;
     std::set<std::string> m_blobs;
 };
+
+bool HasQueuedBatch() {
+    std::lock_guard<std::mutex> lock(s_batchMutex);
+    return !s_batchQueue.empty();
+}
 
 // Only the pass itself publishes batches, so the queue can only shrink while it runs.
 static QueuedWork SnapshotQueuedWork() {
@@ -1815,12 +1821,14 @@ static void ProcessBatch() {
         ++bp.m_nextJob;
         StreamLog("stream: in-place %s %s: %d/%d file(s) written in %llu ms over %d frame(s)%s%s", job.m_relPath.c_str(), r.m_ok ? "OK" : "FAILED", static_cast<int32_t>(r.m_writtenNames.size()), static_cast<int32_t>(job.m_writes.size()), static_cast<unsigned long long>(Platform::MonotonicMs() - bp.m_jobStartMs), bp.m_jobFrames, r.m_error.empty() ? "" : ", ", r.m_error.c_str());
 
-        for (const std::string& n : r.m_writtenNames) {
-            AddRefreshName(bp, n);
-        }
+        if (r.m_mounted) {
+            for (const std::string& n : r.m_writtenNames) {
+                AddRefreshName(bp, n);
+            }
 
-        if (!r.m_writtenNames.empty()) {
-            bp.m_anyApplied = true;
+            if (!r.m_writtenNames.empty()) {
+                bp.m_anyApplied = true;
+            }
         }
 
         if (r.m_ok) {
@@ -2284,6 +2292,7 @@ static void Run() {
 
         if (queued.m_paths.count(Text::LowerPath(local)) != 0) {
             StreamLog("stream: %s still has queued work, checking it next pass", mf.m_path.c_str());
+            s_recheckAfterBatch = true;
             return;
         }
 
@@ -2412,6 +2421,7 @@ static void Run() {
             // Not known to be current until the queued work lands and a later pass has looked at it.
             if (queued.m_paths.count(Text::LowerPath(local)) != 0) {
                 StreamLog("stream: dev copy of %s still has queued work, checking it next pass", mf.m_path.c_str());
+                s_recheckAfterBatch = true;
                 layoutScope.m_incomplete = true;
                 continue;
             }
@@ -2900,6 +2910,12 @@ void PumpMainThread() {
     }
 
     ProcessBatch();
+
+    if (s_recheckAfterBatch.load() && !s_running.load() && !HasQueuedBatch()) {
+        s_recheckAfterBatch = false;
+        StreamLog("stream: queued work landed, checking again");
+        Trigger();
+    }
 
     bool rebuild = s_achievementRebuildPending;
     s_achievementRebuildPending = false;

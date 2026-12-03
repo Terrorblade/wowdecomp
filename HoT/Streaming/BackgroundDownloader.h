@@ -40,6 +40,7 @@ bool IsUpdatePending(const std::wstring& absPath);
 
 // An in-place job is part way through its writes and holds its archive open for writing.
 bool IsPatchingArchive();
+bool HasQueuedBatch();
 
 // Bumps whenever a pass changes what needs replacing or lands a new file.
 unsigned UpdateGeneration();

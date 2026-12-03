@@ -388,6 +388,13 @@ bool DeferMount(const std::string& openName) {
     }
 
     const std::wstring key = KeyOf(Text::WidenAcp(openName));
+
+    for (const ArchiveMount& m : ArchiveRegistry::All()) {
+        if (m.m_originalKey == key && m.m_key != key && !IsStub(m.m_key)) {
+            return true;
+        }
+    }
+
     bool masked = false;
 
     {
@@ -618,7 +625,32 @@ static void AddAll(SArchive* archive, NameSet& names) {
     }
 }
 
-static bool RetargetCollecting(const ArchiveMount& m, const std::string& want, NameSet& names) {
+struct Move {
+    const ArchiveMount* m_mount = nullptr;
+    std::string m_want;
+    std::wstring m_coveredBy;
+};
+
+static void AddUncovered(const NameSet& moved, const CachedEntries* cover, NameSet& names) {
+    std::set<std::string> covered;
+
+    if (cover && cover->m_ok) {
+        for (const auto& kv : cover->m_entries) {
+            covered.insert(Text::LowerAscii(kv.first));
+        }
+    }
+
+    for (const std::string& n : moved.m_names) {
+        if (covered.find(Text::LowerAscii(n)) == covered.end()) {
+            names.Add(n);
+        }
+    }
+}
+
+static bool RetargetCollecting(const Move& move, NameSet& names) {
+    const ArchiveMount& m = *move.m_mount;
+    const std::string& want = move.m_want;
+    const std::shared_ptr<const CachedEntries> cover = move.m_coveredBy.empty() ? nullptr : LookupEntries(move.m_coveredBy);
     const std::wstring from = Text::WidenAcp(m.m_openName);
     const std::wstring to = Text::WidenAcp(want);
     const bool fromStub = IsStub(m.m_key);
@@ -641,7 +673,9 @@ static bool RetargetCollecting(const ArchiveMount& m, const std::string& want, N
 
     if (haveBefore && haveAfter) {
         static const std::map<std::string, std::string> s_none;
-        AddDifferences(before ? before->m_entries : s_none, after ? after->m_entries : s_none, names);
+        NameSet moved;
+        AddDifferences(before ? before->m_entries : s_none, after ? after->m_entries : s_none, moved);
+        AddUncovered(moved, cover.get(), names);
     } else {
         AddAll(m.m_archive, names);
     }
@@ -651,19 +685,23 @@ static bool RetargetCollecting(const ArchiveMount& m, const std::string& want, N
 }
 
 // True once every archive a switch retargets has its manifest read on a worker, or the wait ran out and misses refresh every name.
-static bool EntriesReady(const std::vector<std::pair<const ArchiveMount*, std::string>>& moves) {
+static bool EntriesReady(const std::vector<Move>& moves) {
     std::vector<std::wstring> missing;
 
-    for (const auto& move : moves) {
-        const std::wstring from = Text::WidenAcp(move.first->m_openName);
-        const std::wstring to = Text::WidenAcp(move.second);
+    for (const Move& move : moves) {
+        const std::wstring from = Text::WidenAcp(move.m_mount->m_openName);
+        const std::wstring to = Text::WidenAcp(move.m_want);
 
-        if (!IsStub(move.first->m_key) && !LookupEntries(from)) {
+        if (!IsStub(move.m_mount->m_key) && !LookupEntries(from)) {
             missing.push_back(from);
         }
 
         if (!IsStub(KeyOf(to)) && !LookupEntries(to)) {
             missing.push_back(to);
+        }
+
+        if (!move.m_coveredBy.empty() && !LookupEntries(move.m_coveredBy)) {
+            missing.push_back(move.m_coveredBy);
         }
     }
 
@@ -795,7 +833,8 @@ static void Apply(const std::string& target) {
     NameSet names;
     int32_t switched = 0;
     std::error_code ec;
-    std::vector<std::pair<const ArchiveMount*, std::string>> moves;
+    std::vector<Move> moves;
+    std::map<const LayoutEntry*, std::wstring> topWant;
 
     for (const ArchiveMount& m : mounts) {
         if (s_devOnlyMounts.find(m.m_originalKey) != s_devOnlyMounts.end()) {
@@ -817,19 +856,37 @@ static void Apply(const std::string& target) {
             }
         }
 
+        if (e && top[e] == &m) {
+            topWant[e] = Text::WidenAcp(want);
+        }
+
         if (KeyOf(Text::WidenAcp(want)) == m.m_key) {
             continue;
         }
 
-        moves.emplace_back(&m, std::move(want));
+        moves.push_back({ &m, std::move(want), {} });
+    }
+
+    for (Move& move : moves) {
+        const LayoutEntry* e = EntryFor(layout, *move.m_mount);
+
+        if (!e || top[e] == move.m_mount) {
+            continue;
+        }
+
+        const std::wstring& cover = topWant[e];
+
+        if (!cover.empty() && !IsStub(KeyOf(cover))) {
+            move.m_coveredBy = cover;
+        }
     }
 
     if (!EntriesReady(moves)) {
         return;
     }
 
-    for (const auto& move : moves) {
-        if (RetargetCollecting(*move.first, move.second, names)) {
+    for (const Move& move : moves) {
+        if (RetargetCollecting(move, names)) {
             switched++;
         }
     }
@@ -896,7 +953,9 @@ static void Apply(const std::string& target) {
         RefreshArchiveNames(names.m_names);
     }
 
-    StreamLog("channels: %s mounted, %d archive(s) switched, %d name(s) refreshed", target.c_str(), switched, static_cast<int32_t>(names.m_names.size()));
+    if (changed || switched > 0) {
+        StreamLog("channels: %s mounted, %d archive(s) switched, %d name(s) refreshed", target.c_str(), switched, static_cast<int32_t>(names.m_names.size()));
+    }
 
     if (changed) {
         Lua::SignalEvent("HOT_PATCH_CHANNEL_CHANGED", "%s", target.c_str());
@@ -925,11 +984,15 @@ static void TryApply() {
     PublishRequested(target);
 
     // Retarget refuses an archive open for writing and closing a dev-only mount would pull it from under the job.
-    if (ClntObjMgrGetActivePlayerObj() || IsPatchingArchive()) {
+    if (IsPatchingArchive()) {
         return;
     }
 
     if (target != s_mounted) {
+        if (ClntObjMgrGetActivePlayerObj()) {
+            return;
+        }
+
         if (target == s_release || CanApplyDev()) {
             Apply(target);
             return;
@@ -957,7 +1020,7 @@ static void TryApply() {
         generation = s_layoutGeneration;
     }
 
-    if ((s_resyncPending || generation != s_appliedGeneration) && s_devQueued.load() == 0) {
+    if ((s_resyncPending || generation != s_appliedGeneration) && s_devQueued.load() == 0 && !HasQueuedBatch()) {
         Apply(s_dev);
     }
 }

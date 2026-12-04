@@ -8,6 +8,11 @@ local Common = GameEditorObject;
 local Data = GameEditorData;
 
 CE.store = GameEditor_CreateDbcDocs("Customization editor", { CharSections = true, CharHairGeosets = true });
+CE.store.onMoved = function(doc, oldId)
+	if ( doc.tableName == "CharSections" and CE.state.rowId == oldId ) then
+		CE.state.rowId = doc.id;
+	end
+end;
 
 local Num = ME.Num;
 CE.Num = Num;

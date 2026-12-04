@@ -114,7 +114,13 @@ VE.LABELS = {
 
 local Num = ME.Num;
 VE.Num = Num;
-VE.store = GameEditor_CreateDbcDocs("Vehicle editor", VE.TABLES);
+VE.store = GameEditor_CreateDbcDocs("Vehicle editor", VE.TABLES, { VehicleSeat = { Vehicle = { "m_seatID[0]", "m_seatID[1]", "m_seatID[2]", "m_seatID[3]", "m_seatID[4]", "m_seatID[5]", "m_seatID[6]", "m_seatID[7]" } } });
+VE.store.queryRows = true;
+VE.store.onMoved = function(doc, oldId)
+	if ( doc.tableName == "Vehicle" and VE.vehicleId == oldId ) then
+		VE.vehicleId = doc.id;
+	end
+end;
 
 function VE.Label(column)
 	if ( VE.LABELS[column] ) then

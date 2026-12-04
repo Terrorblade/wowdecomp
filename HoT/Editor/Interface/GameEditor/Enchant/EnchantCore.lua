@@ -9,7 +9,15 @@ EN.CONDITION = "SpellItemEnchantmentCondition";
 EN.EFFECTS = 3;
 EN.TERMS = 5;
 
-EN.store = GameEditor_CreateDbcDocs("Enchant editor", { [EN.TABLE] = true, [EN.CONDITION] = true });
+EN.store = GameEditor_CreateDbcDocs("Enchant editor", { [EN.TABLE] = true, [EN.CONDITION] = true }, { [EN.CONDITION] = { [EN.TABLE] = { "m_conditionID" } } });
+EN.store.queryRows = true;
+EN.store.onMoved = function(doc, oldId)
+	if ( doc.tableName == EN.TABLE and EN.enchantId == oldId ) then
+		EN.enchantId = doc.id;
+	elseif ( doc.tableName == EN.CONDITION and EN.conditionId == oldId ) then
+		EN.conditionId = doc.id;
+	end
+end;
 
 -- Spell effects whose misc value is an enchant id.
 EN.SPELL_EFFECTS = { [53] = "Enchant item", [54] = "Enchant item temporary", [92] = "Enchant held item", [156] = "Enchant item prismatic" };

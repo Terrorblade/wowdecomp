@@ -28,10 +28,6 @@ I.maxSeen = 0;
 
 -- Small helpers -------------------------------------------------------------------------------------------
 
-local function IsOk(value)
-	return value == 1 or value == true;
-end
-
 function I.Copy(source)
 	local copy = {};
 
@@ -171,7 +167,12 @@ function I.MetaOf(entry)
 	return I.meta[entry] or (row and MetaOfHit(row)) or nil;
 end
 
-GameEditor_OnTemplateList("item", function()
+GameEditor_OnTemplateList("item", function(_, entry)
+	if ( entry ) then
+		I.names[entry] = nil;
+		I.meta[entry] = nil;
+	end
+
 	local items = GameEditor_TemplateList("item");
 	local last = items[#items];
 
@@ -184,33 +185,53 @@ end);
 
 -- World table row sets ---------------------------------------------------------------------------------------
 
-function I.Query(tableName, key)
-	if ( not WorldTable_Query ) then
-		GameEditor_Notify("Item editing needs WorldTable_Query in this client build", "error");
-		return false;
+I.rowEditors = {};
+
+local function EditorsOf(tableName, key)
+	local list = {};
+
+	for _, editor in ipairs(I.rowEditors) do
+		if ( string.lower(editor.tableName) == tableName and editor.key == key ) then
+			table.insert(list, editor);
+		end
 	end
 
-	local ok, sent = pcall(WorldTable_Query, tableName, key);
-	return ok and sent and true or false;
+	return list;
+end
+
+local OnRows, OnResult;
+
+I.sync = GameEditor_CreateWorldSync({
+	open = function(tableName, key)
+		return key == I.LIST_KEY or (tableName == I.TEMPLATE and key == I.entry) or #EditorsOf(tableName, key) > 0;
+	end,
+	rows = function(tableName, key)
+		if ( tableName == I.TEMPLATE and key == I.entry ) then
+			local row = I.template.loaded and I.Editor and I.Editor.EditedRow();
+			return row and { row } or nil;
+		end
+
+		for _, editor in ipairs(EditorsOf(tableName, key)) do
+			if ( editor:HasChanges() ) then
+				return editor:Rows();
+			end
+		end
+	end,
+	onRows = function(...) OnRows(...); end,
+	onResult = function(...) OnResult(...); end,
+});
+
+function I.Query(tableName, key, replace)
+	return I.sync:Query(tableName, key, replace);
 end
 
 -- The last rows the server sent for the table and key, or nil.
 function I.GetSet(tableName, key)
-	if ( not WorldTable_GetRows ) then
-		return nil;
-	end
-
-	local ok, data = pcall(WorldTable_GetRows, tableName, key);
-	return ok and type(data) == "table" and data or nil;
+	return I.sync:Data(tableName, key);
 end
 
 -- Rows hold exactly the columns given, missing values become 0 or an empty string.
 function I.Save(tableName, key, columns, rows)
-	if ( not WorldTable_Save ) then
-		GameEditor_Notify("Saving needs WorldTable_Save in this client build", "error");
-		return false;
-	end
-
 	local list = {};
 	local clean = {};
 
@@ -238,10 +259,10 @@ function I.Save(tableName, key, columns, rows)
 		table.insert(clean, out);
 	end
 
-	local ok, sent = pcall(WorldTable_Save, tableName, key, list, clean);
+	local ok, message = I.sync:Save(tableName, key, list, clean);
 
-	if ( not ok or not sent ) then
-		GameEditor_Notify(format("Could not send %s: %s", tableName, tostring(ok and "bad rows" or sent)), "error");
+	if ( not ok ) then
+		GameEditor_Notify(format("Could not send %s: %s", tableName, tostring(message or "bad rows")), "error");
 		return false;
 	end
 
@@ -404,7 +425,7 @@ local probe;
 function I.FindFreeEntry(start, callback)
 	start = tonumber(start);
 
-	if ( not start or start <= 0 or not WorldTable_Query ) then
+	if ( not start or start <= 0 ) then
 		callback(nil);
 		return;
 	end
@@ -546,10 +567,7 @@ end;
 
 -- Server replies ------------------------------------------------------------------------------------------------
 
-local function OnRows(tableName, key, ok, message)
-	key = tonumber(key);
-	local lower = string.lower(tostring(tableName or ""));
-
+OnRows = function(lower, key, data, rows, message, merged)
 	if ( lower == I.TEMPLATE ) then
 		OnProbeRows(key);
 
@@ -557,53 +575,41 @@ local function OnRows(tableName, key, ok, message)
 			local state = I.template;
 			state.loading = false;
 
-			if ( ok ~= nil and not IsOk(ok) ) then
-				state.error = (message and message ~= "") and message or "the server could not read the rows";
+			if ( not data ) then
+				state.error = message;
 				GameEditor_Notify(I.TEMPLATE..": "..state.error, "error");
-			else
-				local data = I.GetSet(I.TEMPLATE, key);
+			elseif ( rows ) then
+				state.rows = data.rows or {};
+				state.columns = data.columns or {};
+				state.merged = merged and rows[1] or nil;
+				state.loaded = true;
+				state.error = nil;
 
-				if ( data ) then
-					state.rows = data.rows or {};
-					state.columns = data.columns or {};
-					state.loaded = true;
-					state.error = nil;
-
-					if ( state.rows[1] ) then
-						I.Remember(key, state.rows[1].name, MetaOfRow(state.rows[1]));
-					end
-
-					I.CacheItem(key, true);
-					I.Fire("TEMPLATE");
-				else
-					state.error = "the server sent no rows";
+				if ( state.rows[1] ) then
+					I.Remember(key, state.rows[1].name, MetaOfRow(state.rows[1]));
 				end
+
+				I.CacheItem(key, true);
+				I.Fire("TEMPLATE");
 			end
 
 			I.Fire("STATE");
 		end
 	end
 
-	if ( LIST_TABLES[lower] and key == I.LIST_KEY and IsOk(ok) ) then
-		local data = I.GetSet(lower, key);
-
-		if ( data ) then
-			LIST_TABLES[lower](data.rows or {});
-			I.Fire("NAMES");
-		end
+	if ( LIST_TABLES[lower] and key == I.LIST_KEY and data ) then
+		LIST_TABLES[lower](data.rows or {});
+		I.Fire("NAMES");
 	end
 
-	I.Fire("ROWS", lower, key, IsOk(ok), message);
+	I.Fire("ROWS", lower, key, data ~= nil, message, data, rows);
 end
 
-local function OnResult(ok, tableName, key, message)
-	key = tonumber(key);
-	local lower = string.lower(tostring(tableName or ""));
-
+OnResult = function(ok, lower, key, message)
 	if ( lower == I.TEMPLATE and I.entry and key == I.entry ) then
 		I.template.saving = false;
 
-		if ( IsOk(ok) ) then
+		if ( ok ) then
 			I.QueryTemplate();
 		end
 
@@ -611,23 +617,14 @@ local function OnResult(ok, tableName, key, message)
 	end
 
 	-- A saved stat group or unique item changes the names the refs show.
-	if ( IsOk(ok) and LIST_TABLES[lower] and listsAsked ) then
+	if ( ok and LIST_TABLES[lower] and listsAsked ) then
 		I.Query(lower, I.LIST_KEY);
 	end
 
-	I.Fire("RESULT", lower, key, IsOk(ok), message);
+	I.Fire("RESULT", lower, key, ok, message);
 end
 
 local events = CreateFrame("Frame", "GameEditorItemEvents");
-events:RegisterEvent("WORLD_TABLE_ROWS");
-events:RegisterEvent("WORLD_TABLE_RESULT");
-events:SetScript("OnEvent", function(_, event, ...)
-	if ( event == "WORLD_TABLE_ROWS" ) then
-		OnRows(...);
-	elseif ( event == "WORLD_TABLE_RESULT" ) then
-		OnResult(...);
-	end
-end);
 
 local elapsedSinceCheck = 0;
 

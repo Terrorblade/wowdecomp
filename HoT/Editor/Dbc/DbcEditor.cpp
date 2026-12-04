@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 #include "HoT/Core/Log.h"
 #include "HoT/DB/Custom.h"
 #include "HoT/DB/Refresh.h"
+#include "HoT/DB/Tables.h"
 #include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "HoT/Editor/Dbc/Schema.h"
 #include "HoT/Editor/Dbc/Store.h"
@@ -37,6 +39,11 @@ static constexpr int32_t kMaxFindLimit = 2000;
 static constexpr uint32_t kDefaultLocaleFlags = 0x00FF01FE;
 // A new id grows the by-id index to cover it, this keeps that index a sane size.
 static constexpr int32_t kMaxServerRecordId = 0x00FFFFFF;
+
+enum SaveMode : uint8_t {
+    SAVE_MERGE = 1,
+    SAVE_CREATE = 2,
+};
 
 struct Value {
     uint32_t raw = 0;
@@ -554,6 +561,14 @@ static int32_t Packet_SMSG_DBC_RECORD_UPDATE(void* param, NETMESSAGE msgId, uint
         }
     }
 
+    int32_t source = 0;
+    std::string editor;
+
+    if (packet.CanRead(1)) {
+        source = packet.GetUInt8();
+        editor = ReadCString(packet);
+    }
+
     s_serverRows[table.store->stem][id] = row;
     s_localOriginals.erase({ table.store->stem, id });
 
@@ -561,8 +576,36 @@ static int32_t Packet_SMSG_DBC_RECORD_UPDATE(void* param, NETMESSAGE msgId, uint
         return 1;
     }
 
-    Lua::SignalEvent("DBC_RECORD_UPDATED", "%s%d", table.store->stem, id);
+    Lua::SignalEvent("DBC_RECORD_UPDATED", "%s%d%d%s", table.store->stem, id, source, editor.c_str());
     return 1;
+}
+
+static int32_t Packet_SMSG_DBC_EDITOR_ROW(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    int32_t found = packet.GetUInt8() != 0;
+    std::string name = ReadCString(packet);
+    int32_t id = static_cast<int32_t>(packet.GetUInt32());
+    std::string message = ReadCString(packet);
+
+    Lua::SignalEvent("DBC_EDITOR_ROW", "%b%s%d%s", found, name.c_str(), id, message.c_str());
+    return 1;
+}
+
+static void OnTableReloaded(const char* stem) {
+    const Store* store = FindStore(stem);
+
+    if (!store) {
+        return;
+    }
+
+    s_serverRows.erase(store->stem);
+    s_classMaskBits.clear();
+
+    for (auto it = s_localOriginals.begin(); it != s_localOriginals.end();) {
+        it = it->first.first == store->stem ? s_localOriginals.erase(it) : std::next(it);
+    }
+
+    Lua::SignalEvent("DBC_TABLE_RELOADED", "%s", store->stem);
 }
 
 static int32_t Packet_SMSG_DBC_EDITOR_RESULT(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
@@ -571,12 +614,19 @@ static int32_t Packet_SMSG_DBC_EDITOR_RESULT(void* param, NETMESSAGE msgId, uint
     std::string name = ReadCString(packet);
     int32_t id = static_cast<int32_t>(packet.GetUInt32());
     std::string message = ReadCString(packet);
+    int32_t conflict = 0;
+    int32_t freeId = 0;
+
+    if (packet.CanRead(5)) {
+        conflict = packet.GetUInt8() != 0;
+        freeId = static_cast<int32_t>(packet.GetUInt32());
+    }
 
     if (const Store* store = FindStore(name.c_str())) {
         name = store->stem;
     }
 
-    Lua::SignalEvent("DBC_EDITOR_RESULT", "%b%s%d%s", ok, name.c_str(), id, message.c_str());
+    Lua::SignalEvent("DBC_EDITOR_RESULT", "%b%s%d%s%b%d", ok, name.c_str(), id, message.c_str(), conflict, freeId);
     return 1;
 }
 
@@ -1280,7 +1330,15 @@ static int32_t Script_GetClassMaskSpells(lua_State* L) {
     return 1;
 }
 
-// DbcEditor_Save(table, id, values) sends the full row, unspecified columns come from the current row or zero.
+static bool SameValue(const Column& column, const Value& a, const Value& b) {
+    if (ExpectsText(column)) {
+        return a.text == b.text;
+    }
+
+    return column.size == 1 ? (a.raw & 0xFF) == (b.raw & 0xFF) : a.raw == b.raw;
+}
+
+// DbcEditor_Save(table, id, values [, base]) sends the full row, unspecified columns come from the current row or zero.
 static int32_t Script_Save(lua_State* L) {
     Table table;
     int32_t id;
@@ -1303,7 +1361,49 @@ static int32_t Script_Save(lua_State* L) {
         WriteWireValue(packet, schema.columns[i], row[i]);
     }
 
+    if (lua_type(L, 4) == LUA_TTABLE) {
+        Row base;
+        BuildRow(L, table, id, 4, base);
+        std::vector<uint16_t> edited;
+
+        for (size_t i = 0; i < schema.columns.size(); i++) {
+            if (!SameValue(schema.columns[i], row[i], base[i])) {
+                edited.push_back(static_cast<uint16_t>(i));
+            }
+        }
+
+        packet.PutUInt8(SAVE_MERGE);
+        packet.PutUInt16(static_cast<uint16_t>(edited.size()));
+
+        for (uint16_t column : edited) {
+            packet.PutUInt16(column);
+            WriteWireValue(packet, schema.columns[column], base[column]);
+        }
+    } else if (lua_type(L, 4) == LUA_TBOOLEAN && !lua_toboolean(L, 4)) {
+        packet.PutUInt8(SAVE_CREATE);
+    }
+
     packet.Send();
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int32_t Script_Query(lua_State* L) {
+    int32_t id;
+
+    if (lua_type(L, 1) != LUA_TSTRING || !IdArgument(L, 2, id) || id < 0) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+
+    const Store* store = id ? FindStore(lua_tostring(L, 1)) : nullptr;
+
+    if (id && !store) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+
+    Net::Packet(Net::CMSG_DBC_EDITOR_QUERY).PutString(store ? store->stem : "").PutUInt32(static_cast<uint32_t>(id)).Send();
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -1320,6 +1420,11 @@ static int32_t Gated(lua_State* L) {
 void Apply() {
     Net::RegisterWorldHandler(Net::SMSG_DBC_RECORD_UPDATE, Packet_SMSG_DBC_RECORD_UPDATE);
     Net::RegisterWorldHandler(Net::SMSG_DBC_EDITOR_RESULT, Packet_SMSG_DBC_EDITOR_RESULT);
+    Net::RegisterWorldHandler(Net::SMSG_DBC_EDITOR_ROW, Packet_SMSG_DBC_EDITOR_ROW);
+
+    for (const Store& store : Stores()) {
+        DB::OnTableReloaded(store.stem, OnTableReloaded);
+    }
 
     Lua::RegisterFunction("DbcEditor_GetTables", Gated<Script_GetTables>);
     Lua::RegisterFunction("DbcEditor_GetSchema", Gated<Script_GetSchema>);
@@ -1330,6 +1435,7 @@ void Apply() {
     Lua::RegisterFunction("DbcEditor_ApplyLocal", Gated<Script_ApplyLocal>);
     Lua::RegisterFunction("DbcEditor_RevertLocal", Gated<Script_RevertLocal>);
     Lua::RegisterFunction("DbcEditor_Save", Gated<Script_Save>);
+    Lua::RegisterFunction("DbcEditor_Query", Gated<Script_Query>);
     Lua::RegisterFunction("DbcEditor_ParseSpellText", Gated<Script_ParseSpellText>);
     Lua::RegisterFunction("DbcEditor_PatchSpellTooltip", Gated<Script_PatchSpellTooltip>);
     Lua::RegisterFunction("DbcEditor_UnpatchSpellTooltip", Gated<Script_UnpatchSpellTooltip>);

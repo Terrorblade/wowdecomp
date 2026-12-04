@@ -78,9 +78,9 @@ function GameEditor_DbcNameColumn(tableName)
 	end
 end
 
--- label prefixes error messages, tables is a set of the table names this store edits.
-function GameEditor_CreateDbcDocs(label, tables)
-	local store = setmetatable({ label = label, tables = tables, docs = {}, listeners = {} }, Docs);
+-- label prefixes error messages, tables is a set of the table names this store edits, refs[table][other] lists the columns of other that hold its ids.
+function GameEditor_CreateDbcDocs(label, tables, refs)
+	local store = setmetatable({ label = label, tables = tables, refs = refs or {}, docs = {}, listeners = {} }, Docs);
 	table.insert(stores, store);
 	return store;
 end
@@ -132,12 +132,16 @@ function Docs:Doc(tableName, id)
 
 	doc = { tableName = tableName, id = id, values = row, original = Copy(row) };
 	self.docs[Key(tableName, id)] = doc;
+
+	if ( self.queryRows ) then
+		GameEditor_QueryDbcRow(tableName, id);
+	end
+
 	return doc;
 end
 
--- A new row copied from values, it only exists in this client until it is saved.
-function Docs:Create(tableName, values)
-	local id = GameEditor_DbcMaxId(tableName) + 1;
+function Docs:NextId(tableName, freeId)
+	local id = max(GameEditor_DbcMaxId(tableName) + 1, Num(freeId));
 
 	for _, doc in pairs(self.docs) do
 		if ( doc.tableName == tableName and doc.id >= id ) then
@@ -145,13 +149,23 @@ function Docs:Create(tableName, values)
 		end
 	end
 
+	return id;
+end
+
+-- A new row copied from values, it only exists in this client until it is saved.
+function Docs:Create(tableName, values, id, quiet)
+	id = id or self:NextId(tableName);
 	values = Copy(values or {});
 	values.m_id = id;
 
 	local doc = { tableName = tableName, id = id, values = values, original = Copy(values), isNew = true };
 	self.docs[Key(tableName, id)] = doc;
 	ApplyLocal(tableName, id, values);
-	self:Changed();
+
+	if ( not quiet ) then
+		self:Changed();
+	end
+
 	return doc;
 end
 
@@ -184,7 +198,7 @@ function Docs:IsDirty(doc)
 	return false;
 end
 
-function Docs:SetMany(doc, values)
+function Docs:SetMany(doc, values, quiet)
 	local changes = {};
 	local any = false;
 
@@ -198,17 +212,20 @@ function Docs:SetMany(doc, values)
 
 	if ( any ) then
 		ApplyLocal(doc.tableName, doc.id, changes);
-		self:Changed();
+
+		if ( not quiet ) then
+			self:Changed();
+		end
 	end
 
 	return any;
 end
 
-function Docs:Dirty()
+function Docs:Dirty(filter)
 	local list = {};
 
 	for _, doc in pairs(self.docs) do
-		if ( self:IsDirty(doc) ) then
+		if ( self:IsDirty(doc) and (not filter or filter(doc)) ) then
 			table.insert(list, doc);
 		end
 	end
@@ -224,22 +241,100 @@ function Docs:Dirty()
 	return list;
 end
 
-function Docs:SaveAll()
+function Docs:AskConflicts(list)
+	local lines = {};
+
+	for _, doc in ipairs(list) do
+		NoggitFeedback_EndRetry(doc.tableName, doc.id, format("%s %d was changed by someone else, choose which changes to keep", doc.tableName, doc.id));
+		table.insert(lines, format("%s also changed %s %d.", GameEditor_RemoteName(doc), doc.tableName, doc.id));
+
+		for _, line in ipairs(GameEditor_ConflictLines(doc.tableName, doc, 4)) do
+			table.insert(lines, line);
+		end
+	end
+
+	NoggitMessageBox_Show("Changed by someone else", table.concat(lines, "\n"), {
+		{ text = "Save mine", onClick = function() self:SaveAll(true); end },
+		{ text = "Use theirs", onClick = function()
+			for _, doc in ipairs(list) do
+				GameEditor_TakeTheirs(doc);
+				ApplyLocal(doc.tableName, doc.id, doc.values);
+			end
+
+			self:Changed();
+
+			if ( #self:Dirty() > 0 ) then
+				self:SaveAll(true);
+			end
+		end },
+		{ text = "Cancel" },
+	});
+end
+
+function Docs:TrackHolders(doc)
+	if ( not doc.isNew ) then
+		return;
+	end
+
+	doc.holders = doc.holders or {};
+
+	for _, other in pairs(self.docs) do
+		for _, column in ipairs(self.refs[doc.tableName] and self.refs[doc.tableName][other.tableName] or {}) do
+			if ( Num(other.values[column]) == doc.id and (other.isNew or not Same(other.values[column], other.original[column])) ) then
+				doc.holders[other] = true;
+			end
+		end
+	end
+end
+
+function Docs:Send(doc)
+	local base = false;
+
+	if ( not doc.isNew ) then
+		base = doc.original;
+	end
+
+	local ok, result = Invoke("DbcEditor_Save", doc.tableName, doc.id, doc.values, base);
+
+	if ( not ok or not result ) then
+		GameEditor_Notify(format("Could not send %s %d", doc.tableName, doc.id), "error");
+		return false;
+	end
+
+	doc.saving = Copy(doc.values);
+	doc.echoed = false;
+	doc.resend = nil;
+	return true;
+end
+
+function Docs:SaveAll(confirmed)
 	local sent, waiting, failed = 0, 0, 0;
+	local conflicted = {};
 
 	for _, doc in ipairs(self:Dirty()) do
+		if ( doc.remoteChanged and not doc.saving ) then
+			table.insert(conflicted, doc);
+		end
+	end
+
+	if ( #conflicted > 0 and not confirmed ) then
+		self:AskConflicts(conflicted);
+		return 0;
+	end
+
+	local dirty = self:Dirty();
+
+	for _, doc in ipairs(dirty) do
+		self:TrackHolders(doc);
+	end
+
+	for _, doc in ipairs(dirty) do
 		if ( doc.saving ) then
 			waiting = waiting + 1;
+		elseif ( self:Send(doc) ) then
+			sent = sent + 1;
 		else
-			local ok, result = Invoke("DbcEditor_Save", doc.tableName, doc.id, doc.values);
-
-			if ( ok and result ) then
-				doc.saving = Copy(doc.values);
-				sent = sent + 1;
-			else
-				GameEditor_Notify(format("Could not send %s %d", doc.tableName, doc.id), "error");
-				failed = failed + 1;
-			end
+			failed = failed + 1;
 		end
 	end
 
@@ -259,6 +354,10 @@ function Docs:RevertAll()
 	for _, doc in ipairs(self:Dirty()) do
 		if ( doc.isNew ) then
 			self.docs[Key(doc.tableName, doc.id)] = nil;
+
+			if ( self.onDropped ) then
+				self.onDropped(doc);
+			end
 		else
 			local ok, reverted = Invoke("DbcEditor_RevertLocal", doc.tableName, doc.id);
 
@@ -268,6 +367,8 @@ function Docs:RevertAll()
 
 			doc.values = GameEditor_DbcRow(doc.tableName, doc.id) or Copy(doc.original);
 			doc.original = Copy(doc.values);
+			doc.conflicts = nil;
+			doc.remoteChanged = false;
 		end
 
 		count = count + 1;
@@ -301,38 +402,181 @@ end
 
 -- Events ------------------------------------------------------------------------------------------------
 
-function Docs:OnResult(ok, tableName, id)
+function Docs:Rekey(doc, id)
+	local oldId = doc.id;
+	self.docs[Key(doc.tableName, oldId)] = nil;
+	doc.id = id;
+	doc.saving = nil;
+	doc.values.m_id = id;
+	doc.original.m_id = id;
+	self.docs[Key(doc.tableName, id)] = doc;
+	ApplyLocal(doc.tableName, id, doc.values);
+	NoggitFeedback_MoveRequest(doc.tableName, oldId, id);
+
+	for _, other in pairs(self.docs) do
+		local changes = {};
+
+		for _, column in ipairs(self.refs[doc.tableName] and self.refs[doc.tableName][other.tableName] or {}) do
+			local held = other.isNew or (doc.holders and doc.holders[other]) or not Same(other.values[column], other.original[column]);
+
+			if ( Num(other.values[column]) == oldId and held ) then
+				changes[column] = id;
+			end
+		end
+
+		if ( next(changes) ) then
+			self:SetMany(other, changes, true);
+			other.resend = other.saving ~= nil;
+		end
+	end
+
+	if ( self.onMoved ) then
+		self.onMoved(doc, oldId);
+	end
+end
+
+function Docs:Move(doc, freeId)
+	local oldId = doc.id;
+
+	if ( self.moveTogether and self.moveTogether(doc, freeId) ) then
+		return;
+	end
+
+	local id = self:NextId(doc.tableName, freeId);
+	self:Rekey(doc, id);
+	GameEditor_Notify(format("%s %d was created by someone else, your new row is now %d", doc.tableName, oldId, id), "info");
+end
+
+function Docs:OnResult(ok, tableName, id, _, conflict, freeId)
 	local doc = self.tables[tableName] and self:Find(tableName, id);
 
 	if ( not doc or not doc.saving ) then
 		return;
 	end
 
+	local saved = doc.saving;
+	doc.saving = nil;
+
 	if ( ok == true or ok == 1 ) then
-		doc.original = doc.saving;
+		if ( not doc.echoed ) then
+			doc.original = saved;
+		end
+
 		doc.isNew = false;
+		doc.holders = nil;
+
+		if ( doc.resend and self:IsDirty(doc) ) then
+			self:Send(doc);
+		end
+	elseif ( conflict == true or conflict == 1 ) then
+		if ( doc.isNew ) then
+			self:Move(doc, freeId);
+			self:SaveAll();
+		elseif ( doc.remoteChanged ) then
+			self:SaveAll();
+		else
+			local message = format("%s %d was changed by someone else and not saved, check it and save again", tableName, doc.id);
+			NoggitFeedback_EndRetry(tableName, doc.id, message);
+			GameEditor_Notify(message, "error");
+		end
 	end
 
-	doc.saving = nil;
 	self:Changed();
 end
 
-function Docs:OnRecordUpdated(tableName, id)
+function Docs:Rebase(doc, theirs, own, editor)
+	local dirty = self:IsDirty(doc);
+	local taken, conflicts = GameEditor_RebaseDoc(doc, theirs, own, editor, Same);
+
+	if ( self:IsDirty(doc) ) then
+		ApplyLocal(doc.tableName, doc.id, doc.values);
+	end
+
+	if ( own ) then
+		doc.echoed = true;
+	elseif ( #conflicts > 0 ) then
+		GameEditor_Notify(format("%s also changed fields you are editing in %s %d, Save asks which to keep and Revert loads theirs", GameEditor_RemoteName(doc), doc.tableName, doc.id), "error");
+	elseif ( dirty and #taken > 0 ) then
+		GameEditor_Notify(format("%s %d was changed elsewhere, merged with your unsaved changes", doc.tableName, doc.id), "info");
+	end
+end
+
+function Docs:OnRecordUpdated(tableName, id, source, editor)
 	local doc = self.tables[tableName] and self:Find(tableName, id);
 
-	if ( not doc or doc.saving ) then
+	if ( not doc ) then
 		return;
 	end
 
-	if ( self:IsDirty(doc) ) then
-		ApplyLocal(tableName, doc.id, doc.values);
-		GameEditor_Notify(format("%s %d was changed elsewhere, Save overwrites it and Revert loads it", tableName, doc.id), "info");
-	else
+	source = Num(source);
+	local own = doc.saving and (source == GAME_EDITOR_UPDATE_OWN or source == 0);
+	doc.resync = nil;
+
+	if ( doc.isNew and not own and self.fixedId and self.fixedId(doc) ) then
+		doc.isNew = false;
+	end
+
+	if ( doc.isNew and not own ) then
+		if ( not doc.saving ) then
+			self:Move(doc);
+			self:Changed();
+		end
+
+		return;
+	end
+
+	local row = GameEditor_DbcRow(tableName, doc.id);
+
+	if ( row ) then
+		self:Rebase(doc, row, own, editor);
+	end
+
+	self:Changed();
+end
+
+function Docs:OnRowAnswer(found, tableName, id)
+	local doc = self.tables[tableName] and self:Find(tableName, id);
+
+	if ( not doc or not doc.resync ) then
+		return;
+	end
+
+	doc.resync = nil;
+	local row = GameEditor_DbcRow(tableName, doc.id);
+
+	if ( row and found ~= true and found ~= 1 ) then
+		self:Rebase(doc, row);
+		self:Changed();
+	end
+end
+
+function Docs:OnTableReloaded(tableName)
+	if ( not self.tables[tableName] ) then
+		return;
+	end
+
+	local list = {};
+
+	for _, doc in pairs(self.docs) do
+		if ( doc.tableName == tableName ) then
+			table.insert(list, doc);
+		end
+	end
+
+	for _, doc in ipairs(list) do
 		local row = GameEditor_DbcRow(tableName, doc.id);
 
-		if ( row ) then
-			doc.values = row;
-			doc.original = Copy(row);
+		if ( doc.isNew ) then
+			if ( not row ) then
+				ApplyLocal(tableName, doc.id, doc.values);
+			elseif ( not doc.saving and self:Find(tableName, doc.id) == doc ) then
+				self:Move(doc);
+			end
+		elseif ( self.queryRows or self:IsDirty(doc) ) then
+			doc.resync = GameEditor_QueryDbcRow(tableName, doc.id);
+		elseif ( row ) then
+			GameEditor_FillRow(doc.values, row);
+			GameEditor_FillRow(doc.original, row);
 		end
 	end
 
@@ -342,12 +586,18 @@ end
 local events = CreateFrame("Frame", "GameEditorDbcDocsEvents");
 events:RegisterEvent("DBC_EDITOR_RESULT");
 events:RegisterEvent("DBC_RECORD_UPDATED");
+events:RegisterEvent("DBC_EDITOR_ROW");
+events:RegisterEvent("DBC_TABLE_RELOADED");
 events:SetScript("OnEvent", function(_, event, ...)
 	for _, store in ipairs(stores) do
 		if ( event == "DBC_EDITOR_RESULT" ) then
 			store:OnResult(...);
-		else
+		elseif ( event == "DBC_RECORD_UPDATED" ) then
 			store:OnRecordUpdated(...);
+		elseif ( event == "DBC_EDITOR_ROW" ) then
+			store:OnRowAnswer(...);
+		else
+			store:OnTableReloaded(...);
 		end
 	end
 end);

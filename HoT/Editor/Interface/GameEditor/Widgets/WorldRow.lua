@@ -3,8 +3,6 @@
 local Row = {};
 Row.__index = Row;
 
-local rows = {};
-
 local function Copy(source)
 	if ( type(source) ~= "table" ) then
 		return source;
@@ -30,7 +28,16 @@ end
 -- onChange(row) runs after every load, edit and save result.
 function GameEditor_CreateWorldRow(tableName, onChange)
 	local row = setmetatable({ tableName = tableName, onChange = onChange }, Row);
-	table.insert(rows, row);
+	row.sync = GameEditor_CreateWorldSync({
+		open = function(_, key) return row.key == key; end,
+		rows = function(_, key)
+			if ( row.key == key and row.loaded and row:IsDirty() ) then
+				return row.values and { row.values } or {};
+			end
+		end,
+		onRows = function(_, key, data, merged, message) row:OnRows(key, data, merged, message); end,
+		onResult = function(ok, _, key) row:OnResult(ok, key); end,
+	});
 	return row;
 end
 
@@ -48,12 +55,10 @@ function Row:Load(key)
 	key = tonumber(key);
 	self.key = key;
 	self.values, self.original, self.columns = nil, nil, nil;
-	self.loaded, self.saving, self.sent, self.error = false, false, nil, nil;
+	self.loaded, self.saving, self.error = false, false, nil;
 
 	if ( key ) then
-		if ( type(WorldTable_Query) ~= "function" ) then
-			self.error = "WorldTable_Query is not in this client build";
-		elseif ( not pcall(WorldTable_Query, self.tableName, key) ) then
+		if ( not self.sync:Query(self.tableName, key) ) then
 			self.error = "Could not ask the server";
 		end
 	end
@@ -113,6 +118,7 @@ end
 
 function Row:Revert()
 	self.values = Copy(self.original);
+	self.sync:Reverted(self.tableName, self.key);
 	self:Changed();
 end
 
@@ -133,67 +139,45 @@ function Row:Save()
 		end
 	end
 
-	local ok, sent = pcall(WorldTable_Save, self.tableName, self.key, list, self.values and { out } or {});
-
-	if ( not ok or not sent ) then
+	if ( not self.sync:Save(self.tableName, self.key, list, self.values and { out } or {}) ) then
 		GameEditor_Notify(format("Could not send %s %d", self.tableName, self.key), "error");
 		return false;
 	end
 
-	self.sent = Copy(self.values);
 	self.saving = true;
 	self:Changed();
 	return true;
 end
 
-function Row:OnRows(tableName, key, ok, err)
-	if ( string.lower(tableName or "") ~= self.tableName or tonumber(key) ~= self.key ) then
+function Row:OnRows(key, data, merged, message)
+	if ( key ~= self.key ) then
 		return;
 	end
 
-	if ( ok ~= 1 and ok ~= true ) then
-		self.error = err ~= "" and err or "The server could not read the table";
-		self:Changed();
-		return;
+	if ( not data ) then
+		self.error = message;
+	elseif ( merged ) then
+		self.columns = data.columns or {};
+		self.keyColumn = data.keyColumn;
+		self.values = merged[1];
+		self.original = data.rows[1] and Copy(data.rows[1]) or nil;
+		self.loaded = true;
+		self.error = nil;
 	end
 
-	local ok2, set = pcall(WorldTable_GetRows, self.tableName, self.key);
-
-	if ( not ok2 or type(set) ~= "table" ) then
-		return;
-	end
-
-	self.columns = set.columns or {};
-	self.keyColumn = set.keyColumn;
-	self.values = set.rows and set.rows[1] and Copy(set.rows[1]) or nil;
-	self.original = Copy(self.values);
-	self.loaded = true;
-	self.error = nil;
 	self:Changed();
 end
 
-function Row:OnResult(ok, tableName, key)
-	if ( not self.saving or string.lower(tableName or "") ~= self.tableName or tonumber(key) ~= self.key ) then
+function Row:OnResult(ok, key)
+	if ( key ~= self.key ) then
 		return;
 	end
 
-	if ( ok == 1 or ok == true ) then
-		self.original = self.sent;
+	self.saving = false;
+
+	if ( ok ) then
+		self.sync:Query(self.tableName, key);
 	end
 
-	self.saving, self.sent = false, nil;
 	self:Changed();
 end
-
-local events = CreateFrame("Frame", "GameEditorWorldRowEvents");
-events:RegisterEvent("WORLD_TABLE_ROWS");
-events:RegisterEvent("WORLD_TABLE_RESULT");
-events:SetScript("OnEvent", function(_, event, ...)
-	for _, row in ipairs(rows) do
-		if ( event == "WORLD_TABLE_ROWS" ) then
-			row:OnRows(...);
-		else
-			row:OnResult(...);
-		end
-	end
-end);

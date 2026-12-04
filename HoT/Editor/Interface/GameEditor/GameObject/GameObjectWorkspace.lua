@@ -182,6 +182,21 @@ local events = CreateFrame("Frame", "GameEditorGameObjectEvents");
 events:RegisterEvent("HOT_GOB_EDITOR_DATA");
 events:RegisterEvent("GAME_EDITOR_SELECTION_CHANGED");
 events:RegisterEvent("GAME_EDITOR_GIZMO_CHANGED");
+local remoteBy;
+
+Common.FollowRemote({
+	gameobject_template = "entry", gameobject_template_addon = "entry", gameobject = "spawnId", gameobject_addon = "spawnId",
+}, GameObject.GetData, function(editor)
+	remoteBy = editor;
+	GameObject.Request();
+end);
+
+local function RefreshInspector()
+	local editor = remoteBy;
+	remoteBy = nil;
+	Common.WithRemote(editor, Inspector.Refresh);
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
 	if ( event == "HOT_GOB_EDITOR_DATA" and tonumber(arg1) == 1 ) then
 		templateCache = GobEditor_GetData("template");
@@ -191,7 +206,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 			Common.RememberName("gameobject", templateCache.entry, templateCache.name);
 		end
 
-		Inspector.Refresh();
+		RefreshInspector();
 	elseif ( event == "HOT_GOB_EDITOR_DATA" ) then
 		cache = GobEditor_GetData("selection");
 
@@ -199,7 +214,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 			Common.RememberName("gameobject", cache.entry, cache.name);
 		end
 
-		Inspector.Refresh();
+		RefreshInspector();
 	elseif ( event == "GAME_EDITOR_SELECTION_CHANGED" ) then
 		if ( arg1 == "gameobject" and GameObject.templateEntry ) then
 			GameObject.CloseTemplate();

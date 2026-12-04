@@ -14,8 +14,19 @@ DE.KINDS = {
 	object = { table = "GameObjectDisplayInfo", title = "Object display" },
 };
 
-DE.store = GameEditor_CreateDbcDocs("Display editor", { CreatureDisplayInfo = true, CreatureDisplayInfoExtra = true, CreatureModelData = true, GameObjectDisplayInfo = true });
+DE.store = GameEditor_CreateDbcDocs("Display editor", { CreatureDisplayInfo = true, CreatureDisplayInfoExtra = true, CreatureModelData = true, GameObjectDisplayInfo = true }, {
+	CreatureModelData = { CreatureDisplayInfo = { "m_modelID" } },
+	CreatureDisplayInfoExtra = { CreatureDisplayInfo = { "m_extendedDisplayInfoID" } },
+});
+DE.store.queryRows = true;
 DE.ids = DE.ids or {};
+DE.store.onMoved = function(doc, oldId)
+	for kind, info in pairs(DE.KINDS) do
+		if ( info.table == doc.tableName and DE.ids[kind] == oldId ) then
+			DE.ids[kind] = doc.id;
+		end
+	end
+end;
 
 local Num = ME.Num;
 DE.Num = Num;

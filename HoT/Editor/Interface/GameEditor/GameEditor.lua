@@ -2806,7 +2806,10 @@ function GameEditor_OnEvent(self, event, ...)
 	end
 
 	if ( RESULT_EVENTS[event] ) then
-		NoggitFeedback_OnResult(event, ...);
+		if ( NoggitFeedback_OnResult(event, ...) ) then
+			return;
+		end
+
 		local ok = ...;
 		local message;
 

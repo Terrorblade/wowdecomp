@@ -38,6 +38,7 @@ struct Value {
 struct ColumnInfo {
     std::string name;
     uint8_t type = VALUE_UINT32;
+    bool key = false;
 };
 
 struct RowSet {
@@ -46,6 +47,7 @@ struct RowSet {
     std::string keyColumn;
     std::vector<ColumnInfo> columns;
     std::vector<std::vector<Value>> rows;
+    uint32_t version = 0;
 };
 
 static std::map<std::pair<std::string, int64_t>, RowSet> s_rows;
@@ -238,6 +240,14 @@ static int32_t Packet_SMSG_EDITOR_WORLD_ROWS(void* param, NETMESSAGE msgId, uint
         set.rows.push_back(std::move(row));
     }
 
+    if (packet.CanRead(4 + columnCount)) {
+        set.version = packet.GetUInt32();
+
+        for (ColumnInfo& column : set.columns) {
+            column.key = packet.GetUInt8() != 0;
+        }
+    }
+
     s_columns[id.first] = set.columns;
     std::string table = set.table;
     int64_t key = set.key;
@@ -253,8 +263,19 @@ static int32_t Packet_SMSG_EDITOR_WORLD_RESULT(void* param, NETMESSAGE msgId, ui
     std::string table = ReadCString(packet);
     int64_t key = packet.GetInt64();
     std::string message = ReadCString(packet);
+    int32_t conflict = packet.CanRead(1) && packet.GetUInt8() != 0;
 
-    Lua::SignalEvent("WORLD_TABLE_RESULT", "%b%s%f%s", ok, table.c_str(), static_cast<double>(key), message.c_str());
+    Lua::SignalEvent("WORLD_TABLE_RESULT", "%b%s%f%s%b", ok, table.c_str(), static_cast<double>(key), message.c_str(), conflict);
+    return 1;
+}
+
+static int32_t Packet_SMSG_EDITOR_WORLD_CHANGED(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    std::string table = ReadCString(packet);
+    int64_t key = packet.GetInt64();
+    std::string editor = ReadCString(packet);
+
+    Lua::SignalEvent("WORLD_TABLE_CHANGED", "%s%f%s", table.c_str(), static_cast<double>(key), editor.c_str());
     return 1;
 }
 
@@ -299,7 +320,7 @@ static int32_t Script_Query(lua_State* L) {
     return 1;
 }
 
-// WorldTable_GetRows(table, key) -> { table, key, keyColumn, columns = { { name, type }, ... }, rows = { { column = value }, ... } } or nil.
+// WorldTable_GetRows(table, key) -> { table, key, keyColumn, version, columns = { { name, type, key }, ... }, rows = { { column = value }, ... } } or nil.
 static int32_t Script_GetRows(lua_State* L) {
     int64_t key;
 
@@ -325,6 +346,8 @@ static int32_t Script_GetRows(lua_State* L) {
     lua_setfield(L, result, "key");
     lua_pushstring(L, set.keyColumn.c_str());
     lua_setfield(L, result, "keyColumn");
+    lua_pushnumber(L, set.version);
+    lua_setfield(L, result, "version");
 
     lua_createtable(L, static_cast<int>(set.columns.size()), 0);
 
@@ -340,6 +363,8 @@ static int32_t Script_GetRows(lua_State* L) {
         lua_rawseti(L, -2, 2);
         lua_pushnumber(L, set.columns[c].type);
         lua_setfield(L, -2, "typeId");
+        lua_pushboolean(L, set.columns[c].key);
+        lua_setfield(L, -2, "key");
         lua_rawseti(L, -2, static_cast<int>(c + 1));
     }
 
@@ -526,7 +551,7 @@ static void PutValue(Net::Packet& packet, lua_State* L, int index, uint8_t type)
     }
 }
 
-// WorldTable_Save(table, key, rows) or WorldTable_Save(table, key, columns, rows) replaces every row of the key.
+// WorldTable_Save(table, key, rows [, version]) or WorldTable_Save(table, key, columns, rows [, version]) replaces every row of the key.
 static int32_t Script_Save(lua_State* L) {
     int64_t key;
 
@@ -548,6 +573,8 @@ static int32_t Script_Save(lua_State* L) {
     } else {
         CollectColumns(L, 3, known, columns);
     }
+
+    uint32_t version = lua_type(L, rowsIndex + 1) == LUA_TNUMBER ? static_cast<uint32_t>(lua_tonumber(L, rowsIndex + 1)) : 0;
 
     int rowCount = static_cast<int>(lua_objlen(L, rowsIndex));
 
@@ -584,6 +611,10 @@ static int32_t Script_Save(lua_State* L) {
         }
 
         lua_pop(L, 1);
+    }
+
+    if (version) {
+        packet.PutUInt32(version);
     }
 
     packet.Send();
@@ -638,6 +669,7 @@ static int32_t Gated(lua_State* L) {
 void Apply() {
     Net::RegisterWorldHandler(Net::SMSG_EDITOR_WORLD_ROWS, Packet_SMSG_EDITOR_WORLD_ROWS);
     Net::RegisterWorldHandler(Net::SMSG_EDITOR_WORLD_RESULT, Packet_SMSG_EDITOR_WORLD_RESULT);
+    Net::RegisterWorldHandler(Net::SMSG_EDITOR_WORLD_CHANGED, Packet_SMSG_EDITOR_WORLD_CHANGED);
     Net::RegisterWorldHandler(Net::SMSG_EDITOR_SCRIPT_NAMES, Packet_SMSG_EDITOR_SCRIPT_NAMES);
 
     Lua::RegisterFunction("WorldTable_Query", Gated<Script_Query>);

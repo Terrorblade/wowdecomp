@@ -42,6 +42,14 @@ local lastMap;
 local updateElapsed = 0;
 local skyboxItems;
 
+LE.store.onMoved = function(doc, oldId)
+	if ( doc.tableName == "Light" and selected == oldId ) then
+		selected = doc.id;
+	elseif ( doc.tableName == "LightSkybox" and skyboxId == oldId ) then
+		skyboxId = doc.id;
+	end
+end;
+
 local function IsActive()
 	return GameEditor_IsWorkspaceOpen("light");
 end
@@ -414,7 +422,7 @@ local function BuildLightPage(container)
 		if ( isDefault ) then
 			self.note:SetText("Map default light. It has no position and every area light blends over it.");
 		elseif ( doc.remoteChanged ) then
-			self.note:SetText("Changed elsewhere since you opened it.");
+			self.note:SetText(format("%s changed the same fields, Save asks which to keep.", GameEditor_RemoteName(doc)));
 		else
 			self.note:SetText("Position and falloff in world yards, saved in DBC units.");
 		end

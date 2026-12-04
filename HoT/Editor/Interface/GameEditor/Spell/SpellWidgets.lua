@@ -509,6 +509,8 @@ function DbcRowEditor:UpdateHeader()
 
 		if ( self.pending ) then
 			status = "|cffffcc00saving...|r";
+		elseif ( self.remoteChanged ) then
+			status = format("|cffff8040%s changed the same fields|r", GameEditor_RemoteName(self));
 		elseif ( self.isNew ) then
 			status = "|cffffcc00new, not saved|r";
 		elseif ( self:IsDirty() ) then
@@ -532,18 +534,29 @@ function DbcRowEditor:UpdateHeader()
 	end
 end
 
-function DbcRowEditor:LoadNow(id)
+function DbcRowEditor:LoadNow(id, known)
 	id = tonumber(id) or 0;
 	self.id = id;
 	self.isNew = false;
 	self.appliedLocal = false;
 	self.pending = false;
+	self.saving = nil;
+	self.resaved = nil;
+	self.resync = nil;
+	self.loadAfterSave = nil;
+	self.conflicts = nil;
+	self.remoteChanged = false;
+	self.remoteBy = nil;
 	local row = id > 0 and SE.GetRow(self.tableName, id) or nil;
 	self.exists = row ~= nil;
 	self.values = row or {};
 	self.original = SE.Copy(self.values);
 	self.idEdit:SetText(id > 0 and tostring(id) or "");
 	self:Bind();
+
+	if ( id > 0 and not known ) then
+		GameEditor_QueryDbcRow(self.tableName, id);
+	end
 end
 
 -- Loads a row, asks first when the current one has unsaved changes.
@@ -561,34 +574,192 @@ function DbcRowEditor:Load(id, force)
 	end
 
 	NoggitMessageBox_Show("Unsaved changes", self:DirtyText()..".", {
-		{ text = "Save", onClick = function() self:Save(); self:LoadNow(id); end },
+		{ text = "Save", onClick = function()
+			self.loadAfterSave = id;
+
+			if ( not self.pending and not self:Save() ) then
+				self.loadAfterSave = nil;
+				self.idEdit:SetText(tostring(self.id));
+			end
+		end },
 		{ text = "Discard", onClick = function() self:Discard(); self:LoadNow(id); end },
 		{ text = "Cancel", onClick = function() self.idEdit:SetText(tostring(self.id)); end },
 	});
 end
 
-function DbcRowEditor:Save()
+function DbcRowEditor:Save(confirmed)
 	if ( not (self.exists or self.isNew) ) then
-		return;
+		return false;
 	end
 
 	if ( not DbcEditor_Save ) then
 		GameEditor_Notify("DbcEditor_Save is not available in this client build.", "error");
-		return;
+		return false;
+	end
+
+	if ( self.remoteChanged and not confirmed ) then
+		SE.AskConflict(self.tableName, self, function()
+			self:Save(true);
+		end, function()
+			self:Bind();
+
+			if ( self:IsDirty() ) then
+				self:Save(true);
+			end
+		end);
+		return false;
 	end
 
 	local row = SE.FullRow(self.tableName, self.values);
 	row.m_id = self.id;
 	self.saving = SE.Copy(row);
 	self.pending = true;
-	local ok, err = pcall(DbcEditor_Save, self.tableName, self.id, row);
+	local ok, err = SE.SaveRow(self.tableName, self, row);
 
 	if ( not ok ) then
 		self.pending = false;
+		self.saving = nil;
 		GameEditor_Notify("Saving failed: "..tostring(err), "error");
 	end
 
 	self:UpdateHeader();
+	return ok;
+end
+
+function DbcRowEditor:MoveTo(freeId)
+	local oldId, wasApplied = self.id, self.appliedLocal;
+	local id = SE.TakeFreeId(self.tableName, freeId);
+	self.id = id;
+	self.values.m_id = id;
+	self.original.m_id = id;
+	self.appliedLocal = false;
+	self.idEdit:SetText(tostring(id));
+	NoggitFeedback_MoveRequest(self.tableName, oldId, id);
+
+	if ( wasApplied ) then
+		self:ApplyLocal(true);
+	end
+
+	self:Bind();
+
+	if ( self.options.onCreated ) then
+		self.options.onCreated(self, id);
+	end
+
+	GameEditor_Notify(format("%s %d was created by someone else, your new row is now %d.", self.tableName, oldId, id), "info");
+end
+
+function DbcRowEditor:Update(source, editor)
+	local own = self.pending and self.saving and (source == GAME_EDITOR_UPDATE_OWN or source == 0);
+	self.resync = nil;
+
+	if ( self.isNew and not own ) then
+		if ( not self.options.rowId ) then
+			if ( not self.pending ) then
+				self:MoveTo();
+			end
+
+			return;
+		end
+
+		self.isNew = false;
+		self.exists = true;
+	end
+
+	local theirs = SE.GetRow(self.tableName, self.id);
+
+	if ( not theirs ) then
+		return;
+	end
+
+	if ( not self.exists and not self.isNew ) then
+		self:LoadNow(self.id, true);
+		return;
+	end
+
+	local dirty, wasApplied = self:IsDirty(), self.appliedLocal;
+	local taken, conflicts = GameEditor_RebaseDoc(self, theirs, own, editor, SE.SameValue);
+	self.appliedLocal = false;
+
+	if ( own ) then
+		self.saving = nil;
+	elseif ( wasApplied and self:IsDirty() ) then
+		self:ApplyLocal(true);
+	end
+
+	self:Bind();
+
+	if ( not own ) then
+		SE.NotifyRemote(self.tableName, self, source, dirty, taken, conflicts);
+	end
+end
+
+function DbcRowEditor:OnResult(ok, conflict, freeId)
+	local saved = self.saving;
+	self.pending = false;
+	self.saving = nil;
+
+	if ( SE.IsOk(ok) ) then
+		if ( saved ) then
+			GameEditor_FillRow(self.original, saved);
+			self.conflicts = nil;
+			self.remoteChanged = false;
+		end
+
+		self.resaved = nil;
+		self.isNew = false;
+		self.exists = true;
+		self.appliedLocal = false;
+		SE.reservedIds[self.tableName] = nil;
+		self:Bind();
+
+		if ( self.options.onSaved ) then
+			self.options.onSaved(self);
+		end
+
+		if ( self.loadAfterSave ) then
+			self:LoadNow(self.loadAfterSave);
+		end
+	elseif ( SE.IsOk(conflict) and self.isNew ) then
+		self:MoveTo(freeId);
+		self:Save(true);
+	elseif ( SE.IsOk(conflict) and not self.remoteChanged and not self.resaved and self:IsDirty() ) then
+		self.resaved = true;
+		self:Save(true);
+	else
+		self.resaved = nil;
+
+		if ( self.loadAfterSave ) then
+			self.loadAfterSave = nil;
+			self.idEdit:SetText(tostring(self.id));
+		end
+
+		self:UpdateHeader();
+
+		if ( SE.IsOk(conflict) and self.remoteChanged ) then
+			self:Save();
+		elseif ( SE.IsOk(conflict) ) then
+			NoggitFeedback_EndRetry(self.tableName, self.id, format("%s %d was changed by someone else, check it and save again", self.tableName, self.id));
+		end
+	end
+end
+
+function DbcRowEditor:OnReloaded()
+	if ( self.id <= 0 ) then
+		return;
+	end
+
+	if ( self.isNew ) then
+		if ( not self.pending and SE.RowExists(self.tableName, self.id) ) then
+			self:Update(GAME_EDITOR_UPDATE_OTHER);
+		elseif ( self.appliedLocal ) then
+			self:ApplyLocal(true);
+		end
+	elseif ( self.exists ) then
+		self.resync = GameEditor_QueryDbcRow(self.tableName, self.id);
+	else
+		self:LoadNow(self.id);
+	end
 end
 
 function DbcRowEditor:ApplyLocal(quiet)
@@ -672,6 +843,11 @@ function DbcRowEditor:NewRow(copy)
 	self.original = SE.Copy(values);
 	self.exists = false;
 	self.isNew = true;
+	self.pending = false;
+	self.saving = nil;
+	self.loadAfterSave = nil;
+	self.conflicts = nil;
+	self.remoteChanged = false;
 	self.idEdit:SetText(tostring(id));
 	self:Bind();
 
@@ -798,38 +974,31 @@ function SE.CreateDbcEditor(parent, tableName, options)
 	local create = SE.Button(editor.empty, "Create a new "..tableName, nil, function() editor:NewRow(false); end);
 	create:SetPoint("TOPLEFT", editor.empty, "TOPLEFT", 4, -30);
 
-	SE.On("DBC_EDITOR_RESULT", function(ok, resultTable, id)
-		if ( SE.Lower(resultTable) ~= SE.Lower(tableName) or tonumber(id) ~= editor.id ) then
-			return;
-		end
+	local function IsMine(resultTable, id)
+		return SE.Lower(resultTable) == SE.Lower(tableName) and tonumber(id) == editor.id and editor.id > 0;
+	end
 
-		editor.pending = false;
-
-		if ( SE.IsOk(ok) ) then
-			editor.original = editor.saving or SE.Copy(editor.values);
-			editor.isNew = false;
-			editor.exists = true;
-			editor.appliedLocal = false;
-			SE.reservedIds[tableName] = nil;
-			editor:Bind();
-
-			if ( options.onSaved ) then
-				options.onSaved(editor);
-			end
-		else
-			editor:UpdateHeader();
+	SE.On("DBC_EDITOR_RESULT", function(ok, resultTable, id, _, conflict, freeId)
+		if ( editor.pending and IsMine(resultTable, id) ) then
+			editor:OnResult(ok, conflict, freeId);
 		end
 	end);
 
-	SE.On("DBC_RECORD_UPDATED", function(resultTable, id)
-		if ( SE.Lower(resultTable) ~= SE.Lower(tableName) or tonumber(id) ~= editor.id or editor.pending ) then
-			return;
+	SE.On("DBC_RECORD_UPDATED", function(resultTable, id, source, name)
+		if ( IsMine(resultTable, id) ) then
+			editor:Update(tonumber(source) or 0, name);
 		end
+	end);
 
-		editor.appliedLocal = false;
+	SE.On("DBC_EDITOR_ROW", function(found, resultTable, id)
+		if ( editor.resync and not SE.IsOk(found) and IsMine(resultTable, id) ) then
+			editor:Update(GAME_EDITOR_UPDATE_QUERY);
+		end
+	end);
 
-		if ( not editor:IsDirty() ) then
-			editor:LoadNow(editor.id);
+	SE.On("DBC_TABLE_RELOADED", function(resultTable)
+		if ( SE.Lower(resultTable) == SE.Lower(tableName) ) then
+			editor:OnReloaded();
 		end
 	end);
 
@@ -883,7 +1052,13 @@ end
 
 -- The rows of one key, kept by a spell tab that is not active.
 function WorldTableEditor:CaptureState()
-	return { key = self.key, keyColumn = self.keyColumn, rows = self.rows, snapshot = self.snapshot, selected = self.selected };
+	local state = { key = self.key, keyColumn = self.keyColumn, rows = self.rows, snapshot = self.snapshot, selected = self.selected, loaded = self.loaded, saving = self.saving };
+
+	if ( self.key ) then
+		self.states[self.key] = state;
+	end
+
+	return state;
 end
 
 function WorldTableEditor:RestoreState(state)
@@ -891,9 +1066,14 @@ function WorldTableEditor:RestoreState(state)
 	self.keyColumn = state.keyColumn or self.keyColumn;
 	self.rows = state.rows;
 	self.snapshot = state.snapshot;
-	self.loaded = true;
+	self.loaded = state.loaded;
 	self.loading = false;
-	self.saving = false;
+	self.saving = state.saving;
+
+	if ( state.key and self.states[state.key] == state ) then
+		self.states[state.key] = nil;
+	end
+
 	self.error = nil;
 	self:Select(state.selected);
 end
@@ -912,6 +1092,10 @@ end
 
 function WorldTableEditor:Discard()
 	self:ApplyRows(self.snapshot);
+
+	if ( self.key ) then
+		self.sync:Reverted(self.tableName, self.key);
+	end
 end
 
 function WorldTableEditor:ApplyRows(rows)
@@ -1068,6 +1252,11 @@ end
 
 function WorldTableEditor:SetKey(key)
 	self.key = key;
+
+	if ( key ) then
+		self.states[key] = nil;
+	end
+
 	self.rows = {};
 	self.snapshot = {};
 	self.loaded = false;
@@ -1078,20 +1267,13 @@ function WorldTableEditor:SetKey(key)
 	self:Select(nil);
 end
 
-function WorldTableEditor:Query()
+function WorldTableEditor:Query(replace)
 	if ( not self.key ) then
 		return;
 	end
 
-	if ( not WorldTable_Query ) then
-		self.error = "WorldTable_Query is not available in this client build";
-		self:UpdateStatus();
-		return;
-	end
-
-	self.loading = true;
-	self.error = nil;
-	pcall(WorldTable_Query, self.tableName, self.key);
+	self.loading = self.sync:Query(self.tableName, self.key, replace);
+	self.error = not self.loading and "could not ask the server" or nil;
 	self:UpdateStatus();
 end
 
@@ -1101,15 +1283,35 @@ function WorldTableEditor:EnsureLoaded()
 	end
 end
 
-function WorldTableEditor:OnRows()
-	local ok, data = pcall(WorldTable_GetRows, self.tableName, self.key);
+function WorldTableEditor:OnRows(key, data, rows, message)
+	local state = key ~= self.key and self.states[key];
+
+	if ( state ) then
+		if ( rows ) then
+			state.rows = rows;
+			state.snapshot = {};
+
+			for index, row in ipairs(data.rows) do
+				state.snapshot[index] = SE.Copy(row);
+			end
+		end
+
+		SE.QueueRefresh();
+		return;
+	elseif ( key ~= self.key ) then
+		return;
+	end
+
 	self.loading = false;
 
-	if ( not ok or type(data) ~= "table" ) then
-		self.error = "the server sent no rows, the table may not be editable";
+	if ( not rows ) then
+		self.error = not data and message or nil;
 		self:UpdateStatus();
 		return;
 	end
+
+	local previous = self.loaded and self.selected and self.rows[self.selected];
+	local previousId = previous and GameEditor_WorldRowIds(data, key, { previous })[1];
 
 	if ( data.keyColumn and data.keyColumn ~= "" ) then
 		self.keyColumn = data.keyColumn;
@@ -1117,32 +1319,61 @@ function WorldTableEditor:OnRows()
 
 	self:BuildGrid((data.columns and #data.columns > 0) and data.columns or self:ColumnNames());
 
-	local rows = {};
-
-	for _, row in ipairs(data.rows or {}) do
-		if ( row[1] ~= nil and row[self.columns[1]] == nil ) then
-			local map = {};
-
-			for index, name in ipairs(self.columns) do
-				map[name] = row[index];
-			end
-
-			row = map;
-		end
-
-		table.insert(rows, row);
-	end
-
 	self.snapshot = {};
 
-	for _, row in ipairs(rows) do
+	for _, row in ipairs(data.rows) do
 		table.insert(self.snapshot, SE.Copy(row));
 	end
 
 	self.loaded = true;
 	self.error = nil;
-	self:ApplyRows(rows);
-	self:Select(#self.rows > 0 and 1 or nil);
+	self.rows = rows;
+	local selected = #rows > 0 and 1 or nil;
+
+	for index, id in ipairs((GameEditor_WorldRowIds(data, key, rows))) do
+		if ( id == previousId ) then
+			selected = index;
+			break;
+		end
+	end
+
+	self:Select(selected);
+end
+
+function WorldTableEditor:OnResult(ok, key, message)
+	local state = key ~= self.key and self.states[key];
+
+	if ( state ) then
+		state.saving = false;
+
+		if ( ok ) then
+			self.sync:Query(self.tableName, key);
+		end
+	elseif ( key == self.key ) then
+		self.loading = false;
+		self.saving = false;
+
+		if ( ok ) then
+			self:Query();
+		elseif ( not self.loaded ) then
+			self.error = message or "the server refused the request";
+		end
+
+		self:UpdateStatus();
+	end
+
+	if ( not ok ) then
+		SE.KeepDocsOpen();
+	end
+end
+
+function WorldTableEditor:EditedRows(key)
+	if ( key == self.key ) then
+		return self:IsDirty() and self:RowsForSave(self.rows, key, self.keyColumn) or nil;
+	end
+
+	local state = self.states[key];
+	return state and state.loaded and self:IsStateDirty(state) and self:RowsForSave(state.rows, key, state.keyColumn or self.keyColumn) or nil;
 end
 
 function WorldTableEditor:NewRowValues()
@@ -1225,35 +1456,44 @@ end
 
 function WorldTableEditor:Save()
 	if ( not self.loaded or not self.key ) then
-		return;
+		return false;
 	end
 
-	if ( not WorldTable_Save ) then
-		GameEditor_Notify("WorldTable_Save is not available in this client build.", "error");
-		return;
+	if ( self.saving ) then
+		return true;
 	end
 
-	self.saving = true;
-	local ok, err = pcall(WorldTable_Save, self.tableName, self.key, self:RowsForSave(self.rows, self.key, self.keyColumn));
+	local ok, err = self.sync:Save(self.tableName, self.key, nil, self:RowsForSave(self.rows, self.key, self.keyColumn));
+	self.saving = ok;
 
 	if ( not ok ) then
-		self.saving = false;
-		GameEditor_Notify("Saving failed: "..tostring(err), "error");
+		GameEditor_Notify("Saving failed: "..tostring(err or "bad rows"), "error");
 	end
 
 	self:UpdateStatus();
+	return ok;
 end
 
 -- Saves rows kept by an inactive spell tab, the reply is shown as a toast by the shell.
 function WorldTableEditor:SaveState(state)
-	if ( not state.key or not WorldTable_Save ) then
+	if ( not state.key ) then
 		return false;
 	end
 
-	local ok, err = pcall(WorldTable_Save, self.tableName, state.key, self:RowsForSave(state.rows, state.key, state.keyColumn or self.keyColumn));
+	if ( state.saving ) then
+		return true;
+	end
+
+	if ( self.states[state.key] ~= state ) then
+		GameEditor_Notify(format("%s of %s is also edited in another spell tab, open this spell to save it.", self.tableName, tostring(state.key)), "error");
+		return false;
+	end
+
+	local ok, err = self.sync:Save(self.tableName, state.key, nil, self:RowsForSave(state.rows, state.key, state.keyColumn or self.keyColumn));
+	state.saving = ok;
 
 	if ( not ok ) then
-		GameEditor_Notify("Saving failed: "..tostring(err), "error");
+		GameEditor_Notify("Saving failed: "..tostring(err or "bad rows"), "error");
 	end
 
 	return ok;
@@ -1261,7 +1501,16 @@ end
 
 function SE.CreateWorldTableEditor(parent, tableName, options)
 	options = options or {};
-	local editor = setmetatable({ tableName = tableName, options = options, keyColumn = options.keyColumn, rows = {}, snapshot = {} }, WorldTableEditor);
+	local editor = setmetatable({ tableName = tableName, options = options, keyColumn = options.keyColumn, rows = {}, snapshot = {}, states = setmetatable({}, { __mode = "v" }) }, WorldTableEditor);
+	editor.sync = GameEditor_CreateWorldSync({
+		open = function(_, key) return key == editor.key or editor.states[key] ~= nil; end,
+		rows = function(_, key) return editor:EditedRows(key); end,
+		onRows = function(_, key, data, rows, message)
+			editor:OnRows(key, data, rows, message);
+			SE.CloseSavedAway();
+		end,
+		onResult = function(ok, _, key, message) editor:OnResult(ok, key, message); end,
+	});
 	local frame = CreateFrame("Frame", NoggitUI_NewName("GameEditorSpellWorldEditor"), parent);
 	editor.frame = frame;
 
@@ -1303,7 +1552,7 @@ function SE.CreateWorldTableEditor(parent, tableName, options)
 		end
 
 		local dirty = editor:IsDirty();
-		editor:Query();
+		editor:Query(true);
 
 		if ( editor.error ) then
 			GameEditor_Notify(editor.error, "error");
@@ -1359,38 +1608,6 @@ function SE.CreateWorldTableEditor(parent, tableName, options)
 	editor.gridHolder = CreateFrame("Frame", NoggitUI_NewName("GameEditorSpellWorldGrid"), frame);
 	editor.gridHolder:SetPoint("TOPLEFT", editor.list, "BOTTOMLEFT", 0, -6);
 	editor.gridHolder:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0);
-
-	SE.On("WORLD_TABLE_ROWS", function(resultTable, key, ok, message)
-		if ( SE.Lower(resultTable) ~= SE.Lower(tableName) or tonumber(key) ~= tonumber(editor.key) ) then
-			return;
-		end
-
-		if ( ok ~= nil and not SE.IsOk(ok) ) then
-			editor.loading = false;
-			editor.error = (message and message ~= "") and message or "the server could not read the rows";
-			editor:UpdateStatus();
-			return;
-		end
-
-		editor:OnRows();
-	end);
-
-	SE.On("WORLD_TABLE_RESULT", function(ok, resultTable, key, message)
-		if ( SE.Lower(resultTable) ~= SE.Lower(tableName) or tonumber(key) ~= tonumber(editor.key) ) then
-			return;
-		end
-
-		editor.loading = false;
-		editor.saving = false;
-
-		if ( SE.IsOk(ok) ) then
-			editor:Query();
-		elseif ( not editor.loaded ) then
-			editor.error = message or "the server refused the request";
-		end
-
-		editor:UpdateStatus();
-	end);
 
 	frame:SetScript("OnShow", function() editor:EnsureLoaded(); end);
 	SE.RegisterEditor(editor);

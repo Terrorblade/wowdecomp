@@ -532,17 +532,7 @@ local QUERY_DELAY = 0.4;
 
 local function GroupDirty(definition)
 	for _, editor in ipairs(definition.editors or {}) do
-		if ( editor:IsDirty() ) then
-			return true;
-		end
-	end
-
-	return false;
-end
-
-local function GroupSaving(definition)
-	for _, editor in ipairs(definition.editors or {}) do
-		if ( editor.saving ) then
+		if ( editor:IsDirty() or editor.saving ) then
 			return true;
 		end
 	end
@@ -555,7 +545,7 @@ local function StashWorld(doc)
 	doc.world = {};
 
 	for _, definition in ipairs(WORLD_TABLES) do
-		if ( GroupDirty(definition) and not GroupSaving(definition) ) then
+		if ( GroupDirty(definition) ) then
 			local states = {};
 
 			for index, editor in ipairs(definition.editors) do
@@ -651,17 +641,17 @@ function SE.DocWorldDirtyParts(doc)
 end
 
 function SE.SaveDocWorld(doc)
+	local sent = true;
+
 	EachWorldState(doc, function(editor, state)
 		if ( state ) then
-			editor:SaveState(state);
+			sent = editor:SaveState(state) and sent;
 		else
-			editor:Save();
+			sent = editor:Save() and sent;
 		end
 	end);
 
-	if ( doc and doc ~= SE.worldOwner ) then
-		doc.world = {};
-	end
+	return sent;
 end
 
 SE.On("SPELL_SAVED", function(id, doc)

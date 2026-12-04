@@ -77,12 +77,11 @@ LE.FLOAT_BAND_TIPS = {
 
 LE.COORDS = { "m_gameCoords[0]", "m_gameCoords[1]", "m_gameCoords[2]" };
 
-LE.docs = LE.docs or {};
-LE.listeners = LE.listeners or {};
-
-local function Key(tableName, id)
-	return tableName..":"..id;
-end
+LE.store = GameEditor_CreateDbcDocs("Light editor", LE.TABLES, {
+	LightParams = { Light = { "m_lightParamsID[0]", "m_lightParamsID[1]", "m_lightParamsID[2]", "m_lightParamsID[3]", "m_lightParamsID[4]", "m_lightParamsID[5]", "m_lightParamsID[6]", "m_lightParamsID[7]" } },
+	LightSkybox = { LightParams = { "m_lightSkyboxID" } },
+});
+LE.store.queryRows = true;
 
 function LE.Copy(source)
 	local copy = {};
@@ -100,10 +99,6 @@ function LE.Same(a, b)
 	end
 
 	return tostring(a or "") == tostring(b or "");
-end
-
-function LE.IsOk(ok)
-	return ok == true or ok == 1;
 end
 
 function LE.SlotColumn(slot)
@@ -165,17 +160,11 @@ end
 -- Listeners -------------------------------------------------------------------------------------------
 
 function LE.OnChanged(func)
-	table.insert(LE.listeners, func);
+	LE.store:OnChanged(func);
 end
 
 function LE.Changed()
-	for _, func in ipairs(LE.listeners) do
-		local ok, err = pcall(func);
-
-		if ( not ok ) then
-			GameEditor_Print("Light editor: "..tostring(err), 1, 0.3, 0.3);
-		end
-	end
+	LE.store:Changed();
 end
 
 -- Rows and documents ------------------------------------------------------------------------------------
@@ -202,33 +191,12 @@ function LE.MaxId(tableName)
 end
 
 function LE.FindDoc(tableName, id)
-	id = tonumber(id);
-	return id and LE.docs[Key(tableName, id)];
+	return LE.store:Find(tableName, id);
 end
 
 -- The open document of a row, loaded from the client the first time, nil when the row does not exist.
 function LE.Doc(tableName, id)
-	id = tonumber(id);
-
-	if ( not id or id <= 0 ) then
-		return nil;
-	end
-
-	local doc = LE.docs[Key(tableName, id)];
-
-	if ( doc ) then
-		return doc;
-	end
-
-	local row = LE.GetRow(tableName, id);
-
-	if ( not row ) then
-		return nil;
-	end
-
-	doc = { tableName = tableName, id = id, values = row, original = LE.Copy(row) };
-	LE.docs[Key(tableName, id)] = doc;
-	return doc;
+	return LE.store:Doc(tableName, id);
 end
 
 -- Values of a row without opening it.
@@ -242,185 +210,46 @@ function LE.Values(tableName, id)
 	return LE.GetRow(tableName, tonumber(id));
 end
 
-local function ApplyLocal(tableName, id, values)
-	if ( not DbcEditor_ApplyLocal ) then
-		GameEditor_Notify("DbcEditor_ApplyLocal is not available in this client build", "error");
-		return false;
-	end
-
-	local ok, result = pcall(DbcEditor_ApplyLocal, tableName, id, values);
-	return ok and result;
-end
-
 -- A new row that only exists in this client until it is saved.
 function LE.CreateDoc(tableName, id, values)
-	values = LE.Copy(values);
-	values.m_id = id;
-
-	local doc = { tableName = tableName, id = id, values = values, original = LE.Copy(values), isNew = true };
-	LE.docs[Key(tableName, id)] = doc;
-	ApplyLocal(tableName, id, values);
-	return doc;
+	return LE.store:Create(tableName, values, id, true);
 end
 
 function LE.IsDirty(doc)
-	if ( not doc ) then
-		return false;
-	end
-
-	if ( doc.isNew ) then
-		return true;
-	end
-
-	for column, value in pairs(doc.values) do
-		if ( not LE.Same(value, doc.original[column]) ) then
-			return true;
-		end
-	end
-
-	return false;
+	return LE.store:IsDirty(doc);
 end
 
 -- Writes the changed columns into the document and the live client row.
 function LE.SetMany(doc, values, quiet)
-	local changes = {};
-	local any = false;
-
-	for column, value in pairs(values) do
-		if ( not LE.Same(doc.values[column], value) ) then
-			doc.values[column] = value;
-			changes[column] = value;
-			any = true;
-		end
-	end
-
-	if ( any ) then
-		ApplyLocal(doc.tableName, doc.id, changes);
-
-		if ( not quiet ) then
-			LE.Changed();
-		end
-	end
-
-	return any;
+	return LE.store:SetMany(doc, values, quiet);
 end
 
 function LE.Set(doc, column, value, quiet)
-	return LE.SetMany(doc, { [column] = value }, quiet);
+	return LE.store:SetMany(doc, { [column] = value }, quiet);
 end
 
 function LE.DirtyDocs(filter)
-	local list = {};
-
-	for _, doc in pairs(LE.docs) do
-		if ( LE.IsDirty(doc) and (not filter or filter(doc)) ) then
-			table.insert(list, doc);
-		end
-	end
-
-	table.sort(list, function(a, b)
-		if ( a.tableName == b.tableName ) then
-			return a.id < b.id;
-		end
-
-		return a.tableName < b.tableName;
-	end);
-
-	return list;
+	return LE.store:Dirty(filter);
 end
 
 function LE.DirtyCount()
-	return #LE.DirtyDocs();
+	return #LE.store:Dirty();
 end
 
 function LE.SaveAll()
-	if ( not DbcEditor_Save ) then
-		GameEditor_Notify("DbcEditor_Save is not available in this client build", "error");
-		return 0;
-	end
-
-	local sent, waiting, failed = 0, 0, 0;
-
-	for _, doc in ipairs(LE.DirtyDocs()) do
-		if ( doc.saving ) then
-			waiting = waiting + 1;
-		else
-			local ok, result = pcall(DbcEditor_Save, doc.tableName, doc.id, doc.values);
-
-			if ( ok and result ) then
-				doc.saving = LE.Copy(doc.values);
-				sent = sent + 1;
-			else
-				GameEditor_Notify(format("Could not send %s %d", doc.tableName, doc.id), "error");
-				failed = failed + 1;
-			end
-		end
-	end
-
-	if ( sent == 0 and waiting > 0 ) then
-		GameEditor_Notify(format("%d row%s already saving, waiting for the server", waiting, waiting == 1 and " is" or "s are"), "info");
-	elseif ( sent == 0 and failed == 0 ) then
-		GameEditor_Notify("Nothing to save, no rows have changes", "info");
-	end
-
-	LE.Changed();
-	return sent;
-end
-
-function LE.RevertDoc(doc)
-	if ( not LE.IsDirty(doc) ) then
-		return false;
-	end
-
-	-- A row the server never had stays in the client, the editor stops tracking it and a new light moves off every map.
-	if ( doc.isNew ) then
-		local values = LE.Copy(doc.original);
-
-		if ( doc.tableName == "Light" ) then
-			values.m_continentID = -1;
-		end
-
-		ApplyLocal(doc.tableName, doc.id, values);
-		LE.docs[Key(doc.tableName, doc.id)] = nil;
-		return true;
-	end
-
-	local reverted = false;
-
-	if ( DbcEditor_RevertLocal ) then
-		local ok, result = pcall(DbcEditor_RevertLocal, doc.tableName, doc.id);
-		reverted = ok and result;
-	end
-
-	if ( not reverted ) then
-		ApplyLocal(doc.tableName, doc.id, doc.original);
-	end
-
-	local row = LE.GetRow(doc.tableName, doc.id);
-
-	if ( row ) then
-		doc.values = row;
-		doc.original = LE.Copy(row);
-	else
-		doc.values = LE.Copy(doc.original);
-	end
-
-	doc.remoteChanged = false;
-	return true;
+	return LE.store:SaveAll();
 end
 
 function LE.RevertAll()
-	local count = 0;
-
-	for _, doc in ipairs(LE.DirtyDocs()) do
-		if ( LE.RevertDoc(doc) ) then
-			count = count + 1;
-		end
-	end
-
-	LE.Changed();
-	return count;
+	return LE.store:RevertAll();
 end
+
+-- A row the server never had stays in the client, the editor stops tracking it and a new light moves off every map.
+LE.store.onDropped = function(doc)
+	if ( doc.tableName == "Light" ) then
+		pcall(DbcEditor_ApplyLocal, "Light", doc.id, { m_continentID = -1 });
+	end
+end;
 
 -- New rows ----------------------------------------------------------------------------------------------
 
@@ -549,62 +378,37 @@ function LE.InterpFloat(keys, time)
 	return keys[from].value + (keys[to].value - keys[from].value) * t;
 end
 
--- Events -------------------------------------------------------------------------------------------------
+local PER_SET = { LightParams = 1, LightIntBand = LE.INT_BANDS, LightFloatBand = LE.FLOAT_BANDS };
 
-local function OnResult(ok, tableName, id)
-	id = tonumber(id);
-	local doc = id and LE.TABLES[tableName] and LE.FindDoc(tableName, id);
-
-	if ( not doc or not doc.saving ) then
-		return;
-	end
-
-	if ( LE.IsOk(ok) ) then
-		doc.original = doc.saving;
-		doc.isNew = false;
-		doc.remoteChanged = false;
-	end
-
-	doc.saving = nil;
-	LE.Changed();
+local function ParamsSet(doc)
+	return PER_SET[doc.tableName] and floor((doc.id - 1) / PER_SET[doc.tableName]) + 1;
 end
 
-local function OnRecordUpdated(tableName, id)
-	id = tonumber(id);
+LE.store.fixedId = function(doc)
+	local params = doc.tableName ~= "LightParams" and LE.FindDoc("LightParams", ParamsSet(doc));
+	return PER_SET[doc.tableName] and doc.tableName ~= "LightParams" and not (params and params.isNew);
+end;
 
-	if ( not id or not LE.TABLES[tableName] ) then
-		return;
+LE.store.moveTogether = function(doc, freeId)
+	local perSet = PER_SET[doc.tableName];
+	local source = ParamsSet(doc);
+
+	if ( not source ) then
+		return false;
 	end
 
-	local doc = LE.FindDoc(tableName, id);
+	local id = max(LE.NextParamsId(), ceil(((tonumber(freeId) or 1) - 1) / perSet) + 1);
 
-	if ( doc and not doc.saving ) then
-		if ( LE.IsDirty(doc) ) then
-			-- The push replaced the live row, the unsaved edits go back on top so the preview keeps matching the editor.
-			doc.remoteChanged = true;
-			ApplyLocal(tableName, id, doc.values);
-			GameEditor_Notify(format("%s %d was changed elsewhere, Save overwrites it and Revert loads it", tableName, id), "info");
-		else
-			local row = LE.GetRow(tableName, id);
+	for tableName, count in pairs(PER_SET) do
+		for index = 1, count do
+			local own = LE.FindDoc(tableName, (source - 1) * count + index);
 
-			if ( row ) then
-				doc.values = row;
-				doc.original = LE.Copy(row);
-				doc.isNew = false;
+			if ( own and own.isNew ) then
+				LE.store:Rekey(own, (id - 1) * count + index);
 			end
 		end
 	end
 
-	LE.Changed();
-end
-
-local events = CreateFrame("Frame", "GameEditorLightEvents");
-events:RegisterEvent("DBC_EDITOR_RESULT");
-events:RegisterEvent("DBC_RECORD_UPDATED");
-events:SetScript("OnEvent", function(_, event, ...)
-	if ( event == "DBC_EDITOR_RESULT" ) then
-		OnResult(...);
-	elseif ( event == "DBC_RECORD_UPDATED" ) then
-		OnRecordUpdated(...);
-	end
-end);
+	GameEditor_Notify(format("LightParams %d was created by someone else, your new params are now %d", source, id), "info");
+	return true;
+end;

@@ -308,6 +308,20 @@ local function BuildList(parent)
 	SE.On("SPELL_SAVED", function()
 		allSpells = nil;
 	end);
+	SE.On("DBC_RECORD_UPDATED", function(tableName)
+		if ( SE.Lower(tableName) == "spell" ) then
+			allSpells = nil;
+		end
+	end);
+	SE.On("DBC_TABLE_RELOADED", function(tableName)
+		if ( SE.Lower(tableName) == "spell" ) then
+			allSpells = nil;
+
+			if ( browser.mode == "search" ) then
+				browser.pending = SEARCH_DELAY;
+			end
+		end
+	end);
 	SE.On("REFRESH", function()
 		NoggitListBox_Refresh(browser.list);
 	end);

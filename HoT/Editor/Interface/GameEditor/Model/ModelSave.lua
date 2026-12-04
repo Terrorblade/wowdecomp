@@ -34,7 +34,7 @@ local DISPLAY_DEFAULTS = {
 };
 
 local page;
-local state = { kind = KIND_CREATURE, pending = {}, created = {} };
+local state = { kind = KIND_CREATURE, pending = {}, created = {}, saved = {}, sent = {} };
 
 local function Entry()
 	return ME.Current();
@@ -161,15 +161,26 @@ local function SendRow(tableName, id, values)
 		return false, false;
 	end
 
-	local sent = ME.Do("DbcEditor_Save", tableName, id, values);
+	local sent = ME.Do("DbcEditor_Save", tableName, id, values, state.saved[Key(tableName, id)] or false);
+	state.sent[Key(tableName, id)] = sent and ME.Copy(values) or nil;
 	state.pending[Key(tableName, id)] = sent and "sending" or "local only";
 	return true, sent and true or false;
 end
 
-function ME.OnDbcResult(ok, tableName, id, message)
+function ME.OnDbcResult(ok, tableName, id, message, conflict)
 	local key = Key(tableName, tonumber(id));
 
-	if ( state.pending[key] ) then
+	if ( state.pending[key] and state.sent[key] ) then
+		if ( ok == true or ok == 1 ) then
+			state.saved[key] = state.sent[key];
+		elseif ( conflict == true or conflict == 1 ) then
+			state.created[key] = nil;
+			state.saved[key] = nil;
+			NoggitFeedback_EndRetry(tableName, tonumber(id), message);
+			GameEditor_Notify(message, "error");
+		end
+
+		state.sent[key] = nil;
 		state.pending[key] = (ok == true or ok == 1) and "saved" or ("failed"..(message and message ~= "" and (": "..message) or ""));
 		ME.Changed();
 	end

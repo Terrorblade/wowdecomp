@@ -239,6 +239,13 @@ local function Track(spec, ...)
 		local name, key = ...;
 		entry.table = name and string.lower(tostring(name)) or nil;
 		entry.key = tonumber(key);
+
+		for _, candidate in ipairs(click and {} or pending) do
+			if ( candidate.table == entry.table and candidate.key == entry.key and candidate.events == spec.events ) then
+				candidate.time = GetTime();
+				return candidate;
+			end
+		end
 	end
 
 	entry.line = LineFor(click and click.source);
@@ -308,10 +315,11 @@ end
 -- Results and notifications ----------------------------------------------------------------------------------
 
 function NoggitFeedback_OnResult(event, ...)
-	local ok, name, key, message;
+	local ok, name, key, message, conflict;
 
 	if ( event == "WORLD_TABLE_RESULT" or event == "DBC_EDITOR_RESULT" ) then
-		ok, name, key, message = ...;
+		ok, name, key, message, conflict = ...;
+		conflict = conflict == 1 or conflict == true;
 		name = name and string.lower(tostring(name)) or nil;
 		key = tonumber(key);
 	else
@@ -329,6 +337,14 @@ function NoggitFeedback_OnResult(event, ...)
 		end
 	end
 
+	if ( conflict ) then
+		if ( match ) then
+			match.time = GetTime();
+		end
+
+		return true;
+	end
+
 	if ( not match and name ) then
 		for _, entry in ipairs(pending) do
 			if ( entry.events[event] and (not entry.key or not key or entry.key == key) ) then
@@ -342,6 +358,32 @@ function NoggitFeedback_OnResult(event, ...)
 		Resolve(match, ok, message);
 	else
 		NoggitFeedback_SetLine(VisibleLine(nil), message, ok and "ok" or "error");
+	end
+end
+
+local function FindKeyed(tableName, key)
+	tableName = string.lower(tableName);
+
+	for _, entry in ipairs(pending) do
+		if ( entry.table == tableName and entry.key == key ) then
+			return entry;
+		end
+	end
+end
+
+function NoggitFeedback_MoveRequest(tableName, key, newKey)
+	local entry = FindKeyed(tableName, key);
+
+	if ( entry ) then
+		entry.key = newKey;
+	end
+end
+
+function NoggitFeedback_EndRetry(tableName, key, message)
+	local entry = FindKeyed(tableName, key);
+
+	if ( entry ) then
+		Resolve(entry, false, message);
 	end
 end
 

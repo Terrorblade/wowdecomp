@@ -106,6 +106,31 @@ local function CopyRows(rows)
 	return copy;
 end
 
+local function LoadedRows(source)
+	local rows = {};
+
+	for _, row in ipairs(source) do
+		table.insert(rows, {
+			slot = Num(row.slot),
+			item = Num(row.item),
+			maxcount = Num(row.maxcount),
+			incrtime = Num(row.incrtime),
+			ExtendedCost = Num(row.ExtendedCost),
+			VerifiedBuild = Num(row.VerifiedBuild),
+		});
+	end
+
+	table.sort(rows, function(a, b)
+		if ( a.slot ~= b.slot ) then
+			return a.slot < b.slot;
+		end
+
+		return a.item < b.item;
+	end);
+
+	return rows;
+end
+
 function Creature.CreateVendorPage(parent, onDirty)
 	local page = CreateFrame("Frame", NoggitUI_NewName("GameEditorCreatureVendor"), parent);
 	page.rows = {};
@@ -409,56 +434,65 @@ function Creature.CreateVendorPage(parent, onDirty)
 		end
 	end;
 
+	page.sync = GameEditor_CreateWorldSync({
+		ignore = { slot = true },
+		open = function(_, key) return page.entry == key; end,
+		rows = function(_, key)
+			if ( page.entry == key and page.loaded and not SameRows(page.items, page.original) ) then
+				return page:RowsForSave();
+			end
+		end,
+		onRows = function(_, key, data, rows, message)
+			if ( page.entry == key ) then
+				page:OnRows(data, rows, message);
+			end
+		end,
+		onResult = function(ok, _, key, message)
+			if ( page.entry == key ) then
+				page:OnResult(ok, message);
+			end
+		end,
+	});
+
 	page.Query = function(self)
-		if ( not self.entry or not WorldTable_Query ) then
+		if ( not self.entry ) then
 			return;
 		end
 
-		self.loading = true;
-		WorldTable_Query(TABLE, self.entry);
+		self.loading = self.sync:Query(TABLE, self.entry);
 		self:Refresh();
 	end;
 
-	page.OnRows = function(self, ok, message)
+	page.OnRows = function(self, data, rows, message)
 		self.loading = false;
 
-		if ( ok ~= nil and ok ~= 1 and ok ~= true ) then
-			GameEditor_Notify("npc_vendor: "..((message and message ~= "") and message or "the server could not read the rows"), "error");
-			self:Refresh();
-			return;
-		end
-
-		local data = WorldTable_GetRows(TABLE, self.entry);
-		local rows = {};
-
-		for _, row in ipairs(data and data.rows or {}) do
-			table.insert(rows, {
-				slot = Num(row.slot),
-				item = Num(row.item),
-				maxcount = Num(row.maxcount),
-				incrtime = Num(row.incrtime),
-				ExtendedCost = Num(row.ExtendedCost),
-				VerifiedBuild = Num(row.VerifiedBuild),
-			});
-		end
-
-		table.sort(rows, function(a, b)
-			if ( a.slot ~= b.slot ) then
-				return a.slot < b.slot;
-			end
-
-			return a.item < b.item;
-		end);
-
-		local keepEdits = self.keepEdits and self:HasChanges();
-		self.keepEdits = nil;
-		self.original = rows;
-
-		if ( not keepEdits ) then
-			self.items = CopyRows(rows);
+		if ( not data ) then
+			GameEditor_Notify("npc_vendor: "..message, "error");
+		elseif ( rows ) then
+			self.original = LoadedRows(data.rows);
+			self.items = LoadedRows(rows);
+			self.loaded = true;
 		end
 
 		self:Refresh();
+	end;
+
+	page.RowsForSave = function(self)
+		local rows = {};
+
+		for index, item in ipairs(self.items) do
+			table.insert(rows, {
+				entry = self.entry,
+				slot = index - 1,
+				item = Num(item.item),
+				maxcount = Num(item.maxcount),
+				incrtime = max(0, Num(item.incrtime)),
+				ExtendedCost = max(0, Num(item.ExtendedCost)),
+				VerifiedBuild = Num(item.VerifiedBuild),
+			});
+		end
+
+		return rows;
 	end;
 
 	page.Save = function(self)
@@ -467,7 +501,6 @@ function Creature.CreateVendorPage(parent, onDirty)
 		end
 
 		local seen = {};
-		local rows = {};
 
 		for index, item in ipairs(self.items) do
 			if ( Num(item.item) == 0 ) then
@@ -488,17 +521,9 @@ function Creature.CreateVendorPage(parent, onDirty)
 				GameEditor_Notify(format("Max count of item %d must be 0 to 255", Num(item.item)), "error");
 				return false;
 			end
-
-			table.insert(rows, {
-				entry = self.entry,
-				slot = index - 1,
-				item = Num(item.item),
-				maxcount = Num(item.maxcount),
-				incrtime = max(0, Num(item.incrtime)),
-				ExtendedCost = max(0, Num(item.ExtendedCost)),
-				VerifiedBuild = Num(item.VerifiedBuild),
-			});
 		end
+
+		local rows = self:RowsForSave();
 
 		if ( #rows > MAX_ITEMS ) then
 			GameEditor_Notify(format("A vendor can show at most %d items", MAX_ITEMS), "error");
@@ -507,7 +532,7 @@ function Creature.CreateVendorPage(parent, onDirty)
 
 		local columns = { "entry", "slot", "item", "maxcount", "incrtime", "ExtendedCost", "VerifiedBuild" };
 
-		if ( not WorldTable_Save(TABLE, self.entry, columns, rows) ) then
+		if ( not self.sync:Save(TABLE, self.entry, columns, rows) ) then
 			GameEditor_Notify("The vendor list could not be sent", "error");
 			return false;
 		end
@@ -520,7 +545,7 @@ function Creature.CreateVendorPage(parent, onDirty)
 	page.OnResult = function(self, ok, message)
 		self.saving = false;
 
-		if ( ok == 1 or ok == true ) then
+		if ( ok ) then
 			GameEditor_Notify(format("Vendor list of entry %d saved to the database, reopen the vendor window to see it", self.entry), "info");
 			self:Query();
 		else
@@ -531,6 +556,7 @@ function Creature.CreateVendorPage(parent, onDirty)
 
 	page.Revert = function(self)
 		self.items = CopyRows(self.original);
+		self.sync:Reverted(TABLE, self.entry);
 		self:Refresh();
 	end;
 
@@ -576,6 +602,8 @@ function Creature.CreateVendorPage(parent, onDirty)
 
 		if ( self.entry ~= data.entry ) then
 			self.entry = data.entry;
+			self.loaded = false;
+			self.saving = false;
 			self.original = {};
 			self.items = {};
 			self:Query();
@@ -602,25 +630,6 @@ function Creature.CreateVendorPage(parent, onDirty)
 
 			if ( row and row:IsShown() ) then
 				row.name:SetText(ItemText(item.item));
-			end
-		end
-	end);
-
-	local events = CreateFrame("Frame", nil, page);
-	events:RegisterEvent("WORLD_TABLE_ROWS");
-	events:RegisterEvent("WORLD_TABLE_RESULT");
-	events:SetScript("OnEvent", function(_, event, ...)
-		if ( event == "WORLD_TABLE_ROWS" ) then
-			local tableName, key, ok, message = ...;
-
-			if ( string.lower(tostring(tableName or "")) == TABLE and tonumber(key) == page.entry ) then
-				page:OnRows(ok, message);
-			end
-		else
-			local ok, tableName, key, message = ...;
-
-			if ( string.lower(tostring(tableName or "")) == TABLE and tonumber(key) == page.entry ) then
-				page:OnResult(ok, message);
 			end
 		end
 	end);

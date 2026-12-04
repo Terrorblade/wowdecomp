@@ -57,7 +57,7 @@ function I.CreateRowEditor(parent, spec)
 	editor.saveButton:SetPoint("RIGHT", bar, "RIGHT", 0, 0);
 	editor.revertButton = Common.Button(bar, "Revert", 64, function() editor:Revert(); end, "Throw away the unsaved changes of these rows");
 	editor.revertButton:SetPoint("RIGHT", editor.saveButton, "LEFT", -4, 0);
-	editor.reloadButton = Common.Button(bar, "Reload", 64, function() editor:ConfirmDiscard(function() editor:Reload(); end); end, "Load the rows again from the server");
+	editor.reloadButton = Common.Button(bar, "Reload", 64, function() editor:ConfirmDiscard(function() editor:Reload(true); end); end, "Load the rows again from the server");
 	editor.reloadButton:SetPoint("RIGHT", editor.revertButton, "LEFT", -4, 0);
 
 	if ( spec.single ) then
@@ -257,6 +257,16 @@ function I.CreateRowEditor(parent, spec)
 		return count;
 	end;
 
+	editor.Rows = function(self)
+		local rows = {};
+
+		for _, wrapper in ipairs(self.wrappers) do
+			table.insert(rows, wrapper.values);
+		end
+
+		return rows;
+	end;
+
 	editor.HasChanges = function(self)
 		return self.loaded and self:ChangeCount() > 0;
 	end;
@@ -340,6 +350,7 @@ function I.CreateRowEditor(parent, spec)
 		self.removed = 0;
 		self.current = nil;
 		self.loaded = false;
+		self.saving = false;
 		self.error = nil;
 		self:Select(nil);
 
@@ -350,7 +361,7 @@ function I.CreateRowEditor(parent, spec)
 		end
 	end;
 
-	editor.Reload = function(self)
+	editor.Reload = function(self, replace)
 		if ( self.key == nil ) then
 			return;
 		end
@@ -358,7 +369,7 @@ function I.CreateRowEditor(parent, spec)
 		self.loading = true;
 		self.error = nil;
 
-		if ( not I.Query(self.tableName, self.key) ) then
+		if ( not I.Query(self.tableName, self.key, replace) ) then
 			self.loading = false;
 			self.error = "could not ask the server";
 		end
@@ -366,17 +377,15 @@ function I.CreateRowEditor(parent, spec)
 		self:UpdateState();
 	end;
 
-	editor.Load = function(self)
-		local data = I.GetSet(self.tableName, self.key);
+	editor.Load = function(self, data, rows)
 		self.loading = false;
+		local _, originals = GameEditor_WorldRowIds(data, self.key, data.rows);
+		local previous;
 
-		if ( not data ) then
-			self.error = "the server sent no rows";
-			self:UpdateState();
-			return;
+		if ( self.current and not spec.single ) then
+			previous = GameEditor_WorldRowIds(data, self.key, { self.current.values })[1];
 		end
 
-		local previous = self.current and self.current.orig;
 		self.columns = data.columns or {};
 		self.keyColumn = data.keyColumn;
 		self.wrappers = {};
@@ -385,15 +394,25 @@ function I.CreateRowEditor(parent, spec)
 		self.loaded = true;
 		self.error = nil;
 
-		local rows = data.rows or {};
-
 		if ( spec.sort ) then
 			table.sort(rows, spec.sort);
 		end
 
-		for _, row in ipairs(rows) do
-			table.insert(self.wrappers, Wrap(row, true));
+		local selected;
+		local found = 0;
+
+		for index, id in ipairs((GameEditor_WorldRowIds(data, self.key, rows))) do
+			local original = originals[id];
+			local wrapper = { values = rows[index], orig = original and I.Copy(original) or nil };
+			table.insert(self.wrappers, wrapper);
+			found = found + (original and 1 or 0);
+
+			if ( id == previous ) then
+				selected = wrapper;
+			end
 		end
+
+		self.removed = #data.rows - found;
 
 		if ( #self.wrappers == 0 and self.seed ) then
 			local wrapper = Wrap(self:NewValues(self.seed), false);
@@ -402,19 +421,7 @@ function I.CreateRowEditor(parent, spec)
 
 		self.seed = nil;
 
-		-- Keeps the same row selected across a reload when it is still there.
-		local selected = self.wrappers[1];
-
-		if ( previous and not spec.single ) then
-			for _, wrapper in ipairs(self.wrappers) do
-				if ( wrapper.orig and SameRow(self.columns, wrapper.orig, previous) ) then
-					selected = wrapper;
-					break;
-				end
-			end
-		end
-
-		self:Select(selected);
+		self:Select(selected or self.wrappers[1]);
 
 		if ( spec.onLoaded ) then
 			spec.onLoaded(self);
@@ -517,11 +524,19 @@ function I.CreateRowEditor(parent, spec)
 	editor.Revert = function(self)
 		local data = I.GetSet(self.tableName, self.key);
 
-		if ( data ) then
-			self:Load();
-		else
-			self:Reload();
+		if ( not data ) then
+			self:Reload(true);
+			return;
 		end
+
+		local rows = {};
+
+		for index, row in ipairs(data.rows) do
+			rows[index] = I.Copy(row);
+		end
+
+		self:Load(data, rows);
+		I.sync:Reverted(self.tableName, self.key);
 	end;
 
 	editor.Validate = function(self)
@@ -567,13 +582,7 @@ function I.CreateRowEditor(parent, spec)
 			return false;
 		end
 
-		local rows = {};
-
-		for _, wrapper in ipairs(self.wrappers) do
-			table.insert(rows, wrapper.values);
-		end
-
-		if ( not I.Save(self.tableName, self.key, self.columns, rows) ) then
+		if ( not I.Save(self.tableName, self.key, self.columns, self:Rows()) ) then
 			return false;
 		end
 
@@ -594,16 +603,16 @@ function I.CreateRowEditor(parent, spec)
 		});
 	end;
 
-	I.On("ROWS", function(tableName, key, ok, message)
+	I.On("ROWS", function(tableName, key, ok, message, data, rows)
 		if ( tableName ~= string.lower(editor.tableName) or editor.key == nil or key ~= editor.key ) then
 			return;
 		end
 
-		if ( ok ) then
-			editor:Load();
+		if ( rows ) then
+			editor:Load(data, rows);
 		else
 			editor.loading = false;
-			editor.error = (message and message ~= "") and message or "the server could not read the rows";
+			editor.error = not ok and message or nil;
 			editor:UpdateState();
 		end
 	end);
@@ -632,6 +641,7 @@ function I.CreateRowEditor(parent, spec)
 		end
 	end);
 
+	table.insert(I.rowEditors, editor);
 	editor:Select(nil);
 	return editor;
 end

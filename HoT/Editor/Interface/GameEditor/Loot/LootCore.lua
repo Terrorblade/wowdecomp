@@ -291,11 +291,11 @@ local function SortRows(rows)
 	end);
 end
 
--- L.Load(table, key, force) asks the server for the rows unless they are here already, edits stay unless force.
-function L.Load(tableName, key, force)
+-- L.Load(table, key, force, replace) asks the server for the rows unless they are here already, edits stay unless replace.
+function L.Load(tableName, key, force, replace)
 	key = Num(key);
 
-	if ( key <= 0 or not WorldTable_Query ) then
+	if ( key <= 0 ) then
 		return nil;
 	end
 
@@ -311,21 +311,52 @@ function L.Load(tableName, key, force)
 		return set;
 	end
 
-	set.loading = true;
 	set.error = nil;
-	WorldTable_Query(tableName, key);
+	set.loading = L.sync:Query(tableName, key, replace);
 	return set;
 end
 
 function L.Reload(set)
 	if ( set ) then
-		set.keepEdits = false;
-		L.Load(set.table, set.key, true);
+		L.Load(set.table, set.key, true, true);
 		L.Changed(set);
 	end
 end
 
-local function OnRows(tableName, key, ok, message)
+local function RowsForSave(set)
+	local rows = {};
+
+	for _, row in ipairs(set.rows) do
+		local out = {};
+
+		for key, value in pairs(row) do
+			if ( type(key) == "string" and string.sub(key, 1, 1) ~= "_" ) then
+				out[key] = value;
+			end
+		end
+
+		if ( not L.IsReference(out) ) then
+			out.Reference = 0;
+		end
+
+		table.insert(rows, out);
+	end
+
+	return rows;
+end
+
+local function UidsById(data, set)
+	local _, rows = GameEditor_WorldRowIds(data, set.key, set.rows);
+	local uids = {};
+
+	for id, row in pairs(rows) do
+		uids[id] = row._uid;
+	end
+
+	return uids;
+end
+
+local function OnRows(tableName, key, data, merged, message)
 	local set = sets[L.SetId(tableName, key)];
 
 	if ( not set ) then
@@ -334,49 +365,67 @@ local function OnRows(tableName, key, ok, message)
 
 	set.loading = false;
 
-	if ( ok ~= 1 and ok ~= true ) then
-		set.error = (message and message ~= "") and message or "the server could not read the rows";
+	if ( not data ) then
+		set.error = message;
 		GameEditor_Notify(format("%s %d: %s", tableName, set.key, set.error), "error");
+		L.Changed(set);
+		return;
+	elseif ( not merged ) then
 		L.Changed(set);
 		return;
 	end
 
-	local data = WorldTable_GetRows(tableName, key);
 	local original = {};
+	local uids = UidsById(data, set);
+	local originalIds = GameEditor_WorldRowIds(data, set.key, data.rows);
+	local _, mergedById = GameEditor_WorldRowIds(data, set.key, merged);
+	local mergedIds = GameEditor_WorldRowIds(data, set.key, merged);
 
 	set.columns = {};
-	set.keyColumn = data and data.keyColumn or "Entry";
+	set.keyColumn = data.keyColumn or "Entry";
 
-	for _, column in ipairs(data and data.columns or {}) do
+	for _, column in ipairs(data.columns or {}) do
 		if ( string.lower(column.name) ~= string.lower(set.keyColumn) ) then
 			table.insert(set.columns, { name = column.name, type = column.type });
 		end
 	end
 
-	for _, row in ipairs(data and data.rows or {}) do
+	local idByUid = {};
+
+	for index, row in ipairs(data.rows) do
 		local copy = CopyRow(row);
 		copy[set.keyColumn] = nil;
-		copy._uid = NewUid();
+		copy._uid = uids[originalIds[index]] or NewUid();
+		idByUid[copy._uid] = originalIds[index];
 		table.insert(original, copy);
 	end
 
 	SortRows(original);
 
-	local keep = set.keepEdits and set.loaded and L.IsDirty(set);
-	set.keepEdits = nil;
 	set.original = original;
 	set.originalByUid = {};
+	set.rows = {};
+
+	local function AddMerged(id, uid)
+		local row = mergedById[id];
+
+		if ( row ) then
+			mergedById[id] = nil;
+			row = CopyRow(row);
+			row[set.keyColumn] = nil;
+			row._uid = uid or NewUid();
+			row._new = not set.originalByUid[row._uid] or nil;
+			table.insert(set.rows, row);
+		end
+	end
 
 	for _, row in ipairs(original) do
 		set.originalByUid[row._uid] = row;
+		AddMerged(idByUid[row._uid], row._uid);
 	end
 
-	if ( not keep ) then
-		set.rows = {};
-
-		for index, row in ipairs(original) do
-			set.rows[index] = CopyRow(row);
-		end
+	for _, id in ipairs(mergedIds) do
+		AddMerged(id, uids[id]);
 	end
 
 	set.loaded = true;
@@ -394,6 +443,7 @@ function L.Revert(set)
 		set.rows[index] = CopyRow(row);
 	end
 
+	L.sync:Reverted(set.table, set.key);
 	L.Changed(set);
 end
 
@@ -526,25 +576,7 @@ function L.Save(set)
 		end
 	end
 
-	local rows = {};
-
-	for _, row in ipairs(set.rows) do
-		local out = {};
-
-		for key, value in pairs(row) do
-			if ( type(key) == "string" and string.sub(key, 1, 1) ~= "_" ) then
-				out[key] = value;
-			end
-		end
-
-		if ( not L.IsReference(out) ) then
-			out.Reference = 0;
-		end
-
-		table.insert(rows, out);
-	end
-
-	if ( not WorldTable_Save(set.table, set.key, columns, rows) ) then
+	if ( not L.sync:Save(set.table, set.key, columns, RowsForSave(set)) ) then
 		GameEditor_Notify("The loot rows could not be sent", "error");
 		return false;
 	end
@@ -575,7 +607,7 @@ local function OnResult(ok, tableName, key, message)
 
 	set.saving = false;
 
-	if ( ok == 1 or ok == true ) then
+	if ( ok ) then
 		GameEditor_Notify(format("%s %d saved, new loot rolls use it", tableName, set.key), "info");
 		L.Load(set.table, set.key, true);
 	else
@@ -584,6 +616,16 @@ local function OnResult(ok, tableName, key, message)
 
 	L.Changed(set);
 end
+
+L.sync = GameEditor_CreateWorldSync({
+	open = function(tableName, key) return sets[L.SetId(tableName, key)] ~= nil; end,
+	rows = function(tableName, key)
+		local set = sets[L.SetId(tableName, key)];
+		return set and L.IsDirty(set) and RowsForSave(set) or nil;
+	end,
+	onRows = function(...) OnRows(...); end,
+	onResult = function(...) OnResult(...); end,
+});
 
 -- Group chance summary, explicit chances add up and the equal chanced rows share what is left.
 function L.GroupSummary(set)
@@ -655,32 +697,9 @@ local function OnUseResults(requestId)
 end
 
 local events = CreateFrame("Frame", "GameEditorLootEvents");
-events:RegisterEvent("WORLD_TABLE_ROWS");
-events:RegisterEvent("WORLD_TABLE_RESULT");
 events:RegisterEvent("EDITOR_TEMPLATE_RESULTS");
-events:SetScript("OnEvent", function(_, event, ...)
-	if ( event == "EDITOR_TEMPLATE_RESULTS" ) then
-		local kind, requestId = ...;
-		requestId = tonumber(requestId);
-
-		if ( kind == "lootuse" ) then
-			OnUseResults(requestId);
-		end
-
-		return;
-	end
-
-	if ( event == "WORLD_TABLE_ROWS" ) then
-		local tableName, key, ok, message = ...;
-
-		if ( L.byTable[string.lower(tostring(tableName or ""))] ) then
-			OnRows(string.lower(tableName), key, ok, message);
-		end
-	else
-		local ok, tableName, key, message = ...;
-
-		if ( L.byTable[string.lower(tostring(tableName or ""))] ) then
-			OnResult(ok, string.lower(tableName), key, message);
-		end
+events:SetScript("OnEvent", function(_, _, kind, requestId)
+	if ( kind == "lootuse" ) then
+		OnUseResults(tonumber(requestId));
 	end
 end);

@@ -167,7 +167,7 @@ function SE.Schema(tableName)
 		return schema;
 	end
 
-	schema = { columns = {}, types = {}, index = {} };
+	schema = { columns = {}, types = {}, index = {}, dropped = {} };
 
 	local source;
 
@@ -185,6 +185,7 @@ function SE.Schema(tableName)
 			table.insert(schema.columns, name);
 			schema.types[name] = NormalizeType(column.type or column[2]);
 			schema.index[name] = index;
+			schema.dropped[name] = column.stored == false or nil;
 		end
 	else
 		local fields = Data.Fields and Data.Fields[tableName] or {};
@@ -335,6 +336,40 @@ function SE.DiffCount(values, original, columns)
 	end
 
 	return count;
+end
+
+function SE.VisibleCount(tableName, columns)
+	local dropped = SE.Schema(tableName).dropped;
+	local count = 0;
+
+	for _, column in ipairs(columns) do
+		if ( not dropped[column] ) then
+			count = count + 1;
+		end
+	end
+
+	return count;
+end
+
+function SE.SaveRow(tableName, doc, row)
+	local base = false;
+
+	if ( not doc.isNew ) then
+		base = SE.FullRow(tableName, doc.original);
+		base.m_id = doc.id;
+	end
+
+	return pcall(DbcEditor_Save, tableName, doc.id, row, base);
+end
+
+function SE.AskConflict(tableName, doc, saveMine, useTheirs)
+	local lines = GameEditor_ConflictLines(tableName, doc);
+	NoggitFeedback_EndRetry(tableName, doc.id, format("%s %d was changed by someone else, choose which changes to keep", tableName, doc.id));
+	NoggitMessageBox_Show("Changed by someone else", format("%s also changed %s %d.\n\n%s", GameEditor_RemoteName(doc), tableName, doc.id, table.concat(lines, "\n")), {
+		{ text = "Save mine", onClick = saveMine },
+		{ text = "Use theirs", onClick = function() useTheirs(GameEditor_TakeTheirs(doc)); end },
+		{ text = "Cancel" },
+	});
 end
 
 -- Readable lookups for the small spell DBCs ------------------------------------------------------------
@@ -639,7 +674,8 @@ function SE.Fire(event, ...)
 end
 
 local GAME_EVENTS = {
-	"DBC_EDITOR_RESULT", "DBC_RECORD_UPDATED", "WORLD_TABLE_ROWS", "WORLD_TABLE_RESULT", "WORLD_SCRIPT_NAMES",
+	"DBC_EDITOR_RESULT", "DBC_RECORD_UPDATED", "DBC_EDITOR_ROW", "DBC_TABLE_RELOADED",
+	"WORLD_SCRIPT_NAMES",
 	"GAME_EDITOR_SELECTION_CHANGED", "PLAYER_TARGET_CHANGED",
 };
 
@@ -655,12 +691,13 @@ function SE.InitEvents()
 	end
 
 	frame:SetScript("OnEvent", function(_, event, ...)
-		if ( event == "DBC_RECORD_UPDATED" ) then
+		if ( event == "DBC_RECORD_UPDATED" or event == "DBC_TABLE_RELOADED" ) then
 			local tableName = ...;
 			SE.InvalidateLists(tableName);
 		end
 
 		SE.Fire(event, ...);
+		SE.CloseSavedAway();
 	end);
 
 	SE.eventFrame = frame;
@@ -668,7 +705,7 @@ end
 
 -- Open spell documents -------------------------------------------------------------------------------
 
--- Every open spell is a document { id, values, original, exists, isNew, appliedLocal, remoteChanged, world }, SE.cur is the active one.
+-- Every open spell is a document { id, values, original, exists, isNew, appliedLocal, conflicts, remoteChanged, remoteBy, world }, SE.cur is the active one.
 SE.docs = SE.docs or {};
 SE.MAX_DOCS = 30;
 
@@ -956,6 +993,22 @@ local function RemoveDoc(doc)
 	end
 end
 
+function SE.KeepDocsOpen()
+	for _, doc in ipairs(SE.docs) do
+		doc.closeAfterSave = nil;
+	end
+end
+
+function SE.CloseSavedAway()
+	for index = #SE.docs, 1, -1 do
+		local doc = SE.docs[index];
+
+		if ( doc and doc.closeAfterSave and not SE.pendingSave[doc.id] and not SE.DocHasUnsaved(doc) ) then
+			RemoveDoc(doc);
+		end
+	end
+end
+
 -- Keeps the tab count bounded by closing the longest unused saved tabs.
 local function TrimDocs(keep)
 	while ( #SE.docs > SE.MAX_DOCS ) do
@@ -1066,16 +1119,29 @@ function SE.ConfirmDiscard(proceed, what)
 	});
 end
 
-local function OpenNew(id)
+local opening = {};
+
+local function OpenNew(id, answered)
 	local row = SE.GetRow(SE.TABLE, id);
 
 	if ( not row ) then
-		GameEditor_Notify(format("Spell %d does not exist. Spell > New spell creates one.", id), "error");
+		if ( not answered and GameEditor_QueryDbcRow(SE.TABLE, id) ) then
+			opening[id] = true;
+			GameEditor_Notify(format("Spell %d is not in this client, asking the server.", id), "info");
+		else
+			GameEditor_Notify(format("Spell %d does not exist. Spell > New spell creates one.", id), "error");
+		end
+
 		return false;
 	end
 
 	AddDoc({ id = id, values = row, original = SE.Copy(row), exists = true });
 	SE.AddRecent(id);
+
+	if ( not answered ) then
+		GameEditor_QueryDbcRow(SE.TABLE, id);
+	end
+
 	return true;
 end
 
@@ -1100,8 +1166,11 @@ function SE.Open(id, force)
 
 		if ( row ) then
 			SE.DiscardSpellLocal(doc);
+			row = SE.GetRow(SE.TABLE, id) or row;
 			doc.exists = true;
+			doc.conflicts = nil;
 			doc.remoteChanged = false;
+			GameEditor_QueryDbcRow(SE.TABLE, id);
 
 			if ( doc == SE.cur ) then
 				ReplaceValues(doc, row, SE.Copy(row));
@@ -1177,8 +1246,35 @@ function SE.CopySpell()
 	SE.NewSpell(values);
 end
 
-function SE.SaveDoc(doc)
+local function DocChanged(doc, taken)
+	SE.stamp = SE.stamp + 1;
+
+	if ( doc == SE.cur ) then
+		SE.RefreshVisibleGrids();
+
+		for _, column in ipairs(taken) do
+			SE.Fire("VALUE_CHANGED", column);
+		end
+	end
+
+	SE.QueueRefresh();
+end
+
+function SE.SaveDoc(doc, confirmed)
 	if ( not doc ) then
+		return false;
+	end
+
+	if ( doc.remoteChanged and not confirmed ) then
+		SE.AskConflict(SE.TABLE, doc, function()
+			SE.SaveDoc(doc, true);
+		end, function(taken)
+			DocChanged(doc, taken);
+
+			if ( SE.DocIsDirty(doc) ) then
+				SE.SaveDoc(doc, true);
+			end
+		end);
 		return false;
 	end
 
@@ -1192,7 +1288,7 @@ function SE.SaveDoc(doc)
 	doc.saving = SE.Copy(row);
 	SE.pendingSave[doc.id] = true;
 
-	local ok, err = pcall(DbcEditor_Save, SE.TABLE, doc.id, row);
+	local ok, err = SE.SaveRow(SE.TABLE, doc, row);
 
 	if ( not ok ) then
 		SE.pendingSave[doc.id] = nil;
@@ -1271,18 +1367,14 @@ local function UnsavedText(doc)
 end
 
 local function SaveAndClose(doc)
-	if ( SE.SaveDocWorld ) then
-		SE.SaveDocWorld(doc);
+	doc.closeAfterSave = true;
+
+	if ( SE.SaveDocWorld and not SE.SaveDocWorld(doc) ) then
+		doc.closeAfterSave = nil;
 	end
 
-	if ( SE.DocIsDirty(doc) ) then
-		doc.closeAfterSave = true;
-
-		if ( not SE.pendingSave[doc.id] and not SE.SaveDoc(doc) ) then
-			doc.closeAfterSave = nil;
-		end
-	else
-		RemoveDoc(doc);
+	if ( SE.DocIsDirty(doc) and not SE.pendingSave[doc.id] and not SE.SaveDoc(doc) ) then
+		doc.closeAfterSave = nil;
 	end
 end
 
@@ -1372,6 +1464,14 @@ function SE.CloseSavedDocs()
 	GameEditor_Notify(format("Closed %d saved spell tab%s.", #list, #list == 1 and "" or "s"), "info");
 end
 
+local function ApplyDoc(doc)
+	local row = SE.FullRow(SE.TABLE, doc.values);
+	row.m_id = doc.id;
+	local ok, err = pcall(DbcEditor_ApplyLocal, SE.TABLE, doc.id, row);
+	doc.appliedLocal = ok or doc.appliedLocal;
+	return ok, err;
+end
+
 function SE.ApplyLocal(quiet)
 	local cur = SE.cur;
 
@@ -1388,16 +1488,12 @@ function SE.ApplyLocal(quiet)
 		return false;
 	end
 
-	local row = SE.FullRow(SE.TABLE, cur.values);
-	row.m_id = cur.id;
-	local ok, err = pcall(DbcEditor_ApplyLocal, SE.TABLE, cur.id, row);
+	local ok, err = ApplyDoc(cur);
 
 	if ( not ok ) then
 		GameEditor_Notify("Apply locally failed: "..tostring(err), "error");
 		return false;
 	end
-
-	cur.appliedLocal = true;
 
 	if ( not quiet ) then
 		GameEditor_Notify(format("Spell %d applied to this client only, nothing was saved to the database. Save to keep it.", cur.id), "info");
@@ -1425,6 +1521,7 @@ function SE.Revert()
 	SE.DiscardSpellLocal(cur);
 	local row = SE.GetRow(SE.TABLE, cur.id) or SE.Copy(cur.original);
 	cur.exists = true;
+	cur.conflicts = nil;
 	cur.remoteChanged = false;
 	ReplaceValues(cur, row, SE.Copy(row));
 	GameEditor_Notify(format("Spell %d reverted to the saved row%s. Nothing was sent to the server.", cur.id, wasApplied and ", the local apply is undone" or ""), "info");
@@ -1440,7 +1537,50 @@ local function AnyOtherNew(doc)
 	return false;
 end
 
-SE.On("DBC_EDITOR_RESULT", function(ok, tableName, id)
+function SE.TakeFreeId(tableName, freeId)
+	if ( tonumber(freeId) and tonumber(freeId) > 0 ) then
+		SE.reservedIds[tableName] = max(SE.reservedIds[tableName] or 0, tonumber(freeId) - 1);
+	end
+
+	return SE.NextId(tableName);
+end
+
+local function MoveNewDoc(doc, freeId)
+	local oldId, wasApplied = doc.id, doc.appliedLocal;
+	local id = SE.TakeFreeId(SE.TABLE, freeId);
+
+	while ( SE.FindDoc(id) ) do
+		id = id + 1;
+		SE.reservedIds[SE.TABLE] = id;
+	end
+
+	doc.id = id;
+	doc.values.m_id = id;
+	doc.original.m_id = id;
+	doc.appliedLocal = false;
+	NoggitFeedback_MoveRequest(SE.TABLE, oldId, id);
+
+	for index, existing in ipairs(SE.recent) do
+		if ( existing == oldId ) then
+			SE.recent[index] = id;
+		end
+	end
+
+	SE.Fire("RECENT_CHANGED");
+
+	if ( wasApplied ) then
+		ApplyDoc(doc);
+	end
+
+	if ( doc == SE.cur ) then
+		SetCurrent(doc);
+	end
+
+	SE.QueueRefresh();
+	GameEditor_Notify(format("Spell %d was created by someone else, your new spell is now %d.", oldId, id), "info");
+end
+
+SE.On("DBC_EDITOR_RESULT", function(ok, tableName, id, _, conflict, freeId)
 	id = tonumber(id);
 
 	if ( SE.Lower(tableName) ~= "spell" or not id ) then
@@ -1455,13 +1595,19 @@ SE.On("DBC_EDITOR_RESULT", function(ok, tableName, id)
 		return;
 	end
 
+	local saved = doc.saving;
+	doc.saving = nil;
+
 	if ( SE.IsOk(ok) ) then
-		doc.original = doc.saving or SE.Copy(doc.values);
+		if ( saved ) then
+			GameEditor_FillRow(doc.original, saved);
+			doc.conflicts = nil;
+			doc.remoteChanged = false;
+		end
+
 		doc.isNew = false;
 		doc.exists = true;
-		doc.appliedLocal = false;
-		doc.remoteChanged = false;
-		doc.saving = nil;
+		doc.resaved = nil;
 
 		if ( not AnyOtherNew(doc) ) then
 			SE.reservedIds[SE.TABLE] = nil;
@@ -1474,45 +1620,129 @@ SE.On("DBC_EDITOR_RESULT", function(ok, tableName, id)
 		end
 
 		SE.Fire("SPELL_SAVED", id, doc);
+	elseif ( SE.IsOk(conflict) and doc.isNew ) then
+		MoveNewDoc(doc, freeId);
 
-		if ( doc.closeAfterSave ) then
+		if ( not SE.SaveDoc(doc, true) ) then
 			doc.closeAfterSave = nil;
-
-			if ( not SE.DocHasUnsaved(doc) ) then
-				RemoveDoc(doc);
-			end
 		end
+	elseif ( SE.IsOk(conflict) and not doc.remoteChanged and not doc.resaved and SE.DocIsDirty(doc) ) then
+		doc.resaved = true;
+		SE.SaveDoc(doc, true);
 	else
 		doc.closeAfterSave = nil;
+		doc.resaved = nil;
+
+		if ( SE.IsOk(conflict) and doc.remoteChanged ) then
+			SE.SaveDoc(doc);
+		elseif ( SE.IsOk(conflict) ) then
+			NoggitFeedback_EndRetry(SE.TABLE, id, format("Spell %d was changed by someone else, check it and save again", id));
+		end
 	end
 
-	doc.saving = nil;
 	SE.QueueRefresh();
 end);
 
-SE.On("DBC_RECORD_UPDATED", function(tableName, id)
-	id = tonumber(id);
-	local doc = SE.Lower(tableName) == "spell" and SE.FindDoc(id);
+function SE.NotifyRemote(tableName, doc, source, dirty, taken, conflicts)
+	local count = SE.VisibleCount(tableName, taken);
+	local label = format("%s %d", tableName == SE.TABLE and "spell" or tableName, doc.id);
+	local fields = format("%d field%s", count, count == 1 and "" or "s");
+	local name = GameEditor_RemoteName(doc);
 
-	if ( not doc or SE.pendingSave[id] ) then
-		SE.QueueRefresh();
+	if ( #conflicts > 0 ) then
+		GameEditor_Notify(format("%s also changed fields you are editing in %s. Save asks which to keep, Revert loads theirs.", name, label), "error");
+	elseif ( count == 0 ) then
+		return;
+	elseif ( source == GAME_EDITOR_UPDATE_QUERY ) then
+		GameEditor_Notify(format("Updated %s to the version on the server, %s.", label, fields), "info");
+	elseif ( dirty ) then
+		GameEditor_Notify(format("%s saved %s, %s merged with your unsaved changes.", name, label, fields), "info");
+	else
+		GameEditor_Notify(format("%s saved %s, %s updated.", name, label, fields), "info");
+	end
+end
+
+local function UpdateDoc(doc, source, editor)
+	local pending = SE.pendingSave[doc.id];
+	local own = pending and doc.saving and (source == GAME_EDITOR_UPDATE_OWN or source == 0);
+	doc.resync = nil;
+
+	if ( doc.isNew and not own ) then
+		if ( not pending ) then
+			MoveNewDoc(doc);
+		end
+
 		return;
 	end
 
+	local theirs = SE.GetRow(SE.TABLE, doc.id);
+
+	if ( not theirs ) then
+		return;
+	end
+
+	local dirty, wasApplied = SE.DocIsDirty(doc), doc.appliedLocal;
+	local taken, conflicts = GameEditor_RebaseDoc(doc, theirs, own, editor, SE.SameValue);
+	doc.exists = true;
 	doc.appliedLocal = false;
 
-	if ( not SE.DocIsDirty(doc) ) then
-		local row = SE.GetRow(SE.TABLE, id);
-
-		if ( row ) then
-			doc.exists = true;
-			doc.remoteChanged = false;
-			ReplaceValues(doc, row, SE.Copy(row));
-			GameEditor_Notify(format("Spell %d was changed elsewhere and has been reloaded.", id), "info");
-		end
-	else
-		doc.remoteChanged = true;
-		GameEditor_Notify(format("Spell %d was changed elsewhere. Revert loads that version, Save overwrites it.", id), "info");
-		SE.QueueRefresh();
+	if ( own ) then
+		doc.saving = nil;
+	elseif ( wasApplied and SE.DocIsDirty(doc) ) then
+		ApplyDoc(doc);
 	end
+
+	DocChanged(doc, taken);
+
+	if ( not own ) then
+		SE.NotifyRemote(SE.TABLE, doc, source, dirty, taken, conflicts);
+	end
+end
+
+SE.On("DBC_RECORD_UPDATED", function(tableName, id, source, editor)
+	local doc = SE.Lower(tableName) == "spell" and SE.FindDoc(id);
+
+	if ( doc ) then
+		UpdateDoc(doc, tonumber(source) or 0, editor);
+	end
+
+	SE.QueueRefresh();
+end);
+
+SE.On("DBC_EDITOR_ROW", function(found, tableName, id)
+	id = tonumber(id);
+
+	if ( SE.Lower(tableName) ~= "spell" or not id ) then
+		return;
+	end
+
+	local doc = SE.FindDoc(id);
+
+	if ( opening[id] ) then
+		opening[id] = nil;
+
+		if ( not doc ) then
+			OpenNew(id, true);
+		end
+	elseif ( doc and doc.resync and not SE.IsOk(found) ) then
+		UpdateDoc(doc, GAME_EDITOR_UPDATE_QUERY);
+	end
+end);
+
+SE.On("DBC_TABLE_RELOADED", function(tableName)
+	if ( SE.Lower(tableName) == "spell" ) then
+		for _, doc in ipairs(SE.docs) do
+			if ( not doc.isNew ) then
+				doc.resync = GameEditor_QueryDbcRow(SE.TABLE, doc.id);
+			elseif ( not SE.pendingSave[doc.id] and SE.RowExists(SE.TABLE, doc.id) ) then
+				MoveNewDoc(doc);
+			elseif ( doc.appliedLocal ) then
+				ApplyDoc(doc);
+			end
+		end
+	end
+
+	SE.stamp = SE.stamp + 1;
+	SE.RefreshVisibleGrids();
+	SE.QueueRefresh();
 end);

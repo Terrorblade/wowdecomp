@@ -178,6 +178,22 @@ events:RegisterEvent("HOT_CREATURE_EDITOR_DATA");
 events:RegisterEvent("HOT_CREATURE_EDITOR_POINT_SELECTED");
 events:RegisterEvent("GAME_EDITOR_SELECTION_CHANGED");
 events:RegisterEvent("GAME_EDITOR_GIZMO_CHANGED");
+local remoteBy;
+
+Common.FollowRemote({
+	creature_template = "entry", creature_template_addon = "entry", creature_equip_template = "entry",
+	creature = "spawnId", creature_addon = "spawnId", waypoint_data = "pathId",
+}, Creature.GetData, function(editor)
+	remoteBy = editor;
+	Creature.Request();
+end);
+
+local function RefreshInspector()
+	local editor = remoteBy;
+	remoteBy = nil;
+	Common.WithRemote(editor, Inspector.Refresh);
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
 	if ( event == "HOT_CREATURE_EDITOR_DATA" and tonumber(arg1) == 1 ) then
 		templateCache = CreatureEditor_GetData("template");
@@ -187,7 +203,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 			Common.RememberName("creature", templateCache.entry, templateCache.name);
 		end
 
-		Inspector.Refresh();
+		RefreshInspector();
 	elseif ( event == "HOT_CREATURE_EDITOR_DATA" ) then
 		cache = CreatureEditor_GetData("selection");
 
@@ -196,7 +212,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
 		end
 
 		Waypoints.OnData();
-		Inspector.Refresh();
+		RefreshInspector();
 	elseif ( event == "HOT_CREATURE_EDITOR_POINT_SELECTED" ) then
 		Waypoints.OnPointSelected(tonumber(arg1) or 0);
 	elseif ( event == "GAME_EDITOR_SELECTION_CHANGED" ) then

@@ -8,6 +8,8 @@ local Data = GameEditorData or {};
 local RECENT_MAX = 15;
 
 Common.names = { creature = {}, gameobject = {} };
+
+local REMOTE_DELAY = 0.7;
 Common.recent = { creature = {}, gameobject = {} };
 Common.edited = { creature = {}, gameobject = {} };
 Common.templateEditors = Common.templateEditors or {};
@@ -165,13 +167,71 @@ function Common.LoadGrid(grid, values, keepEdits)
 	values = values or {};
 	local edits = keepEdits and grid:GetChanges() or nil;
 	local previous = grid.original or {};
+	local both = {};
 	grid:SetValues(values);
 
 	if ( edits ) then
 		for column, value in pairs(edits) do
-			if ( Common.Same(values[column], previous[column]) ) then
+			local same = Common.Same(values[column], previous[column]);
+
+			if ( same or Common.remoteBy ) then
 				grid:SetValue(column, value, true);
 			end
+
+			if ( not same and Common.remoteBy and not Common.Same(value, values[column]) ) then
+				table.insert(both, GameEditor_FieldLabel(grid.tableName, column).." to "..GameEditor_ValueText(values[column]));
+			end
+		end
+	end
+
+	if ( #both > 0 ) then
+		GameEditor_Notify(format("%s also changed %s. Yours stays until you save or revert.", Common.remoteBy, table.concat(both, ", ")), "error");
+	end
+end
+
+function Common.FollowRemote(tables, getData, request)
+	local editorName, wait;
+	local frame = CreateFrame("Frame");
+	frame:Hide();
+	frame:RegisterEvent("WORLD_TABLE_CHANGED");
+	frame:SetScript("OnEvent", function(self, _, tableName, key, editor)
+		local field = tables[string.lower(tostring(tableName or ""))];
+		local data = field and getData();
+
+		if ( data and tonumber(data[field]) == tonumber(key) ) then
+			editorName, wait = editor, REMOTE_DELAY;
+			self:Show();
+		end
+	end);
+	frame:SetScript("OnUpdate", function(self, elapsed)
+		wait = wait - elapsed;
+
+		if ( wait <= 0 ) then
+			self:Hide();
+
+			if ( getData() ) then
+				request(editorName);
+			end
+		end
+	end);
+end
+
+function Common.WithRemote(editor, func)
+	Common.remoteBy = editor;
+	local ok, err = pcall(func);
+	Common.remoteBy = nil;
+
+	if ( not ok ) then
+		error(err, 0);
+	end
+end
+
+function Common.LoadMergedGrid(grid, values, merged)
+	grid:SetValues(values);
+
+	for column, value in pairs(merged or {}) do
+		if ( grid.rowsByColumn[column] and not Common.Same(value, values[column]) ) then
+			grid:SetValue(column, value, true);
 		end
 	end
 end
@@ -417,7 +477,11 @@ local function SpawnFilter()
 end
 
 for kind in pairs(NOUN) do
-	GameEditor_OnTemplateList(kind, function()
+	GameEditor_OnTemplateList(kind, function(_, entry)
+		if ( entry ) then
+			Common.names[kind][entry] = nil;
+		end
+
 		if ( spawnWindow and spawnWindow.kind == kind and spawnWindow:IsShown() ) then
 			SpawnRefresh(true);
 		end

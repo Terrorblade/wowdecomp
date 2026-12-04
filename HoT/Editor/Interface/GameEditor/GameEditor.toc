@@ -16,6 +16,8 @@ Data\SpellGroups.lua
 Data\CustomizationNames.lua
 GameEditor.lua
 Widgets\PropertyGrid.lua
+Widgets\DbcSync.lua
+Widgets\WorldSync.lua
 Widgets\DbcDocs.lua
 Widgets\WorldRow.lua
 Widgets\TemplateLists.lua

@@ -109,11 +109,11 @@ end
 -- Loading rows into pages -----------------------------------------------------------------------------------
 
 -- Server values into a grid, a new row gets the seed values as edits so Save writes them.
-local function LoadGrid(page, grid, name, values, seed)
-	local keepEdits = page.questIds and page.questIds[name] == Q.id;
-	Common.LoadGrid(grid, values, keepEdits);
-	page.questIds = page.questIds or {};
-	page.questIds[name] = Q.id;
+local shownQuest = {};
+
+local function LoadGrid(grid, name, values, merged, seed)
+	Common.LoadMergedGrid(grid, values, merged);
+	shownQuest[name] = Q.id;
 
 	if ( seed ) then
 		local key = Q.TABLES[name].key;
@@ -122,6 +122,14 @@ local function LoadGrid(page, grid, name, values, seed)
 			if ( column ~= key and grid.rowsByColumn[column] ) then
 				grid:SetValue(column, value, true);
 			end
+		end
+	end
+end
+
+local function AfterRevert(names)
+	for _, name in ipairs(names) do
+		if ( not Editor.EditedRows(name) ) then
+			Q.Reverted(name);
 		end
 	end
 end
@@ -176,9 +184,17 @@ local function BuildTemplatePage(container)
 
 	page.LoadQuest = function(self)
 		if ( Q.IsLoaded("template") ) then
-			LoadGrid(self, self.grid, "template", Q.Row("template"), not Q.RowExists("template") and Q.TakeSeed("template"));
+			local merged = Q.TakeMerged("template");
+			LoadGrid(self.grid, "template", Q.Row("template"), merged and merged[1], not Q.RowExists("template") and Q.TakeSeed("template"));
 			self:UpdateState();
 		end
+	end;
+
+	local baseRevert = page.Revert;
+
+	page.Revert = function(self)
+		baseRevert(self);
+		AfterRevert({ "template" });
 	end;
 
 	return page;
@@ -215,13 +231,36 @@ local function BuildAddonPage(container)
 		saveTooltip = "Save quest_template_addon and the mail sender in quest_mail_sender (Ctrl+S saves every tab)",
 	});
 
-	page.LoadQuest = function(self)
+	local baseRevert = page.Revert;
+
+	page.Revert = function(self)
+		baseRevert(self);
+		AfterRevert({ "addon", "mail" });
+	end;
+
+	page.LoadQuest = function(self, name)
 		if ( not Q.IsLoaded("addon") or not Q.IsLoaded("mail") ) then
 			return;
 		end
 
 		local values = Q.Row("addon");
 		values[MAIL_COLUMN] = tonumber(Q.Row("mail")[MAIL_COLUMN]) or 0;
+		local edits = shownQuest.addon == Q.id and Q.Copy((self.grid:GetChanges())) or {};
+		local merged = { addon = Q.TakeMerged("addon"), mail = Q.TakeMerged("mail") };
+
+		for column in pairs(Q.Copy(edits)) do
+			if ( (column == MAIL_COLUMN and "mail" or "addon") == name ) then
+				edits[column] = nil;
+			end
+		end
+
+		for column, value in pairs(merged.addon and merged.addon[1] or {}) do
+			edits[column] = value;
+		end
+
+		if ( merged.mail ) then
+			edits[MAIL_COLUMN] = merged.mail[1] and tonumber(merged.mail[1][MAIL_COLUMN]) or 0;
+		end
 
 		local seed = not Q.RowExists("addon") and Q.TakeSeed("addon") or nil;
 		local mailSeed = not Q.RowExists("mail") and Q.TakeSeed("mail") or nil;
@@ -231,7 +270,7 @@ local function BuildAddonPage(container)
 			seed[MAIL_COLUMN] = mailSeed[MAIL_COLUMN];
 		end
 
-		LoadGrid(self, self.grid, "addon", values, seed);
+		LoadGrid(self.grid, "addon", values, edits, seed);
 		self:UpdateState();
 	end;
 
@@ -454,12 +493,14 @@ local function BuildTextsPage(container)
 
 		self:RefreshTexts();
 		self:UpdateState();
+		AfterRevert({ "template", "details", "request", "offer" });
 	end;
 
 	page.LoadQuest = function(self, name)
 		for _, spec in ipairs(TEXT_GRIDS) do
 			if ( (not name or name == spec.name) and Q.IsLoaded(spec.name) ) then
-				LoadGrid(self, self.grids[spec.name], spec.name, Q.Row(spec.name), not Q.RowExists(spec.name) and Q.TakeSeed(spec.name));
+				local merged = Q.TakeMerged(spec.name);
+				LoadGrid(self.grids[spec.name], spec.name, Q.Row(spec.name), merged and merged[1], not Q.RowExists(spec.name) and Q.TakeSeed(spec.name));
 			end
 		end
 
@@ -650,14 +691,10 @@ local function CreateGiverList(parent, spec, onChange)
 	end;
 
 	-- Unsaved additions and removals survive a reload, a clean list follows the server.
-	block.Load = function(self, sameQuest)
-		local fresh = Q.ListIds(self.name);
-
-		if ( not sameQuest or not self:HasChanges() ) then
-			self.ids = Q.Copy(fresh);
-		end
-
-		self.snapshot = fresh;
+	block.Load = function(self, merged)
+		self.snapshot = Q.ListIds(self.name);
+		self.ids = merged and Q.ListIds(self.name, merged) or Q.Copy(self.snapshot);
+		shownQuest[self.name] = Q.id;
 		self:Refresh();
 	end;
 
@@ -778,18 +815,16 @@ local function BuildGiversPage(container)
 	page.Revert = function(self)
 		for _, block in ipairs(self.blocks) do
 			block:Revert();
+			AfterRevert({ block.name });
 		end
 
 		self:UpdateState();
 	end;
 
 	page.LoadQuest = function(self, name)
-		self.questIds = self.questIds or {};
-
 		for _, block in ipairs(self.blocks) do
 			if ( (not name or name == block.name) and Q.IsLoaded(block.name) ) then
-				block:Load(self.questIds[block.name] == Q.id);
-				self.questIds[block.name] = Q.id;
+				block:Load(Q.TakeMerged(block.name));
 			end
 		end
 
@@ -944,6 +979,40 @@ function Editor.HasChanges()
 	end
 
 	return false;
+end
+
+local function EditedGridRow(grid, name)
+	return grid:HasChanges() and { Q.TableRow(name, grid:GetValues()) } or nil;
+end
+
+function Editor.EditedRows(name)
+	if ( not frame or not Q.id or not Q.IsLoaded(name) or shownQuest[name == "mail" and "addon" or name] ~= Q.id ) then
+		return nil;
+	end
+
+	if ( name == "template" ) then
+		return EditedGridRow(pages[TEMPLATE].grid, name);
+	elseif ( name == "addon" ) then
+		for column in pairs((pages[ADDON].grid:GetChanges())) do
+			if ( column ~= MAIL_COLUMN ) then
+				return EditedGridRow(pages[ADDON].grid, name);
+			end
+		end
+	elseif ( name == "mail" ) then
+		local changes = pages[ADDON].grid:GetChanges();
+
+		if ( changes[MAIL_COLUMN] ~= nil ) then
+			return (tonumber(changes[MAIL_COLUMN]) or 0) ~= 0 and EditedGridRow(pages[ADDON].grid, name) or {};
+		end
+	elseif ( Q.TABLES[name].list ) then
+		for _, block in ipairs(pages[GIVERS].blocks) do
+			if ( block.name == name and block:HasChanges() ) then
+				return Q.ListRows(block.ids);
+			end
+		end
+	else
+		return EditedGridRow(pages[TEXTS].grids[name], name);
+	end
 end
 
 function Editor.SaveAll()

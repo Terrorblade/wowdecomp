@@ -18,9 +18,12 @@ local function Format(kind, row)
 	return text;
 end
 
-local function Notify(kind)
+local ROW_TABLES = { creature_template = "creature", gameobject_template = "gameobject", item_template = "item", quest_template = "quest" };
+local rowRequests = {};
+
+local function Notify(kind, entry)
 	for _, listener in ipairs(listeners[kind] or {}) do
-		local ok, err = pcall(listener, kind);
+		local ok, err = pcall(listener, kind, entry);
 
 		if ( not ok ) then
 			GameEditor_Print("Template list "..kind..": "..tostring(err), 1, 0.3, 0.3);
@@ -121,7 +124,7 @@ function GameEditor_TemplateListPut(kind, entry, name, fields)
 	item.lower = nil;
 end
 
--- listener(kind) runs when a list finished loading.
+-- listener(kind, entry) runs when a list finished loading, entry is set when another editor changed just that template.
 function GameEditor_OnTemplateList(kind, listener)
 	listeners[kind] = listeners[kind] or {};
 	table.insert(listeners[kind], listener);
@@ -133,8 +136,39 @@ for _, kind in ipairs({ "creature", "gameobject", "item", "quest" }) do
 	end;
 end
 
+local function OnChanged(tableName, entry)
+	local kind = ROW_TABLES[string.lower(tostring(tableName or ""))];
+	entry = tonumber(entry);
+
+	if ( kind and entry and GameEditor_TemplateListLoaded(kind) ) then
+		local ok, requestId = pcall(TemplateSearch_Query, kind, format("%.0f", entry), 20);
+
+		if ( ok and tonumber(requestId) ) then
+			rowRequests[tonumber(requestId)] = entry;
+		end
+	end
+end
+
+local function OnRowResults(kind, entry)
+	local data = TemplateSearch_GetResults(kind);
+
+	for _, row in ipairs(data and data.rows or {}) do
+		if ( row.entry == entry ) then
+			GameEditor_TemplateListPut(kind, entry, row.name, row);
+			Notify(kind, entry);
+		end
+	end
+end
+
 local function OnResults(kind, requestId)
 	local list = lists[kind];
+	local entry = rowRequests[tonumber(requestId) or 0];
+
+	if ( entry ) then
+		rowRequests[tonumber(requestId)] = nil;
+		OnRowResults(kind, entry);
+		return;
+	end
 
 	if ( not list or not list.requestId or list.requestId ~= tonumber(requestId) ) then
 		return;
@@ -167,8 +201,13 @@ end
 
 local frame = CreateFrame("Frame", "GameEditorTemplateLists");
 frame:RegisterEvent("EDITOR_TEMPLATE_RESULTS");
-frame:SetScript("OnEvent", function(_, _, kind, requestId)
-	OnResults(kind, requestId);
+frame:RegisterEvent("WORLD_TABLE_CHANGED");
+frame:SetScript("OnEvent", function(_, event, ...)
+	if ( event == "WORLD_TABLE_CHANGED" ) then
+		OnChanged(...);
+	else
+		OnResults(...);
+	end
 end);
 frame:SetScript("OnUpdate", function()
 	local now = GetTime();

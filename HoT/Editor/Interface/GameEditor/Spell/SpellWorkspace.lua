@@ -187,7 +187,11 @@ local function TabTooltip(doc)
 	end
 
 	if ( doc.remoteChanged ) then
-		table.insert(lines, "|cffff8040changed elsewhere|r");
+		table.insert(lines, format("|cffff8040%s changed the same fields|r", GameEditor_RemoteName(doc)));
+
+		for _, line in ipairs(GameEditor_ConflictLines(SE.TABLE, doc)) do
+			table.insert(lines, "|cffff8040"..line.."|r");
+		end
 	end
 
 	if ( #lines == 1 ) then
@@ -557,7 +561,7 @@ local function RefreshHeader()
 	end
 
 	if ( cur.remoteChanged ) then
-		state = state.."  |cffff8040changed elsewhere|r";
+		state = state..format("  |cffff8040%s changed the same fields|r", GameEditor_RemoteName(cur));
 	end
 
 	header.state:SetText(state);

@@ -42,10 +42,6 @@ end
 
 -- Small helpers -------------------------------------------------------------------------------------------
 
-local function IsOk(value)
-	return value == 1 or value == true;
-end
-
 function Q.Copy(source)
 	local copy = {};
 
@@ -136,7 +132,12 @@ function Q.MetaOf(id)
 	return Q.meta[id] or (row and { level = row.maxLevel, minLevel = row.minLevel, info = row.type, sort = Q.Signed(row.displayId) }) or nil;
 end
 
-GameEditor_OnTemplateList("quest", function()
+GameEditor_OnTemplateList("quest", function(_, entry)
+	if ( entry ) then
+		Q.names[entry] = nil;
+		Q.meta[entry] = nil;
+	end
+
 	local items = GameEditor_TemplateList("quest");
 	local last = items[#items];
 
@@ -332,17 +333,43 @@ end
 
 ResetState();
 
+local OnRows, OnResult;
+
+Q.sync = GameEditor_CreateWorldSync({
+	open = function(_, key) return Q.id == key; end,
+	rows = function(tableName, key)
+		local info = byTable[tableName];
+
+		if ( info and Q.id == key and Q.state[info.name].loaded and Q.Editor ) then
+			return Q.Editor.EditedRows(info.name);
+		end
+	end,
+	onRows = function(...) OnRows(...); end,
+	onResult = function(...) OnResult(...); end,
+});
+
 function Q.Query(name)
 	local info = Q.TABLES[name];
 	local state = Q.state[name];
 
-	if ( not Q.id or not WorldTable_Query ) then
+	if ( not Q.id ) then
 		return;
 	end
 
-	state.loading = true;
 	state.error = nil;
-	pcall(WorldTable_Query, info.table, Q.id);
+	state.loading = Q.sync:Query(info.table, Q.id);
+end
+
+function Q.Reverted(name)
+	if ( Q.id ) then
+		Q.sync:Reverted(Q.TABLES[name].table, Q.id);
+	end
+end
+
+function Q.TakeMerged(name)
+	local merged = Q.state[name].merged;
+	Q.state[name].merged = nil;
+	return merged;
 end
 
 function Q.QueryAll()
@@ -394,10 +421,10 @@ function Q.Row(name)
 	return Q.Defaults(name);
 end
 
-function Q.ListIds(name)
+function Q.ListIds(name, rows)
 	local ids = {};
 
-	for _, row in ipairs(Q.state[name].rows) do
+	for _, row in ipairs(rows or Q.state[name].rows) do
 		table.insert(ids, tonumber(row.id) or 0);
 	end
 
@@ -425,19 +452,30 @@ function Q.IsLoading()
 	return false;
 end
 
+function Q.SentColumns(name)
+	local columns = {};
+
+	for _, column in ipairs(Q.state[name].columns) do
+		if ( not Q.TABLES[name].list or column.name == "id" or column.name == "quest" ) then
+			table.insert(columns, { name = column.name, type = column.type });
+		end
+	end
+
+	return columns;
+end
+
 local function Send(name, rows)
 	local info = Q.TABLES[name];
 	local state = Q.state[name];
 
-	if ( not Q.id or not WorldTable_Save ) then
-		GameEditor_Notify("Saving quests needs WorldTable_Save in this client build", "error");
-		return false;
+	local ok, message = false, "no quest is open";
+
+	if ( Q.id ) then
+		ok, message = Q.sync:Save(info.table, Q.id, Q.SentColumns(name), rows);
 	end
 
-	local ok, sent = pcall(WorldTable_Save, info.table, Q.id, rows);
-
-	if ( not ok or not sent ) then
-		GameEditor_Notify(format("Could not send %s: %s", info.table, tostring(ok and "bad rows" or sent)), "error");
+	if ( not ok ) then
+		GameEditor_Notify(format("Could not send %s: %s", info.table, tostring(message or "bad rows")), "error");
 		return false;
 	end
 
@@ -446,16 +484,9 @@ local function Send(name, rows)
 	return true;
 end
 
--- Writes one row made of the table columns, values the table does not have are left out.
-function Q.SaveRow(name, values)
+function Q.TableRow(name, values)
 	local info = Q.TABLES[name];
 	local state = Q.state[name];
-
-	if ( not state.loaded ) then
-		GameEditor_Notify(info.table.." is not loaded yet", "info");
-		return false;
-	end
-
 	local row = {};
 
 	for _, column in ipairs(state.columns) do
@@ -469,7 +500,17 @@ function Q.SaveRow(name, values)
 	end
 
 	row[info.key] = Q.id;
-	return Send(name, { row });
+	return row;
+end
+
+-- Writes one row made of the table columns, values the table does not have are left out.
+function Q.SaveRow(name, values)
+	if ( not Q.state[name].loaded ) then
+		GameEditor_Notify(Q.TABLES[name].table.." is not loaded yet", "info");
+		return false;
+	end
+
+	return Send(name, { Q.TableRow(name, values) });
 end
 
 function Q.DeleteRows(name)
@@ -480,22 +521,24 @@ function Q.DeleteRows(name)
 	return Send(name, {});
 end
 
--- Replaces the giver list of a relation table with these ids.
-function Q.SaveList(name, ids)
-	local info = Q.TABLES[name];
-
-	if ( not Q.state[name].loaded ) then
-		GameEditor_Notify(info.table.." is not loaded yet", "info");
-		return false;
-	end
-
+function Q.ListRows(ids)
 	local rows = {};
 
 	for _, id in ipairs(ids) do
 		table.insert(rows, { id = id, quest = Q.id });
 	end
 
-	return Send(name, rows);
+	return rows;
+end
+
+-- Replaces the giver list of a relation table with these ids.
+function Q.SaveList(name, ids)
+	if ( not Q.state[name].loaded ) then
+		GameEditor_Notify(Q.TABLES[name].table.." is not loaded yet", "info");
+		return false;
+	end
+
+	return Send(name, Q.ListRows(ids));
 end
 
 -- Opening quests ------------------------------------------------------------------------------------------------
@@ -553,7 +596,7 @@ local probe;
 function Q.FindFreeId(start, callback)
 	start = tonumber(start);
 
-	if ( not start or start <= 0 or not WorldTable_Query ) then
+	if ( not start or start <= 0 ) then
 		callback(nil);
 		return;
 	end
@@ -563,16 +606,15 @@ function Q.FindFreeId(start, callback)
 	end
 
 	probe = { id = start, tries = 0, callback = callback };
-	pcall(WorldTable_Query, "quest_template", start);
+	Q.sync:Query("quest_template", start);
 end
 
-local function OnProbeRows(key)
+local function OnProbeRows(key, data)
 	if ( not probe or probe.id ~= key ) then
 		return;
 	end
 
-	local ok, data = pcall(WorldTable_GetRows, "quest_template", key);
-	local exists = ok and type(data) == "table" and data.rows and #data.rows > 0;
+	local exists = data and data.rows and #data.rows > 0;
 
 	if ( not exists ) then
 		local callback = probe.callback;
@@ -597,17 +639,16 @@ local function OnProbeRows(key)
 		probe.id = probe.id + 1;
 	end
 
-	pcall(WorldTable_Query, "quest_template", probe.id);
+	Q.sync:Query("quest_template", probe.id);
 end
 
 -- Server replies ------------------------------------------------------------------------------------------------
 
-local function OnRows(tableName, key, ok, message)
-	key = tonumber(key);
-	local info = byTable[string.lower(tostring(tableName or ""))];
+OnRows = function(tableName, key, data, rows, message, merged)
+	local info = byTable[tableName];
 
 	if ( info and info.name == "template" ) then
-		OnProbeRows(key);
+		OnProbeRows(key, data);
 	end
 
 	if ( not info or not Q.id or key ~= Q.id ) then
@@ -617,21 +658,17 @@ local function OnRows(tableName, key, ok, message)
 	local state = Q.state[info.name];
 	state.loading = false;
 
-	if ( ok ~= nil and not IsOk(ok) ) then
-		state.error = (message and message ~= "") and message or "the server could not read the rows";
+	if ( not data ) then
+		state.error = message;
 		GameEditor_Notify(info.table..": "..state.error, "error");
 		Q.Fire("STATE");
 		return;
-	end
-
-	local okRows, data = pcall(WorldTable_GetRows, info.table, Q.id);
-
-	if ( not okRows or type(data) ~= "table" ) then
-		state.error = "the server sent no rows";
+	elseif ( not rows ) then
 		Q.Fire("STATE");
 		return;
 	end
 
+	state.merged = merged and rows or nil;
 	state.rows = data.rows or {};
 	state.columns = data.columns or {};
 	state.loaded = true;
@@ -646,9 +683,8 @@ local function OnRows(tableName, key, ok, message)
 	Q.Fire("STATE");
 end
 
-local function OnResult(ok, tableName, key, message)
-	key = tonumber(key);
-	local info = byTable[string.lower(tostring(tableName or ""))];
+OnResult = function(ok, tableName, key)
+	local info = byTable[tableName];
 
 	if ( not info or not Q.id or key ~= Q.id ) then
 		return;
@@ -656,7 +692,7 @@ local function OnResult(ok, tableName, key, message)
 
 	Q.state[info.name].saving = false;
 
-	if ( IsOk(ok) ) then
+	if ( ok ) then
 		Q.Query(info.name);
 		Q.Fire("SAVED", info.name);
 	end
@@ -665,15 +701,9 @@ local function OnResult(ok, tableName, key, message)
 end
 
 local events = CreateFrame("Frame", "GameEditorQuestEvents");
-events:RegisterEvent("WORLD_TABLE_ROWS");
-events:RegisterEvent("WORLD_TABLE_RESULT");
 events:RegisterEvent("EDITOR_TEMPLATE_RESULTS");
 events:SetScript("OnEvent", function(_, event, ...)
-	if ( event == "WORLD_TABLE_ROWS" ) then
-		OnRows(...);
-	elseif ( event == "WORLD_TABLE_RESULT" ) then
-		OnResult(...);
-	elseif ( event == "EDITOR_TEMPLATE_RESULTS" ) then
+	if ( event == "EDITOR_TEMPLATE_RESULTS" ) then
 		local kind, requestId = ...;
 
 		if ( lookups[kind] ) then

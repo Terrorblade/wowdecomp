@@ -11,6 +11,7 @@ local INT_HIGH = 2147483647;
 local Num = SE.Number;
 
 local store = GameEditor_CreateDbcDocs("Spell skills", { [TABLE] = true });
+store.queryRows = true;
 SE.skillStore = store;
 
 local ACQUIRE_METHODS = {
@@ -667,6 +668,12 @@ local function BuildSkills(parent)
 	frame:SetScript("OnShow", Refresh);
 	return frame;
 end
+
+store.onMoved = function(doc, oldId)
+	if ( selectedId == oldId ) then
+		selectedId = doc.id;
+	end
+end;
 
 store:OnChanged(function()
 	SE.QueueRefresh();

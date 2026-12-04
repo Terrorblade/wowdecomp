@@ -23,7 +23,6 @@ local LOCALES = { "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU"
 local frame, body, empty, header, tabs, icon;
 local pages = {};
 local localeEditor;
-local loadedEntry;
 local RefreshHeader;
 
 I.HELP = table.concat({
@@ -189,8 +188,19 @@ local function BuildTemplatePage(container, index)
 		end
 	end;
 
-	page.LoadItem = function(self, values, keepEdits, seed)
-		Common.LoadGrid(self.grid, values, keepEdits);
+	local baseRevert = page.Revert;
+
+	page.Revert = function(self)
+		baseRevert(self);
+		local _, count = TemplateChanges();
+
+		if ( count == 0 ) then
+			I.sync:Reverted(I.TEMPLATE, I.entry);
+		end
+	end;
+
+	page.LoadItem = function(self, values, merged, seed)
+		Common.LoadMergedGrid(self.grid, values, merged);
 
 		for column, value in pairs(seed or {}) do
 			if ( column ~= "entry" and self.grid.rowsByColumn[column] ) then
@@ -210,14 +220,14 @@ local function LoadTemplatePages()
 	end
 
 	local values = I.Row();
-	local keepEdits = loadedEntry == I.entry;
+	local merged = I.template.merged;
 	local seed = not I.RowExists() and I.TakeSeed() or nil;
-	loadedEntry = I.entry;
+	I.template.merged = nil;
 
-	FollowClass(seed and seed.class or values.class);
+	FollowClass(merged and merged.class or seed and seed.class or values.class);
 
 	for index = 1, #TABS do
-		pages[index]:LoadItem(values, keepEdits, seed);
+		pages[index]:LoadItem(values, merged, seed);
 	end
 
 	UpdateDirty();
@@ -455,6 +465,22 @@ function Editor.HasChanges()
 	return count > 0 or localeEditor:HasChanges();
 end
 
+function Editor.EditedRow()
+	if ( not frame or not pages[1] ) then
+		return nil;
+	end
+
+	local _, count = TemplateChanges();
+
+	if ( count == 0 ) then
+		return nil;
+	end
+
+	local row = CurrentValues();
+	row.entry = I.entry;
+	return row;
+end
+
 function Editor.SaveAll()
 	if ( not I.entry ) then
 		GameEditor_Notify("Open an item first", "info");
@@ -548,7 +574,6 @@ I.On("OPENED", function(entry)
 		return;
 	end
 
-	loadedEntry = nil;
 	localeEditor:SetKey(entry);
 	Editor.Refresh();
 end);

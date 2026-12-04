@@ -387,7 +387,7 @@ local function BuildWhole(section)
 	FollowSelection(section, section.editor);
 	section.editor:SetKey(I.WHOLE_KEY);
 
-	view.Reload = function() section.editor:Reload(); end;
+	view.Reload = function() section.editor:Reload(true); end;
 	return view;
 end
 
@@ -436,7 +436,7 @@ local function BuildKeyed(section)
 	FollowSelection(section, section.editor);
 	section.editor:SetKey(items[1] and items[1].value);
 
-	view.Reload = function() section.editor:Reload(); end;
+	view.Reload = function() section.editor:Reload(true); end;
 	return view;
 end
 
@@ -927,7 +927,7 @@ local function BuildParent(section)
 
 		for _, editor in ipairs(Editors(section)) do
 			if ( editor.key ~= nil ) then
-				editor:Reload();
+				editor:Reload(true);
 			end
 		end
 	end;

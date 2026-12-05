@@ -53,6 +53,8 @@ static void (*s_eventPollProc)();
 
 static int32_t s_sdlInitialized;
 
+static int32_t s_textEntry;
+
 static float s_relativeRemainder[2];
 
 // Characters from one SDL_TEXTINPUT that did not fit in the 16 entry queue (which drops its oldest entry when full).
@@ -671,8 +673,7 @@ void OsInputInitialize() {
         s_sdlInitialized = 1;
     }
 
-    // OS_INPUT_CHAR comes from SDL_TEXTINPUT, so text input is always on (see OsIME.cpp).
-    SDL_StartTextInput();
+    OsInputSyncTextInput();
 
     // There is no system mouse speed to read or change (SPI_GETMOUSESPEED); 10 is the Windows default. The speed
     // scales relative mouse motion instead.
@@ -1096,6 +1097,21 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
 }
 
 void OsInputEnableSecureMode(int32_t enable) {
+}
+
+void OsInputSyncTextInput() {
+    if (s_textEntry) {
+        if (!SDL_IsTextInputActive()) {
+            SDL_StartTextInput();
+        }
+    } else if (SDL_IsTextInputActive()) {
+        SDL_StopTextInput();
+    }
+}
+
+void OsInputSetTextEntry(int32_t enable) {
+    s_textEntry = enable;
+    OsInputSyncTextInput();
 }
 
 #endif

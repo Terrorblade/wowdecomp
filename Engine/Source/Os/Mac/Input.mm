@@ -702,3 +702,6 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
 
 void OsInputEnableSecureMode(int32_t enable) {
 }
+
+void OsInputSetTextEntry(int32_t enable) {
+}

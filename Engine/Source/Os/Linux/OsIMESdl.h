@@ -10,4 +10,6 @@
 // caller must not also post the text as OS_INPUT_CHAR.
 int32_t OsIMEProcessSdlEvent(const SDL_Event* event);
 
+void OsInputSyncTextInput();
+
 #endif

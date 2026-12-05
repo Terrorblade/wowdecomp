@@ -11,8 +11,8 @@
 // The IME lives outside the client on Linux (IBus, fcitx, ...) and SDL only reports its preedit text (TEXTEDITING),
 // the cursor/selection inside it, and the committed text (TEXTINPUT). There is no conversion mode or candidate list
 // API, so those functions report "not available" like the Windows ones do without an input context; the IME shows
-// its own candidate window. Text input stays on all the time because OS_INPUT_CHAR also comes from TEXTINPUT; while
-// no edit box has enabled the IME, composition is not reported and committed text arrives as characters.
+// its own candidate window. Text input is only on while an edit box has focus. While no edit box has enabled the IME,
+// composition is not reported and committed text arrives as characters.
 
 static uint32_t s_enableCount;
 
@@ -158,9 +158,7 @@ void OsIMEEnable(int32_t enable) {
 }
 
 void OsIMESync() {
-    if (!SDL_IsTextInputActive()) {
-        SDL_StartTextInput();
-    }
+    OsInputSyncTextInput();
 }
 
 void OsIMESetLanguageMode(int32_t native) {
@@ -172,7 +170,7 @@ void OsIMEInitialize() {
     s_compositionResult[0] = '\0';
 
     SDL_SetHint(SDL_HINT_IME_SUPPORT_EXTENDED_TEXT, "1");
-    SDL_StartTextInput();
+    OsInputSyncTextInput();
 }
 
 void OsIMEDestroy() {

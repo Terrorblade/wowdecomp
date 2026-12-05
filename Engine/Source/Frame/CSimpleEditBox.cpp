@@ -259,6 +259,8 @@ CSimpleEditBox::~CSimpleEditBox() {
 
 // INLINED
 void CSimpleEditBox::OnFocusChange(bool focus, bool runScript) {
+    OsInputSetTextEntry(focus);
+
     if (focus) {
         if (this->m_editBoxFlags & 0x8) {
             OsInputEnableSecureMode(1);

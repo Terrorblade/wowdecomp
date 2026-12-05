@@ -11,6 +11,7 @@
 #include "HoT/Net/Packet.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WoW/Source/Object/ObjectClient/Bag_C.h"
 #include "WoW/Source/Object/ObjectClient/Item_C.h"
@@ -108,6 +109,26 @@ static int32_t Script_GetSpellNameById(lua_State* L) {
     }
 
     return 2;
+}
+
+static int32_t Script_GetSpellRecastTime(lua_State* L) {
+    SpellRec spell;
+    int32_t recast = 0;
+
+    if (lua_isnumber(L, 1) && g_spellDB.GetRecord(static_cast<int32_t>(lua_tonumber(L, 1)), &spell) && !(spell.m_attributesExF & SPELL_ATTR6_NO_COOLDOWN_ON_TOOLTIP)) {
+        int32_t recovery = spell.m_recoveryTime;
+        int32_t categoryRecovery = spell.m_categoryRecoveryTime;
+        Spell_C_ModifySpellValue(&spell, recovery, SPELLMOD_COOLDOWN);
+        Spell_C_ModifyCategoryRecovery(categoryRecovery, &spell, 0);
+        recast = recovery > categoryRecovery ? recovery : categoryRecovery;
+
+        if (recast < 0) {
+            recast = 0;
+        }
+    }
+
+    lua_pushnumber(L, recast);
+    return 1;
 }
 
 static int32_t Script_GetCurrentMapId(lua_State* L) {
@@ -415,6 +436,7 @@ class BuiltinsModule : public Module {
         Lua::RegisterFunction("GetShapeshiftFormID", Script_GetShapeshiftFormID);
         Lua::RegisterFunction("GetSpellDescription", Script_GetSpellDescription);
         Lua::RegisterFunction("GetSpellNameById", Script_GetSpellNameById);
+        Lua::RegisterFunction("GetSpellRecastTime", Script_GetSpellRecastTime);
         Lua::RegisterFunction("GetMapNameById", Script_GetMapNameById);
         Lua::RegisterFunction("GetCurrentMapId", Script_GetCurrentMapId);
         Lua::RegisterFunction("GetGemSpellInfo", Script_GetGemSpellInfo);

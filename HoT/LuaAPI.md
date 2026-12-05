@@ -21,6 +21,7 @@ This document lists the Lua functions and events that the HoT client adds to the
 | `GetShapeshiftFormID()` | number | Current shapeshift form id, or 0 if none. |
 | `GetSpellDescription(spellId)` | string or nil | The spell's tooltip description with all `$` tokens resolved. nil if the spell does not exist. |
 | `GetSpellNameById(spellId)` | name, subtext | Spell name and rank or subtext. nil, nil if the spell does not exist. |
+| `GetSpellRecastTime(spellId)` | ms | The cooldown the spell tooltip shows, in milliseconds: the larger of the spell and category cooldowns after the player's cooldown spell mods. 0 when the spell has none, hides it from tooltips, or does not exist. |
 | `GetMapNameById(mapId)` | string or nil | Map name from Map.dbc. |
 | `GetCurrentMapId()` | number | Id of the current map. |
 | `GetGemSpellInfo(itemId)` | resolved, spellId, icon | See below. |

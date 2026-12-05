@@ -104,6 +104,7 @@ struct WhoSortField {
 
 // HoT: the stock client kept 50 who results
 constexpr uint32_t MAX_WHO_RESULTS = 1000;
+constexpr int32_t WHO_NO_MAX_LEVEL = 0x7FFFFFFF;
 
 class FriendList {
     public:

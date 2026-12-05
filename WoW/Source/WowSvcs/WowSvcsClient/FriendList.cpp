@@ -602,7 +602,7 @@ void FriendList::SendWho(const char* filter) {
     }
 
     int32_t minLevel = 0;
-    int32_t maxLevel = 100;
+    int32_t maxLevel = WHO_NO_MAX_LEVEL;
     int32_t raceMask = -1;
     int32_t classMask = -1;
     uint32_t zoneCount = 0;
@@ -718,7 +718,7 @@ void FriendList::SendWho(const char* filter) {
 
                                     if (*next == '-') {
                                         next++;
-                                        maxLevel = 100;
+                                        maxLevel = WHO_NO_MAX_LEVEL;
                                     }
                                 } else if (word[0] == '-') {
                                     next = &word[1];
@@ -764,7 +764,8 @@ void FriendList::SendWho(const char* filter) {
     msg.Put(static_cast<uint32_t>(CMSG_WHO));
     msg.Put(static_cast<uint32_t>(minLevel));
     this->m_whoMinLevel = minLevel;
-    msg.Put(static_cast<uint32_t>(maxLevel));
+    // HoT: 100 means no maximum; a typed maximum is flagged so the server can tell them apart
+    msg.Put(maxLevel == WHO_NO_MAX_LEVEL ? 100u : static_cast<uint32_t>(maxLevel) | 0x80000000u);
     this->m_whoMaxLevel = maxLevel;
     msg.PutString(name);
     strcpy(this->m_whoName, name);

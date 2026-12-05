@@ -1431,7 +1431,8 @@ class ProfilerModule : public Module {
     void OnInitializeGlobal() override {
         s_mainThread = Platform::CurrentThreadId();
 
-        Hotkeys::Register("profilerToggleKey", "Key that opens and closes the graphics profiler, NONE turns it off", "F11", Toggle);
+        Hotkeys::RegisterBinding("GRAPHICSPROFILER", "Toggle Graphics Profiler", "F11", "GraphicsProfiler_Toggle()");
+        Hotkeys::RegisterGlueKey("profilerToggleKey", "Key that opens and closes the graphics profiler on the login and character screens, NONE turns it off. In the world it is a key binding.", "F11", Toggle);
         CVars::Register("profilerGpuTiming", "Time the main render passes on the GPU with D3D9 timestamp queries while the graphics profiler is open", "1", OnGpuTimingChanged);
         CVars::Register("profilerInterval", "Seconds of frames the graphics profiler averages before it refreshes", "0.5", OnIntervalChanged);
         CVars::Register("profilerHitchMs", "Frames at least this long are captured as hitches with a full zone breakdown, 0 turns capture off", "50", OnHitchChanged);

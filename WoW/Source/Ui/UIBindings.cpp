@@ -7,6 +7,7 @@
 #include <typeinfo>
 #include "WoW/Source/Ui/UIBindings.h"
 #include "Controller/Controller.h"
+#include "HoT/Core/Hotkeys.h"
 #include "HoT/Editor/Mode.h"
 #include "HoT/Spells/ActionRepeat.h"
 #include "Engine/Source/Base/ConvertUTF.h"
@@ -491,6 +492,7 @@ void CGUIBindings::LoadBindings() {
         }
     }
 
+    HoT::Hotkeys::AddDefaultBindings();
     HoT::Editor::Mode::AddDefaultBindings();
 
     s_loadPendingMask = 6;

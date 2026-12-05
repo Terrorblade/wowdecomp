@@ -1,15 +1,21 @@
 #ifndef HOT_CORE_HOTKEYS_H
 #define HOT_CORE_HOTKEYS_H
 
+class CStatus;
+
 namespace HoT::Hotkeys {
 
 using PressFn = void (*)();
 
-// Archived CVar naming a function key ("F11", "NONE" turns it off), seen before the UI and bindings in glue and game.
-void Register(const char* cvar, const char* help, const char* defaultKey, PressFn onPress);
+void RegisterBinding(const char* command, const char* label, const char* defaultKey, const char* script);
 
-// Starts listening once an event context exists.
+void RegisterGlueKey(const char* cvar, const char* help, const char* defaultKey, PressFn onPress);
+
 void Install();
+
+void LoadBindingCommands(CStatus* status);
+
+void AddDefaultBindings();
 
 }
 

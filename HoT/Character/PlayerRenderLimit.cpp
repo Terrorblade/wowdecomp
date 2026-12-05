@@ -8,6 +8,7 @@
 #include "HoT/Core/Hotkeys.h"
 #include "HoT/Core/Log.h"
 #include "HoT/Core/Modules.h"
+#include "HoT/Lua/Script.h"
 #include "HoT/Profiler/Profiler.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Os/TimeManager.h"
@@ -309,7 +310,6 @@ static void Evaluate(uint32_t now) {
     ReleaseStale(now);
 }
 
-// F10 lifts the limit for this session, hidden players come back on their next update.
 static void ToggleUnlimited() {
     s_unlimited = !s_unlimited;
     s_hidden.clear();
@@ -321,6 +321,12 @@ static void ToggleUnlimited() {
     } else {
         Chat::Print("Player render limit on, at most %d other players are drawn.", s_limit);
     }
+}
+
+static int32_t Script_Toggle(lua_State* L) {
+    ToggleUnlimited();
+
+    return 0;
 }
 
 static void Tick() {
@@ -349,7 +355,9 @@ class PlayerRenderLimitModule : public Module {
 
     void OnInitializeGlobal() override {
         CVars::Register("playerRenderLimit", "Most other players drawn at once. Party, raid, friends and guild members are kept first, then the nearest. Clamped to 20 through 100.", "100", OnLimitChanged);
-        Hotkeys::Register("playerRenderLimitToggleKey", "Key that turns the player render limit off and back on for this session, NONE turns it off", "F10", ToggleUnlimited);
+        CVars::RegisterHidden("playerRenderLimitToggleKey", "Unused, the player render limit toggle is a key binding", "F10", nullptr);
+        Hotkeys::RegisterBinding("PLAYERRENDERLIMIT", "Toggle Player Render Limit", "F10", "PlayerRenderLimit_Toggle()");
+        Lua::RegisterFunction("PlayerRenderLimit_Toggle", Script_Toggle, Lua::State::Game);
     }
 
     void OnEnterWorld() override {

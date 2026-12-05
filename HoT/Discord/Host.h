@@ -7,7 +7,8 @@ namespace HoT::Discord::Host {
 // The DiscordCreate export of the SDK library, nullptr while it cannot be loaded.
 void* LoadCreateFunction();
 
-// Core::Create with default flags relaunches the game through Discord when it is not running, so look for it first.
+// Skips the Core::Create attempt while no Discord client is running. Create must still use NoRequireDiscord, since the
+// default flags end the game whenever Discord is half up, which happens while it is closing or still starting.
 bool IsDiscordRunning();
 
 }

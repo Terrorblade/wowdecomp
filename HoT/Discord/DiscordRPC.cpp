@@ -98,7 +98,7 @@ class Client {
     private:
     bool TryConnect() {
         discord::Core* core = nullptr;
-        discord::Result result = discord::Core::Create(CLIENT_ID, DiscordCreateFlags_Default, &core);
+        discord::Result result = discord::Core::Create(CLIENT_ID, DiscordCreateFlags_NoRequireDiscord, &core);
 
         if (!core || result != discord::Result::Ok) {
             return false;
@@ -157,6 +157,7 @@ class Client {
 
             if (m_core->RunCallbacks() != discord::Result::Ok) {
                 Disconnect();
+                nextDetect = Clock::now() + DETECT_INTERVAL;
                 continue;
             }
 

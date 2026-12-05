@@ -201,6 +201,35 @@ void WowConnectionNet::PlatformAdd(WowConnection* connection) {
     int noDelay = 1;
     setsockopt(connection->m_sock, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
 
+#if defined(TCP_USER_TIMEOUT)
+    uint32_t userTimeout = 30000;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_USER_TIMEOUT, &userTimeout, sizeof(userTimeout));
+#elif defined(TCP_RXT_CONNDROPTIME)
+    int rxtConnDropTime = 30;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_RXT_CONNDROPTIME, &rxtConnDropTime, sizeof(rxtConnDropTime));
+#endif
+
+    int keepAlive = 1;
+    setsockopt(connection->m_sock, SOL_SOCKET, SO_KEEPALIVE, &keepAlive, sizeof(keepAlive));
+
+#if defined(TCP_KEEPIDLE)
+    int keepIdle = 30;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_KEEPIDLE, &keepIdle, sizeof(keepIdle));
+#elif defined(TCP_KEEPALIVE)
+    int keepIdle = 30;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_KEEPALIVE, &keepIdle, sizeof(keepIdle));
+#endif
+
+#if defined(TCP_KEEPINTVL)
+    int keepIntvl = 10;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_KEEPINTVL, &keepIntvl, sizeof(keepIntvl));
+#endif
+
+#if defined(TCP_KEEPCNT)
+    int keepCnt = 3;
+    setsockopt(connection->m_sock, IPPROTO_TCP, TCP_KEEPCNT, &keepCnt, sizeof(keepCnt));
+#endif
+
     SetWake(this->m_event);
 }
 

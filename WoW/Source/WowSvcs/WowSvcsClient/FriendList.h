@@ -102,6 +102,9 @@ struct WhoSortField {
     /* 0004 */ int32_t m_reverse;
 };
 
+// HoT: the stock client kept 50 who results
+constexpr uint32_t MAX_WHO_RESULTS = 1000;
+
 class FriendList {
     public:
     static void __stdcall AddFriend(const char* name, const char* note);
@@ -109,7 +112,7 @@ class FriendList {
     static WhoSortField s_whoSort[NUM_WHO_SORT_TYPES];
     static uint32_t s_numWhoResults;
     static uint32_t s_totalWhoResults;
-    static WhoResult s_whoResults[50];
+    static WhoResult s_whoResults[MAX_WHO_RESULTS];
     static int32_t s_whoToUI;
 
     /* 0000 */ FriendInfo m_friends[100];

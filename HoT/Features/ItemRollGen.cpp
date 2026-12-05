@@ -519,11 +519,11 @@ class Replay {
 
     float ItemLevelNorm() const {
         float hardMax = static_cast<float>(this->m_config.m_hardMaxItemLevel);
-        return std::clamp(static_cast<float>(this->m_work.m_itemLevel - 20) / (hardMax - 20.0f), 0.0f, 1.0f);
+        return std::clamp((static_cast<float>(this->m_work.m_itemLevel) - 20.0f) / (hardMax - 20.0f), 0.0f, 1.0f);
     }
 
     float ItemLevelNormUnsigned() const {
-        return std::clamp(static_cast<float>(this->m_work.m_itemLevel - 20) / static_cast<float>(this->m_config.m_hardMaxItemLevel - 20), 0.0f, 1.0f);
+        return std::clamp((static_cast<float>(this->m_work.m_itemLevel) - 20.0f) / static_cast<float>(this->m_config.m_hardMaxItemLevel - 20), 0.0f, 1.0f);
     }
 
     float SpecialStatScaling(uint32_t stat, int32_t statGroupId, float value, uint32_t statIndex, float legendaryMod) const {

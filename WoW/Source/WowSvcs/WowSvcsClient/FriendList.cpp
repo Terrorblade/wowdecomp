@@ -40,7 +40,7 @@ FriendList* FriendList::s_friendList;
 WhoSortField FriendList::s_whoSort[NUM_WHO_SORT_TYPES];
 
 // STATIC: 0x00C79FD8
-WhoResult FriendList::s_whoResults[50];
+WhoResult FriendList::s_whoResults[MAX_WHO_RESULTS];
 
 // STATIC: 0x00C7BFE0
 uint32_t FriendList::s_numWhoResults;
@@ -874,7 +874,7 @@ int32_t FriendList::DoLocalWho() {
     }
 
     for (uint32_t i = 0; i < CGRaidInfo::m_numMembers; i++) {
-        if (FriendList::s_numWhoResults >= 50) {
+        if (FriendList::s_numWhoResults >= MAX_WHO_RESULTS) {
             return added;
         }
 
@@ -952,7 +952,7 @@ int32_t FriendList::DoLocalWho() {
 
         buffer[length] = '\0';
 
-        if (FriendList::s_numWhoResults < 50) {
+        if (FriendList::s_numWhoResults < MAX_WHO_RESULTS) {
             WhoResult& result = FriendList::s_whoResults[FriendList::s_numWhoResults];
             strncpy(result.m_name, buffer, sizeof(result.m_name));
 
@@ -992,7 +992,7 @@ int32_t Packet_SMSG_WHO(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
     uint32_t total = 0;
     msg->Get(count);
     msg->Get(total);
-    FriendList::s_numWhoResults = count >= 50 ? 50 : count;
+    FriendList::s_numWhoResults = count >= MAX_WHO_RESULTS ? MAX_WHO_RESULTS : count;
     FriendList::s_totalWhoResults = total;
     int32_t print = 0;
 
@@ -1021,11 +1021,11 @@ int32_t Packet_SMSG_WHO(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
         msg->Get(zone);
 
         if (msg->m_read > msg->m_size) {
-            FriendList::s_numWhoResults = i >= 50 ? 50 : i;
+            FriendList::s_numWhoResults = i >= MAX_WHO_RESULTS ? MAX_WHO_RESULTS : i;
             break;
         }
 
-        if (i < 50) {
+        if (i < MAX_WHO_RESULTS) {
             WhoResult& result = FriendList::s_whoResults[i];
             SStrCopy(result.m_name, name, sizeof(result.m_name));
             SStrCopy(result.m_guild, guild, sizeof(result.m_guild));

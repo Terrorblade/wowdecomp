@@ -2022,6 +2022,10 @@ void SpellHistory::GarbageCollect(uint32_t time) {
             continue;
         }
 
+        if (history->m_startRecoveryTime && static_cast<int32_t>(time - history->m_time - history->m_startRecoveryTime) < 0) {
+            continue;
+        }
+
         history->m_link.Unlink();
         this->m_free.LinkToTail(history);
     }

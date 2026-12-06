@@ -761,7 +761,7 @@ bool PushScaledLevel(lua_State* L) {
 
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
 
-    if (!unit || unit->IsBossMob()) {
+    if (unit ? unit->IsBossMob() : !IsPlayerGuid(guid)) {
         return false;
     }
 
@@ -778,8 +778,11 @@ static void RefreshUnitDisplays(WOWGUID guid) {
 
     SignalUnitEvent("UNIT_LEVEL", guid);
 
+    int32_t tokenCount = 0;
+    Script_GetTokenIDsFromGUID(guid, &tokenCount);
+
     static const char* const s_viewTokens[] = { "mouseover", "target", "focus", "targettarget", "focustarget" };
-    bool onScreen = false;
+    bool onScreen = tokenCount > 0;
 
     for (const char* token : s_viewTokens) {
         if (GuidFromToken(token) != guid) {

@@ -583,12 +583,21 @@ Read-only data describing how items are generated. Counts return 0 before data i
 
 ### Roll configuration
 
-The rates behind the item roll ranges in tooltips.
+The rates behind the item roll ranges in tooltips. `RequestItemRollConfig` and `GetItemRollConfig` are staff only, they do nothing or return nil below security level 3. Everything else in this section is open to every player.
+
+Holding alt over an item tooltip shows the roll ranges. The `itemRollRangesAlwaysShown` cvar (default 0, saved in Config.wtf) shows them without alt.
 
 | Function | Returns | Description |
 |---|---|---|
-| `RequestItemRollConfig()` | nothing | Asks the server to send the configuration if the client's copy is missing or out of date. No event fires, compare `version`. |
-| `GetItemRollConfig()` | table or nil | `version`, `poolMod`, `lowBound`, `highBound`, `primaryMod`, `secondaryMod`, `lowLevelBoost`, `softMax`, `hardMax`, the `[id] = rate` tables `armorRates` (by quality), `statRates`, `statBoosts`, `qualityRates`, `slotRates`, plus `statSlots[quality]` with `primary` and `secondary`, and `groups[id]` with `mask`, `trinketGroup`, `stamina`, `armor` (cloth, leather, mail, plate), `primary` and `secondary`. |
+| `GetItemStatGroup(item)` | statGroup, name or nothing | The stat group a generated item rolled with and its name, which is the catalyst item name without "Catalyst of the ". `item` is an item id or an item link. Returns nothing for unique items, items that are not generated, and while the answer is still on its way from the server, in which case `HOT_ITEM_STAT_GROUP_UPDATE` fires once it arrives. |
+| `GetItemRollRangesAlwaysShown()` | boolean | True when roll ranges show without holding alt. |
+| `SetItemRollRangesAlwaysShown(enabled)` | nothing | Turns showing roll ranges without alt on or off. Saved across sessions. |
+| `RequestItemRollConfig()` | nothing | Staff only. Asks the server to send the configuration if the client's copy is missing or out of date. No event fires, compare `version`. |
+| `GetItemRollConfig()` | table or nil | Staff only. `version`, `poolMod`, `lowBound`, `highBound`, `primaryMod`, `secondaryMod`, `lowLevelBoost`, `softMax`, `hardMax`, the `[id] = rate` tables `armorRates` (by quality), `statRates`, `statBoosts`, `qualityRates`, `slotRates`, plus `statSlots[quality]` with `primary` and `secondary`, and `groups[id]` with `mask`, `trinketGroup`, `stamina`, `armor` (cloth, leather, mail, plate), `primary` and `secondary`. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_ITEM_STAT_GROUP_UPDATE` | itemId | The stat group asked for through `GetItemStatGroup` arrived or changed. Call it again. |
 
 ## Item level breakdown
 

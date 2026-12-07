@@ -1,10 +1,15 @@
 #include "HoT/Features/ItemRolls.h"
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 #include <utility>
+#include "Engine/Source/ConsoleBase/ConsoleVar.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Core/CVars.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/ItemRollGen.h"
+#include "HoT/Game/Session.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
@@ -23,6 +28,7 @@ static const char* const HONE_FORMAT = " |cff00ff00+%d|r";
 static const char* const HONE_FORMAT_FLOAT = " |cff00ff00+%.1f|r";
 static const char* const DAMAGE_HONE_FORMAT = " |cff00ff00+%d / +%d|r";
 static const float MIN_SHOWN_FLOAT_HONE = 0.05f;
+static const int8_t CONFIG_SECURITY_LEVEL = 3;
 
 struct Entry {
     GenSeeds m_seeds;
@@ -34,14 +40,21 @@ struct Entry {
     bool m_stale;
     bool m_computed;
     bool m_empty;
+    bool m_notify;
 };
 
 static GenConfig s_config;
 static std::unordered_map<int32_t, Entry> s_entries;
 static uint32_t s_nextVersion = 1;
+static CVar* s_alwaysShownCvar = nullptr;
+static bool s_alwaysShown = false;
 
 static bool IsAltDown() {
     return CGGameUI::IsKeyDown(KEY_LALT) || CGGameUI::IsKeyDown(KEY_RALT);
+}
+
+static void OnAlwaysShownChanged(const char* value) {
+    s_alwaysShown = CVars::Bool(value);
 }
 
 static bool HasAny(const Ranges& ranges) {
@@ -98,17 +111,23 @@ static void Compute(int32_t itemId, Entry& entry) {
     entry.m_computedConfig = s_config.m_version;
 }
 
-static const Entry* Lookup(int32_t itemId) {
-    if (itemId <= 0 || !IsAltDown()) {
-        return nullptr;
-    }
-
+static Entry& Request(int32_t itemId) {
     Entry& entry = s_entries[itemId];
 
     if ((!entry.m_received || entry.m_stale) && !entry.m_pending && ClntObjMgrGetActivePlayer()) {
         entry.m_pending = true;
         Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(itemId).Send();
     }
+
+    return entry;
+}
+
+static const Entry* Lookup(int32_t itemId) {
+    if (itemId <= 0 || (!s_alwaysShown && !IsAltDown())) {
+        return nullptr;
+    }
+
+    Entry& entry = Request(itemId);
 
     if (!entry.m_received || !entry.m_found || !s_config.m_loaded) {
         return nullptr;
@@ -380,6 +399,11 @@ static int32_t Packet_SMSG_ITEM_ROLL_SEEDS(void* param, NETMESSAGE msgId, uint32
         entry.m_pending = false;
         entry.m_stale = false;
         entry.m_computed = false;
+
+        if (entry.m_notify) {
+            entry.m_notify = false;
+            Lua::SignalEvent("HOT_ITEM_STAT_GROUP_UPDATE", "%d", itemId);
+        }
     }
 
     return 1;
@@ -427,12 +451,16 @@ static void SetListField(lua_State* L, const char* key, const T* values, size_t 
 
 // The server sends the config ahead of any seeds reply when this session's copy is missing or out of date.
 static int32_t Script_RequestItemRollConfig(lua_State* L) {
+    if (!Session::HasClearance(CONFIG_SECURITY_LEVEL)) {
+        return 0;
+    }
+
     Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(-1).Send();
     return 0;
 }
 
 static int32_t Script_GetItemRollConfig(lua_State* L) {
-    if (!s_config.m_loaded) {
+    if (!s_config.m_loaded || !Session::HasClearance(CONFIG_SECURITY_LEVEL)) {
         lua_pushnil(L);
         return 1;
     }
@@ -480,6 +508,57 @@ static int32_t Script_GetItemRollConfig(lua_State* L) {
     return 1;
 }
 
+static int32_t ItemIdFromArg(lua_State* L, int32_t index) {
+    if (lua_isnumber(L, index)) {
+        return static_cast<int32_t>(lua_tonumber(L, index));
+    }
+
+    const char* text = lua_isstring(L, index) ? lua_tolstring(L, index, nullptr) : nullptr;
+    const char* link = text ? std::strstr(text, "item:") : nullptr;
+    return link ? static_cast<int32_t>(std::strtol(link + 5, nullptr, 10)) : 0;
+}
+
+static int32_t Script_GetItemStatGroup(lua_State* L) {
+    int32_t itemId = ItemIdFromArg(L, 1);
+
+    if (itemId <= 0) {
+        return 0;
+    }
+
+    Entry& entry = Request(itemId);
+
+    if (!entry.m_received || entry.m_stale) {
+        entry.m_notify = true;
+    }
+
+    if (!entry.m_received || !entry.m_found || entry.m_seeds.m_uniqueId || !s_config.m_loaded) {
+        return 0;
+    }
+
+    auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
+
+    if (group == s_config.m_groups.end()) {
+        return 0;
+    }
+
+    lua_pushnumber(L, group->first);
+    lua_pushstring(L, group->second.m_name.c_str());
+    return 2;
+}
+
+static int32_t Script_GetItemRollRangesAlwaysShown(lua_State* L) {
+    lua_pushboolean(L, s_alwaysShown);
+    return 1;
+}
+
+static int32_t Script_SetItemRollRangesAlwaysShown(lua_State* L) {
+    if (s_alwaysShownCvar) {
+        s_alwaysShownCvar->Set(lua_toboolean(L, 1) ? "1" : "0", true, false, false, true);
+    }
+
+    return 0;
+}
+
 class ItemRollsModule : public Module {
     public:
     const char* Name() const override {
@@ -493,6 +572,11 @@ class ItemRollsModule : public Module {
 
         Lua::RegisterFunction("RequestItemRollConfig", Script_RequestItemRollConfig);
         Lua::RegisterFunction("GetItemRollConfig", Script_GetItemRollConfig);
+        Lua::RegisterFunction("GetItemStatGroup", Script_GetItemStatGroup);
+        Lua::RegisterFunction("GetItemRollRangesAlwaysShown", Script_GetItemRollRangesAlwaysShown);
+        Lua::RegisterFunction("SetItemRollRangesAlwaysShown", Script_SetItemRollRangesAlwaysShown);
+
+        s_alwaysShownCvar = CVars::Register("itemRollRangesAlwaysShown", "Show item roll ranges in tooltips without holding alt.", "0", OnAlwaysShownChanged);
     }
 
     void OnEnterWorld() override {

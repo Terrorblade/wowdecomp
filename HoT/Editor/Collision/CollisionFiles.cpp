@@ -1,5 +1,7 @@
 #include "HoT/Editor/Collision/CollisionFiles.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include "Engine/Source/Os/OsFile.h"
@@ -112,6 +114,30 @@ bool Exists(const std::string& path) {
     return true;
 }
 
+int64_t Size(const std::string& path) {
+    FILE* file = OsFileOpenStdio(path.c_str(), "rb");
+
+    if (!file) {
+        return -1;
+    }
+
+    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    fclose(file);
+    return size;
+}
+
+void Appendf(std::string& out, const char* format, ...) {
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    int32_t written = vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+
+    if (written > 0) {
+        out.append(buffer, std::min<size_t>(static_cast<size_t>(written), sizeof(buffer) - 1));
+    }
+}
+
 int32_t GridX(float worldX) {
     return static_cast<int32_t>(floorf(32.0f - worldX / kGridSize));
 }
@@ -120,31 +146,70 @@ int32_t GridY(float worldY) {
     return static_cast<int32_t>(floorf(32.0f - worldY / kGridSize));
 }
 
-static std::string Format(const char* format, uint32_t mapId, int32_t a = 0, int32_t b = 0) {
+static std::string Format(const std::string& root, const char* format, uint32_t mapId, int32_t a = 0, int32_t b = 0) {
     char name[64];
     snprintf(name, sizeof(name), format, mapId, a, b);
-    return s_root + name;
+    return root + name;
+}
+
+std::string MmapParams(const std::string& root, uint32_t mapId) {
+    return Format(root, "mmaps/%03u.mmap", mapId);
+}
+
+std::string MmapTile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy) {
+    return Format(root, "mmaps/%03u%02d%02d.mmtile", mapId, gx, gy);
+}
+
+std::string VmapTree(const std::string& root, uint32_t mapId) {
+    return Format(root, "vmaps/%03u.vmtree", mapId);
+}
+
+std::string VmapTile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy) {
+    return Format(root, "vmaps/%03u_%02d_%02d.vmtile", mapId, gy, gx);
+}
+
+std::string VmapModel(const std::string& root, const std::string& name) {
+    return root + "vmaps/" + name + ".vmo";
+}
+
+std::string MapFile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy) {
+    return Format(root, "maps/%03u%02d%02d.map", mapId, gx, gy);
 }
 
 std::string MmapParams(uint32_t mapId) {
-    return Format("mmaps/%03u.mmap", mapId);
+    return MmapParams(s_root, mapId);
 }
 
 std::string MmapTile(uint32_t mapId, int32_t gx, int32_t gy) {
-    return Format("mmaps/%03u%02d%02d.mmtile", mapId, gx, gy);
+    return MmapTile(s_root, mapId, gx, gy);
 }
 
 std::string VmapTree(uint32_t mapId) {
-    return Format("vmaps/%03u.vmtree", mapId);
+    return VmapTree(s_root, mapId);
 }
 
 std::string VmapTile(uint32_t mapId, int32_t gx, int32_t gy) {
-    // The server names vmap tiles y first.
-    return Format("vmaps/%03u_%02d_%02d.vmtile", mapId, gy, gx);
+    return VmapTile(s_root, mapId, gx, gy);
 }
 
 std::string VmapModel(const std::string& name) {
-    return s_root + "vmaps/" + name + ".vmo";
+    return VmapModel(s_root, name);
+}
+
+std::string MapFile(uint32_t mapId, int32_t gx, int32_t gy) {
+    return MapFile(s_root, mapId, gx, gy);
+}
+
+bool Write(const std::string& path, const void* data, size_t size) {
+    FILE* file = OsFileOpenStdio(path.c_str(), "wb");
+
+    if (!file) {
+        return false;
+    }
+
+    bool ok = size == 0 || fwrite(data, 1, size, file) == size;
+    ok = fclose(file) == 0 && ok;
+    return ok;
 }
 
 bool Reader::Bytes(void* out, size_t count) {

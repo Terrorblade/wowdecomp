@@ -354,6 +354,20 @@ void Reload() {
     Open(mapId);
 }
 
+void DropTile(int32_t gx, int32_t gy) {
+    auto it = s_tiles.find(TileKey(gx, gy));
+
+    if (it == s_tiles.end()) {
+        return;
+    }
+
+    if (it->second.m_ref && s_mesh) {
+        s_mesh->removeTile(it->second.m_ref, nullptr, nullptr);
+    }
+
+    s_tiles.erase(it);
+}
+
 void Draw(const C3Vector& center, const DrawOptions& options) {
     if (!s_open || (!options.m_polys && !options.m_edges)) {
         return;
@@ -450,6 +464,139 @@ bool Pick(const C3Vector& start, const C3Vector& dir, float& distance, PolyInfo&
     }
 
     return hit;
+}
+
+static void AppendNearest(std::string& out, const char* label, const C3Vector& position) {
+    static const float kExtents[3][3] = { { 3.0f, 5.0f, 3.0f }, { 3.0f, 50.0f, 3.0f }, { 50.0f, 500.0f, 50.0f } };
+    Files::Appendf(out, "nearest poly to %s (%.2f, %.2f, %.2f):\n", label, position.x, position.y, position.z);
+
+    if (!s_query) {
+        out += "  no query, navmesh not open\n";
+        return;
+    }
+
+    dtQueryFilter filter;
+    filter.setIncludeFlags(0xFFFF);
+    filter.setExcludeFlags(0);
+    float nav[3];
+    ToNav(position, nav);
+
+    for (const auto& extents : kExtents) {
+        dtPolyRef ref = 0;
+        float nearest[3] = {};
+        dtStatus status = s_query->findNearestPoly(nav, extents, &filter, &ref, nearest);
+        Files::Appendf(out, "  extents %.0f,%.0f,%.0f: ", extents[0], extents[1], extents[2]);
+
+        if (dtStatusFailed(status)) {
+            Files::Appendf(out, "query failed 0x%X\n", status);
+            continue;
+        }
+
+        PolyInfo info;
+
+        if (!ref || !Describe(ref, info)) {
+            out += "none\n";
+            continue;
+        }
+
+        C3Vector point = ToWorld(nearest);
+        Files::Appendf(out, "ref 0x%llX tile %d,%d poly %u area %u flags 0x%02X at (%.2f, %.2f, %.2f), %.2f yd away\n",
+            static_cast<unsigned long long>(ref), info.m_tileX, info.m_tileY, info.m_index, info.m_area, info.m_flags,
+            point.x, point.y, point.z, C3Vector::Distance(point, position));
+    }
+}
+
+static void AppendTile(std::string& out, int32_t gx, int32_t gy, const C3Vector& center, float radius) {
+    std::string path = Files::MmapTile(s_mapId, gx, gy);
+    int64_t size = Files::Size(path);
+    Files::Appendf(out, "tile %d,%d %s: ", gx, gy, path.c_str());
+
+    if (size < 0) {
+        out += "no file";
+    } else {
+        Files::Appendf(out, "%lld bytes", static_cast<long long>(size));
+    }
+
+    auto it = s_tiles.find(TileKey(gx, gy));
+
+    if (it == s_tiles.end()) {
+        out += ", not loaded yet\n";
+    } else if (it->second.m_ref) {
+        Overlay::CellMesh::Stats stats = it->second.m_mesh.Measure(center, radius);
+        Files::Appendf(out, ", loaded, mesh %u tris %u lines in %u cells (%u in reach, nearest %.0f yd, z %.1f..%.1f)\n",
+            stats.m_triangles, stats.m_lines, stats.m_cells, stats.m_cellsInReach, stats.m_nearest, stats.m_minZ, stats.m_maxZ);
+    } else {
+        out += it->second.m_missing ? ", load failed\n" : ", empty entry\n";
+    }
+
+    std::vector<uint8_t> data;
+
+    if (size <= 0 || !Files::Read(path, data)) {
+        return;
+    }
+
+    MmapTileHeader header = {};
+    dtMeshHeader mesh = {};
+
+    if (data.size() < sizeof(header)) {
+        out += "  file shorter than the 20 byte header\n";
+        return;
+    }
+
+    memcpy(&header, data.data(), sizeof(header));
+    Files::Appendf(out, "  header magic 0x%08X dtVersion %u mmapVersion %u size %u (file holds %zu) liquids %d\n",
+        header.m_magic, header.m_dtVersion, header.m_mmapVersion, header.m_size, data.size() - sizeof(header), header.m_usesLiquids);
+
+    if (data.size() < sizeof(header) + sizeof(mesh)) {
+        out += "  no dtMeshHeader after the file header\n";
+        return;
+    }
+
+    memcpy(&mesh, data.data() + sizeof(header), sizeof(mesh));
+    C3Vector low = ToWorld(mesh.bmin);
+    C3Vector high = ToWorld(mesh.bmax);
+    Files::Appendf(out, "  dtMeshHeader magic 0x%08X version %d x %d y %d layer %d polys %d verts %d detailTris %d offMesh %d\n",
+        mesh.magic, mesh.version, mesh.x, mesh.y, mesh.layer, mesh.polyCount, mesh.vertCount, mesh.detailTriCount, mesh.offMeshConCount);
+    Files::Appendf(out, "  world bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f\n",
+        std::min(low.x, high.x), std::max(low.x, high.x), std::min(low.y, high.y), std::max(low.y, high.y), low.z, high.z);
+}
+
+void AppendDebug(std::string& out, const C3Vector& center, const C3Vector* player, float radius) {
+    out += "\n[mmaps]\n";
+    std::string paramsPath = Files::MmapParams(s_mapId);
+    Files::Appendf(out, "params %s: %lld bytes\n", paramsPath.c_str(), static_cast<long long>(Files::Size(paramsPath)));
+    Files::Appendf(out, "open %s, error \"%s\"\n", s_open ? "yes" : "no", s_error.c_str());
+
+    if (s_mesh) {
+        const dtNavMeshParams* params = s_mesh->getParams();
+        C3Vector origin = ToWorld(params->orig);
+        Files::Appendf(out, "orig nav (%.2f, %.2f, %.2f) world (%.2f, %.2f, %.2f) tile %.2f x %.2f maxTiles %d maxPolys %d\n",
+            params->orig[0], params->orig[1], params->orig[2], origin.x, origin.y, origin.z, params->tileWidth, params->tileHeight,
+            params->maxTiles, params->maxPolys);
+
+        float nav[3];
+        ToNav(center, nav);
+        int32_t tx = 0;
+        int32_t ty = 0;
+        s_mesh->calcTileLoc(nav, &tx, &ty);
+        Files::Appendf(out, "camera falls in detour tile %d,%d, %s\n", tx, ty, s_mesh->getTileAt(tx, ty, 0) ? "loaded" : "not loaded");
+    }
+
+    Files::Appendf(out, "tile entries %zu, loaded %u, failed %u\n", s_tiles.size(), LoadedTiles(), MissingTiles());
+    int32_t cx = Files::GridX(center.x);
+    int32_t cy = Files::GridY(center.y);
+
+    for (int32_t gx = cx - 1; gx <= cx + 1; gx++) {
+        for (int32_t gy = cy - 1; gy <= cy + 1; gy++) {
+            AppendTile(out, gx, gy, center, radius);
+        }
+    }
+
+    AppendNearest(out, "camera", center);
+
+    if (player) {
+        AppendNearest(out, "character", *player);
+    }
 }
 
 }

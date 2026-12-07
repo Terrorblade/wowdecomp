@@ -18,6 +18,11 @@ void SetRoot(const std::string& root);
 
 bool Read(const std::string& path, std::vector<uint8_t>& out);
 bool Exists(const std::string& path);
+// Size in bytes, -1 when the file cannot be opened.
+int64_t Size(const std::string& path);
+
+// printf onto the end of a string, for the debug report.
+void Appendf(std::string& out, const char* format, ...);
 
 // Server grid of a world position, the gx/gy the server passes to its map, vmap and mmap loaders.
 int32_t GridX(float worldX);
@@ -28,6 +33,16 @@ std::string MmapTile(uint32_t mapId, int32_t gx, int32_t gy);
 std::string VmapTree(uint32_t mapId);
 std::string VmapTile(uint32_t mapId, int32_t gx, int32_t gy);
 std::string VmapModel(const std::string& name);
+std::string MapFile(uint32_t mapId, int32_t gx, int32_t gy);
+
+std::string MmapParams(const std::string& root, uint32_t mapId);
+std::string MmapTile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy);
+std::string VmapTree(const std::string& root, uint32_t mapId);
+std::string VmapTile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy);
+std::string VmapModel(const std::string& root, const std::string& name);
+std::string MapFile(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy);
+
+bool Write(const std::string& path, const void* data, size_t size);
 
 // Bounded little endian reader over a loaded file.
 class Reader {

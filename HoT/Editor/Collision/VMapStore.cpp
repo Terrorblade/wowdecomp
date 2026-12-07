@@ -35,9 +35,19 @@ struct Spawn {
     uint32_t m_triangles = 0;
 };
 
+struct Liquid {
+    uint32_t m_tilesX = 0;
+    uint32_t m_tilesY = 0;
+    C3Vector m_corner;
+    uint32_t m_type = 0;
+    std::vector<float> m_heights;
+    std::vector<uint8_t> m_flags;
+};
+
 struct Group {
     std::vector<C3Vector> m_vertices;
     std::vector<uint32_t> m_indices;
+    Liquid m_liquid;
 };
 
 struct Model {
@@ -166,8 +176,64 @@ static bool ReadGroup(Files::Reader& reader, Group& group) {
         return false;
     }
 
-    std::vector<uint8_t> liquid(chunkSize);
-    return chunkSize == 0 || reader.Bytes(liquid.data(), chunkSize);
+    if (chunkSize == 0) {
+        return true;
+    }
+
+    size_t end = reader.Offset() + chunkSize;
+    Liquid& liquid = group.m_liquid;
+
+    if (!reader.Get(liquid.m_tilesX) || !reader.Get(liquid.m_tilesY) || !reader.Bytes(&liquid.m_corner, 12) || !reader.Get(liquid.m_type)) {
+        return false;
+    }
+
+    if (liquid.m_tilesX && liquid.m_tilesY && liquid.m_tilesX < 4096 && liquid.m_tilesY < 4096) {
+        liquid.m_heights.resize((liquid.m_tilesX + 1) * (liquid.m_tilesY + 1));
+        liquid.m_flags.resize(liquid.m_tilesX * liquid.m_tilesY);
+
+        if (!reader.Bytes(liquid.m_heights.data(), liquid.m_heights.size() * 4) || !reader.Bytes(liquid.m_flags.data(), liquid.m_flags.size())) {
+            return false;
+        }
+    } else {
+        liquid = Liquid();
+    }
+
+    std::vector<uint8_t> rest(end > reader.Offset() ? end - reader.Offset() : 0);
+    return rest.empty() || reader.Bytes(rest.data(), rest.size());
+}
+
+static void ParseModel(const std::string& path, Model& model) {
+    std::vector<uint8_t> data;
+
+    if (!Files::Read(path, data)) {
+        return;
+    }
+
+    Files::Reader reader(data.data(), data.size());
+    uint32_t chunkSize = 0;
+    uint32_t rootId = 0;
+    uint32_t count = 0;
+
+    if (!reader.Tag(kMagic, 8) || !reader.Tag("WMOD", 4) || !reader.Get(chunkSize) || !reader.Get(rootId)) {
+        return;
+    }
+
+    if (reader.Tag("GMOD", 4)) {
+        if (!reader.Get(count) || count > 100000) {
+            return;
+        }
+
+        model.m_groups.resize(count);
+
+        for (Group& group : model.m_groups) {
+            if (!ReadGroup(reader, group)) {
+                model.m_groups.clear();
+                return;
+            }
+        }
+    }
+
+    model.m_loaded = true;
 }
 
 static std::shared_ptr<Model> LoadModel(const std::string& name) {
@@ -179,37 +245,7 @@ static std::shared_ptr<Model> LoadModel(const std::string& name) {
 
     auto model = std::make_shared<Model>();
     s_models[name] = model;
-    std::vector<uint8_t> data;
-
-    if (!Files::Read(Files::VmapModel(name), data)) {
-        return model;
-    }
-
-    Files::Reader reader(data.data(), data.size());
-    uint32_t chunkSize = 0;
-    uint32_t rootId = 0;
-    uint32_t count = 0;
-
-    if (!reader.Tag(kMagic, 8) || !reader.Tag("WMOD", 4) || !reader.Get(chunkSize) || !reader.Get(rootId)) {
-        return model;
-    }
-
-    if (reader.Tag("GMOD", 4)) {
-        if (!reader.Get(count) || count > 100000) {
-            return model;
-        }
-
-        model->m_groups.resize(count);
-
-        for (Group& group : model->m_groups) {
-            if (!ReadGroup(reader, group)) {
-                model->m_groups.clear();
-                return model;
-            }
-        }
-    }
-
-    model->m_loaded = true;
+    ParseModel(Files::VmapModel(name), *model);
     return model;
 }
 
@@ -578,6 +614,231 @@ void DrawSpawn(int32_t tileX, int32_t tileY, uint32_t index, CImVector color) {
     if (found != s_tiles.end()) {
         found->second.m_mesh.DrawId(index, color);
     }
+}
+
+static void AppendTile(std::string& out, int32_t gx, int32_t gy, const C3Vector& center, float radius) {
+    std::string path = Files::VmapTile(s_mapId, gx, gy);
+    int64_t size = Files::Size(path);
+    Files::Appendf(out, "tile %d,%d %s: ", gx, gy, path.c_str());
+
+    if (size < 0) {
+        out += "no file";
+    } else {
+        Files::Appendf(out, "%lld bytes", static_cast<long long>(size));
+        std::vector<uint8_t> data;
+        uint32_t count = 0;
+
+        if (Files::Read(path, data)) {
+            Files::Reader reader(data.data(), data.size());
+            bool valid = reader.Tag(kMagic, 8) && reader.Get(count);
+            Files::Appendf(out, valid ? ", %u spawns in file" : ", bad header", count);
+        }
+    }
+
+    auto it = s_tiles.find(TileKey(gx, gy));
+
+    if (it == s_tiles.end()) {
+        out += ", not loaded yet\n";
+        return;
+    }
+
+    if (!it->second.m_present) {
+        out += ", tried, nothing loaded\n";
+        return;
+    }
+
+    Overlay::CellMesh::Stats stats = it->second.m_mesh.Measure(center, radius);
+    Files::Appendf(out, ", loaded %zu spawns, mesh %u tris in %u cells (%u in reach, nearest %.0f yd, z %.1f..%.1f)\n",
+        it->second.m_spawns.size(), stats.m_triangles, stats.m_cells, stats.m_cellsInReach, stats.m_nearest, stats.m_minZ, stats.m_maxZ);
+}
+
+void AppendDebug(std::string& out, const C3Vector& center, float radius) {
+    out += "\n[vmaps]\n";
+    std::string treePath = Files::VmapTree(s_mapId);
+    Files::Appendf(out, "tree %s: %lld bytes\n", treePath.c_str(), static_cast<long long>(Files::Size(treePath)));
+    Files::Appendf(out, "open %s, tiled %s, tree spawns %u, error \"%s\"\n", s_open ? "yes" : "no", s_tiled ? "yes" : "no", s_treeCount,
+        s_error.c_str());
+    Files::Appendf(out, "tile entries %zu, loaded %u, spawns built %u, models %u (%u missing)\n", s_tiles.size(), LoadedTiles(), SpawnCount(),
+        ModelCount(), MissingModels());
+
+    if (!s_tiled) {
+        auto it = s_tiles.find(kGlobalTile);
+
+        if (it != s_tiles.end()) {
+            Overlay::CellMesh::Stats stats = it->second.m_mesh.Measure(center, radius);
+            Files::Appendf(out, "global model: %zu spawns, mesh %u tris, nearest cell %.0f yd\n", it->second.m_spawns.size(), stats.m_triangles,
+                stats.m_nearest);
+        }
+    } else {
+        int32_t cx = Files::GridX(center.x);
+        int32_t cy = Files::GridY(center.y);
+
+        for (int32_t gx = cx - 1; gx <= cx + 1; gx++) {
+            for (int32_t gy = cy - 1; gy <= cy + 1; gy++) {
+                AppendTile(out, gx, gy, center, radius);
+            }
+        }
+    }
+
+    uint32_t listed = 0;
+
+    for (const auto& [name, model] : s_models) {
+        if (model->m_loaded) {
+            continue;
+        }
+
+        if (listed++ == 20) {
+            out += "  ...\n";
+            break;
+        }
+
+        std::string path = Files::VmapModel(name);
+        Files::Appendf(out, "missing model %s (%s)\n", path.c_str(), Files::Exists(path) ? "file exists, failed to parse" : "no file");
+    }
+}
+
+static void AppendNav(std::vector<float>& out, const C3Vector& world) {
+    out.push_back(world.y);
+    out.push_back(world.z);
+    out.push_back(world.x);
+}
+
+static void AppendLiquid(const Liquid& liquid, const SpawnTransform& transform, uint8_t area, TileGeometry& out) {
+    static const float kGridPart = 533.3333f / 128.0f;
+    uint32_t vertsX = liquid.m_tilesX + 1;
+    uint32_t vertsY = liquid.m_tilesY + 1;
+    int32_t offset = static_cast<int32_t>(out.m_liquidVerts.size() / 3);
+
+    for (uint32_t x = 0; x < vertsX; x++) {
+        for (uint32_t y = 0; y < vertsY; y++) {
+            C3Vector vert(liquid.m_corner.x + x * kGridPart, liquid.m_corner.y + y * kGridPart, liquid.m_heights[y * vertsX + x]);
+            AppendNav(out.m_liquidVerts, transform.Apply(vert));
+        }
+    }
+
+    for (uint32_t x = 0; x < liquid.m_tilesX; x++) {
+        for (uint32_t y = 0; y < liquid.m_tilesY; y++) {
+            if ((liquid.m_flags[x + y * liquid.m_tilesX] & 0x0F) == 0x0F) {
+                continue;
+            }
+
+            int32_t square = static_cast<int32_t>(x * liquid.m_tilesY + y);
+            int32_t idx1 = square + static_cast<int32_t>(x);
+            int32_t idx2 = square + 1 + static_cast<int32_t>(x);
+            int32_t idx3 = square + static_cast<int32_t>(liquid.m_tilesY) + 2 + static_cast<int32_t>(x);
+            int32_t idx4 = square + static_cast<int32_t>(liquid.m_tilesY) + 1 + static_cast<int32_t>(x);
+            int32_t tris[6] = { idx2, idx1, idx3, idx3, idx1, idx4 };
+
+            for (int32_t index : tris) {
+                out.m_liquidTris.push_back(index + offset);
+            }
+
+            out.m_liquidAreas.push_back(area);
+            out.m_liquidAreas.push_back(area);
+        }
+    }
+}
+
+bool CollectTileGeometry(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy, const std::unordered_map<uint32_t, uint8_t>& liquidAreas,
+    TileGeometry& out, std::string& error) {
+    std::vector<uint8_t> data;
+    std::string treePath = Files::VmapTree(root, mapId);
+
+    if (!Files::Read(treePath, data)) {
+        return true;
+    }
+
+    Files::Reader reader(data.data(), data.size());
+    char tiled = 0;
+    uint32_t treeCount = 0;
+
+    if (!reader.Tag(kMagic, 8) || !reader.Get(tiled) || !reader.Tag("NODE", 4) || !ReadBihCount(reader, treeCount) || !reader.Tag("GOBJ", 4)) {
+        error = "Wrong header or version in " + treePath;
+        return false;
+    }
+
+    std::vector<Spawn> spawns;
+
+    if (!tiled) {
+        Spawn spawn;
+
+        if (ReadSpawn(reader, spawn)) {
+            spawns.push_back(spawn);
+        }
+    } else {
+        std::string tilePath = Files::VmapTile(root, mapId, gx, gy);
+
+        if (Files::Read(tilePath, data)) {
+            Files::Reader tileReader(data.data(), data.size());
+            uint32_t count = 0;
+
+            if (!tileReader.Tag(kMagic, 8) || !tileReader.Get(count)) {
+                error = "Wrong header or version in " + tilePath;
+                return false;
+            }
+
+            std::set<uint32_t> seen;
+
+            for (uint32_t i = 0; i < count; i++) {
+                Spawn spawn;
+
+                if (!ReadSpawn(tileReader, spawn) || !tileReader.Get(spawn.m_treeIndex)) {
+                    error = "Truncated " + tilePath;
+                    return false;
+                }
+
+                if (seen.insert(spawn.m_treeIndex).second) {
+                    spawns.push_back(spawn);
+                }
+            }
+        }
+    }
+
+    std::unordered_map<std::string, Model> models;
+
+    for (const Spawn& spawn : spawns) {
+        auto found = models.find(spawn.m_name);
+
+        if (found == models.end()) {
+            found = models.emplace(spawn.m_name, Model()).first;
+            ParseModel(Files::VmapModel(root, spawn.m_name), found->second);
+        }
+
+        const Model& model = found->second;
+
+        if (!model.m_loaded) {
+            if (!spawn.m_name.empty()) {
+                out.m_missingModels.push_back(spawn.m_name);
+            }
+
+            continue;
+        }
+
+        out.m_spawns++;
+        SpawnTransform transform(spawn);
+        bool flip = IsM2Name(spawn.m_name);
+
+        for (const Group& group : model.m_groups) {
+            int32_t offset = static_cast<int32_t>(out.m_solidVerts.size() / 3);
+
+            for (const C3Vector& vertex : group.m_vertices) {
+                AppendNav(out.m_solidVerts, transform.Apply(vertex));
+            }
+
+            for (size_t i = 0; i + 2 < group.m_indices.size(); i += 3) {
+                out.m_solidTris.push_back(static_cast<int32_t>(group.m_indices[flip ? i + 2 : i]) + offset);
+                out.m_solidTris.push_back(static_cast<int32_t>(group.m_indices[i + 1]) + offset);
+                out.m_solidTris.push_back(static_cast<int32_t>(group.m_indices[flip ? i : i + 2]) + offset);
+            }
+
+            if (!group.m_liquid.m_flags.empty()) {
+                auto areaFound = liquidAreas.find(group.m_liquid.m_type);
+                AppendLiquid(group.m_liquid, transform, areaFound != liquidAreas.end() ? areaFound->second : 0, out);
+            }
+        }
+    }
+
+    return true;
 }
 
 }

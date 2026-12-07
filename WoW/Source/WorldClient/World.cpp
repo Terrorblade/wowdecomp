@@ -3003,7 +3003,7 @@ void CWorldScene::LocateViewer3() {
             rect.maxX = 1.0f;
             CPortalView view(rect, 0.0f);
             CWorldScene::s_unk_ADF570.Merge(view);
-            CWorldScene::PushPortalView(&view);
+            CWorldScene::PushExteriorPortalView(&view);
         }
     }
 

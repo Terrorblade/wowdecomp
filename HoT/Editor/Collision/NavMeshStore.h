@@ -63,6 +63,7 @@ uint32_t MissingTiles();
 void Stream(const C3Vector& center, int32_t range);
 // Drops every tile so they load again from disk, the map params included.
 void Reload();
+void DropTile(int32_t gx, int32_t gy);
 
 dtNavMesh* Mesh();
 dtNavMeshQuery* Query();
@@ -71,6 +72,9 @@ void Draw(const C3Vector& center, const DrawOptions& options);
 void DrawPoly(dtPolyRef ref, CImVector color);
 bool Pick(const C3Vector& start, const C3Vector& dir, float& distance, PolyInfo& info);
 bool Describe(dtPolyRef ref, PolyInfo& info);
+
+// Appends the map params, the tiles around center and nearest polygon probes to a debug report.
+void AppendDebug(std::string& out, const C3Vector& center, const C3Vector* player, float radius);
 
 const char* AreaName(uint8_t area);
 CImVector AreaColor(uint8_t area, uint8_t alpha);

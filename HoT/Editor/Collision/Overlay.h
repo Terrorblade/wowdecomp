@@ -30,6 +30,19 @@ class CellMesh {
     // The triangles carrying one id, for highlights.
     void DrawId(uint32_t id, CImVector color) const;
 
+    struct Stats {
+        uint32_t m_triangles = 0;
+        uint32_t m_lines = 0;
+        uint32_t m_cells = 0;
+        uint32_t m_cellsInReach = 0;
+        float m_nearest = -1.0f;
+        float m_minZ = 0.0f;
+        float m_maxZ = 0.0f;
+    };
+
+    // What Draw would submit around center, for the debug report.
+    Stats Measure(const C3Vector& center, float radius) const;
+
     private:
     struct Cell {
         std::vector<CGxVertexPC> m_tris;
@@ -47,6 +60,15 @@ class CellMesh {
 // One frame of overlay drawing: Begin, any number of meshes and shapes, then End.
 void Begin();
 void End(const C3Vector& camera, bool xray);
+
+struct FrameStats {
+    uint32_t m_frames = 0;
+    uint32_t m_fillVertices = 0;
+    uint32_t m_lineVertices = 0;
+};
+
+// Totals of the last End call, m_frames counts every End.
+const FrameStats& LastFrame();
 
 void Triangle(const C3Vector& a, const C3Vector& b, const C3Vector& c, CImVector color);
 void Line(const C3Vector& a, const C3Vector& b, CImVector color);

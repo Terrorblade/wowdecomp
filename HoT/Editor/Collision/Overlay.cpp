@@ -13,6 +13,7 @@ static const float kCellSize = 32.0f;
 
 static std::vector<CGxVertexPC> s_fill;
 static std::vector<CGxVertexPC> s_lines;
+static FrameStats s_frameStats;
 
 static int32_t CellIndex(float value) {
     return static_cast<int32_t>(floorf(value / kCellSize));
@@ -208,6 +209,40 @@ void CellMesh::DrawId(uint32_t id, CImVector color) const {
     }
 }
 
+CellMesh::Stats CellMesh::Measure(const C3Vector& center, float radius) const {
+    Stats stats;
+    float reach = radius + kCellSize;
+    bool first = true;
+
+    for (const auto& [key, cell] : this->m_cells) {
+        int32_t cx, cy;
+        KeyToCell(key, cx, cy);
+        float dx = (cx + 0.5f) * kCellSize - center.x;
+        float dy = (cy + 0.5f) * kCellSize - center.y;
+        float distance = sqrtf(dx * dx + dy * dy);
+        stats.m_cells++;
+        stats.m_triangles += static_cast<uint32_t>(cell.m_ids.size());
+        stats.m_lines += static_cast<uint32_t>(cell.m_lines.size() / 2);
+        stats.m_cellsInReach += distance <= reach ? 1 : 0;
+
+        if (stats.m_nearest < 0.0f || distance < stats.m_nearest) {
+            stats.m_nearest = distance;
+        }
+
+        if (!cell.m_ids.empty()) {
+            stats.m_minZ = first ? cell.m_minZ : std::min(stats.m_minZ, cell.m_minZ);
+            stats.m_maxZ = first ? cell.m_maxZ : std::max(stats.m_maxZ, cell.m_maxZ);
+            first = false;
+        }
+    }
+
+    return stats;
+}
+
+const FrameStats& LastFrame() {
+    return s_frameStats;
+}
+
 void Begin() {
     s_fill.clear();
     s_lines.clear();
@@ -237,6 +272,10 @@ static void Flush(std::vector<CGxVertexPC>& vertices, EGxPrim prim, uint32_t uni
 }
 
 void End(const C3Vector& camera, bool xray) {
+    s_frameStats.m_frames++;
+    s_frameStats.m_fillVertices = static_cast<uint32_t>(s_fill.size());
+    s_frameStats.m_lineVertices = static_cast<uint32_t>(s_lines.size());
+
     if (!g_theGxDevicePtr || (s_fill.empty() && s_lines.empty())) {
         s_fill.clear();
         s_lines.clear();
@@ -253,6 +292,9 @@ void End(const C3Vector& camera, bool xray) {
     GxRsSet(GxRs_DepthWrite, 0);
     GxRsSet(GxRs_Culling, 0);
     GxRsSet(GxRs_BlendingMode, GxBlend_Alpha);
+
+    CImVector transparent;
+    GxSceneClear(2, transparent);
 
     C44Matrix world;
     world.Translate(C3Vector(-camera.x, -camera.y, -camera.z));

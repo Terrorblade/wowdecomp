@@ -25,6 +25,7 @@ local PROFILES = {
 
 local panels = {};
 local lastRevision;
+local lastBuildId = 0;
 local elapsed = 0;
 
 local function Tip(widget, text)
@@ -94,9 +95,33 @@ local function BuildData(panel, y)
 		GameEditor_Notify("Collision data reloaded from disk", "info");
 	end, "Read every tile of this map again, after replacing files in the folder");
 	reload:SetPoint("LEFT", apply, "RIGHT", 4, 0);
+	local debug = Common.Button(child, "Copy debug info", 110, function()
+		local path, copied = CollisionEditor_DebugReport();
+
+		if ( copied ) then
+			GameEditor_Notify("Collision debug info copied to the clipboard and saved to "..(path or ""), "info");
+		else
+			GameEditor_Notify("Collision debug info saved to "..(path or ""), "info");
+		end
+	end, "Stand where the navmesh or vmaps are missing, then press this and paste the result. It lists the map, positions, the tile files looked for and what loaded.");
+	debug:SetPoint("LEFT", reload, "RIGHT", 4, 0);
 	y = y - 28;
 
-	widgets.dataInfo, y = Paragraph(child, y, 78);
+	local rebuild = Common.Button(child, "Rebuild tile", 90, function()
+		CollisionEditor_RebuildTiles(0);
+	end, "Build the navmesh tile under the camera again from the maps and vmaps folders and write its .mmtile. The first rebuild of a tile keeps the old file in mmaps\\backup.");
+	rebuild:SetPoint("TOPLEFT", child, "TOPLEFT", 8, y);
+	local rebuildArea = Common.Button(child, "Rebuild 3x3", 90, function()
+		CollisionEditor_RebuildTiles(1);
+	end, "Rebuild the tile under the camera and the eight around it, nearest first");
+	rebuildArea:SetPoint("LEFT", rebuild, "RIGHT", 4, 0);
+	local cancel = Common.Button(child, "Cancel queue", 100, function()
+		CollisionEditor_CancelBuilds();
+	end, "Drop the tiles still waiting, the one building finishes");
+	cancel:SetPoint("LEFT", rebuildArea, "RIGHT", 4, 0);
+	y = y - 28;
+
+	widgets.dataInfo, y = Paragraph(child, y, 92);
 	return y;
 end
 
@@ -292,6 +317,12 @@ local function DataText()
 		table.insert(lines, "|cffffa040"..state.navError.."|r");
 	end
 
+	local build = CollisionEditor_GetBuild() or {};
+
+	if ( build.busy ) then
+		table.insert(lines, format("|cff40c0ffRebuilding tile %d,%d, %d queued|r", build.gridX or 0, build.gridY or 0, build.queued or 0));
+	end
+
 	return table.concat(lines, "\n");
 end
 
@@ -366,6 +397,14 @@ local function Refresh(force)
 	end
 
 	lastRevision = revision;
+	local build = CollisionEditor_GetBuild() or {};
+
+	if ( (build.lastId or 0) > 0 and build.lastId ~= lastBuildId ) then
+		GameEditor_Notify(format("%s (%.1fs)", build.lastMessage or "", build.lastSeconds or 0), build.lastOk and "info" or "error");
+
+		lastBuildId = build.lastId;
+	end
+
 	local dataText = DataText();
 	local hoverText = PickText(CollisionEditor_GetHover());
 	local selectionText = PickText(CollisionEditor_GetSelection());

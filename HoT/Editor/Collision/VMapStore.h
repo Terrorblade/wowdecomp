@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
+#include <vector>
 #include "Engine/Source/Tempest/C3Vector.h"
 #include "Engine/Source/Tempest/CImVector.h"
 
@@ -38,6 +40,19 @@ struct SpawnInfo {
     C3Vector m_hit;
 };
 
+struct TileGeometry {
+    std::vector<float> m_solidVerts;
+    std::vector<int32_t> m_solidTris;
+    std::vector<float> m_liquidVerts;
+    std::vector<int32_t> m_liquidTris;
+    std::vector<uint8_t> m_liquidAreas;
+    uint32_t m_spawns = 0;
+    std::vector<std::string> m_missingModels;
+};
+
+bool CollectTileGeometry(const std::string& root, uint32_t mapId, int32_t gx, int32_t gy, const std::unordered_map<uint32_t, uint8_t>& liquidAreas,
+    TileGeometry& out, std::string& error);
+
 bool Open(uint32_t mapId);
 void Close();
 bool IsOpen();
@@ -56,6 +71,9 @@ void SetBuildOptions(bool wire, int32_t colorMode);
 void Draw(const C3Vector& center, const DrawOptions& options);
 bool Pick(const C3Vector& start, const C3Vector& dir, float& distance, SpawnInfo& info);
 void DrawSpawn(int32_t tileX, int32_t tileY, uint32_t index, CImVector color);
+
+// Appends the tree, the tiles around center and the missing models to a debug report.
+void AppendDebug(std::string& out, const C3Vector& center, float radius);
 
 // Spawn position in world coordinates, the files hold the server's internal mirrored ones.
 C3Vector SpawnWorldPosition(const C3Vector& internal);

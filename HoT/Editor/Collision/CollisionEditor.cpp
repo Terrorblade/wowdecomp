@@ -2,13 +2,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include "Engine/Source/Os/Input.h"
+#include "Engine/Source/Os/OsClipboard.h"
 #include "Engine/Source/Os/OsFile.h"
 #include "HoT/Editor/Collision/CollisionFiles.h"
 #include "HoT/Editor/Collision/NavMeshStore.h"
 #include "HoT/Editor/Collision/Overlay.h"
 #include "HoT/Editor/Collision/PathTest.h"
+#include "HoT/Editor/Collision/TileBuilder.h"
 #include "HoT/Editor/Collision/VMapStore.h"
 #include "HoT/Editor/Map/Runtime.h"
 #include "HoT/Editor/Map/TerrainEdit.h"
@@ -26,6 +29,7 @@ namespace Runtime = Map::Runtime;
 static const uint32_t kNoMap = 0xFFFFFFFF;
 static const float kMaxRayLength = 2000.0f;
 static const int32_t kStreamRange = 1;
+static const char* const kDebugReportFile = "Logs\\CollisionDebug.txt";
 
 enum PICK_KIND {
     PICK_NONE = 0,
@@ -67,6 +71,9 @@ struct State {
     uint32_t m_navTiles = 0;
     Pick m_hover;
     Pick m_selection;
+    uint32_t m_updateFrames = 0;
+    uint32_t m_renderFrames = 0;
+    C3Vector m_renderCamera;
 };
 
 static State s_state;
@@ -246,6 +253,13 @@ class CollisionHandler : public Mode::Handler {
             return;
         }
 
+        s_state.m_updateFrames++;
+        TileBuilder::Result built;
+
+        if (TileBuilder::Update(built)) {
+            OnTileBuilt(built);
+        }
+
         uint32_t mapId = Runtime::IsMapLoaded() ? Runtime::MapId() : kNoMap;
 
         if (mapId != s_state.m_mapId) {
@@ -293,6 +307,8 @@ class CollisionHandler : public Mode::Handler {
 
         const C3Vector& camera = frame->m_camera->m_position;
         const Display& display = s_state.m_display;
+        s_state.m_renderFrames++;
+        s_state.m_renderCamera = camera;
         Overlay::Begin();
 
         NavMesh::DrawOptions navOptions = { display.m_navPolys, display.m_navEdges, display.m_radius };
@@ -317,6 +333,22 @@ class CollisionHandler : public Mode::Handler {
     }
 
     private:
+    static void OnTileBuilt(const TileBuilder::Result& built) {
+        if (built.m_written && built.m_mapId == s_state.m_mapId) {
+            NavMesh::DropTile(built.m_gx, built.m_gy);
+            s_state.m_hover = Pick();
+
+            if (s_state.m_selection.m_kind == PICK_POLY) {
+                s_state.m_selection = Pick();
+            }
+
+            s_state.m_navTiles = 0;
+            s_state.m_pathDirty = true;
+        }
+
+        Changed();
+    }
+
     static void DrawPick(const Pick& pick, CImVector color) {
         if (pick.m_kind == PICK_POLY) {
             NavMesh::DrawPoly(pick.m_poly.m_ref, color);
@@ -686,6 +718,149 @@ static int32_t Script_ClearSelection(lua_State* L) {
     return 0;
 }
 
+static const char* YesNo(bool value) {
+    return value ? "yes" : "no";
+}
+
+static std::string BuildDebugReport() {
+    std::string out = "HoT collision editor debug report\n";
+    time_t now = time(nullptr);
+    char stamp[64] = "";
+    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", localtime(&now));
+    Files::Appendf(out, "time %s\n", stamp);
+
+    char directory[1024] = "";
+    OsGetCurrentDirectory(sizeof(directory), directory);
+    const std::string& root = Files::Root();
+    Files::Appendf(out, "data folder %s (game folder %s)\n", root.c_str(), directory);
+    Files::Appendf(out, "folders: maps %s, vmaps %s, mmaps %s\n", YesNo(OsDirectoryExists((root + "maps").c_str())),
+        YesNo(OsDirectoryExists((root + "vmaps").c_str())), YesNo(OsDirectoryExists((root + "mmaps").c_str())));
+
+    bool loaded = Runtime::IsMapLoaded();
+    Files::Appendf(out, "client map loaded %s, id %d, directory %s, editor map %d\n", YesNo(loaded), loaded ? static_cast<int32_t>(Runtime::MapId()) : -1,
+        loaded && Runtime::MapDirectory() ? Runtime::MapDirectory() : "", s_state.m_mapId == kNoMap ? -1 : static_cast<int32_t>(s_state.m_mapId));
+    Files::Appendf(out, "editor mode %s%s, tool %s, collision workspace %s, access %s\n", YesNo(Mode::IsActive()), Mode::IsMini() ? " (mini)" : "",
+        Mode::ActiveTool() ? Mode::ActiveTool() : "", YesNo(s_state.m_active), YesNo(HasAccess()));
+
+    C3Vector camera = Runtime::CameraPosition();
+    Files::Appendf(out, "camera (%.2f, %.2f, %.2f) grid %d,%d\n", camera.x, camera.y, camera.z, Files::GridX(camera.x), Files::GridY(camera.y));
+    Files::Appendf(out, "render camera (%.2f, %.2f, %.2f)\n", s_state.m_renderCamera.x, s_state.m_renderCamera.y, s_state.m_renderCamera.z);
+
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    C3Vector playerPosition;
+
+    if (player) {
+        playerPosition = player->GetPosition();
+        Files::Appendf(out, "character (%.2f, %.2f, %.2f) grid %d,%d\n", playerPosition.x, playerPosition.y, playerPosition.z,
+            Files::GridX(playerPosition.x), Files::GridY(playerPosition.y));
+    } else {
+        out += "character not available\n";
+    }
+
+    const Display& display = s_state.m_display;
+    Files::Appendf(out, "display navPolys %d navEdges %d vmapFill %d vmapWire %d xray %d corridor %d colorMode %d radius %.0f\n", display.m_navPolys,
+        display.m_navEdges, display.m_vmapFill, display.m_vmapWire, display.m_xray, display.m_corridor, display.m_colorMode, display.m_radius);
+
+    const Overlay::FrameStats& frame = Overlay::LastFrame();
+    Files::Appendf(out, "frames: update %u, render %u, overlay %u, last overlay %u fill and %u line vertices\n", s_state.m_updateFrames,
+        s_state.m_renderFrames, frame.m_frames, frame.m_fillVertices, frame.m_lineVertices);
+
+    if (s_state.m_hasStart || s_state.m_hasEnd) {
+        Files::Appendf(out, "path start %s (%.2f, %.2f, %.2f) end %s (%.2f, %.2f, %.2f) type 0x%X, %zu points\n", YesNo(s_state.m_hasStart),
+            s_state.m_start.x, s_state.m_start.y, s_state.m_start.z, YesNo(s_state.m_hasEnd), s_state.m_end.x, s_state.m_end.y, s_state.m_end.z,
+            s_state.m_result.m_type, s_state.m_result.m_points.size());
+    }
+
+    const TileBuilder::Result& built = TileBuilder::Last();
+
+    if (built.m_id) {
+        Files::Appendf(out, "last rebuild map %u tile %d,%d ok %s written %s in %.1fs: %s\n", built.m_mapId, built.m_gx, built.m_gy, YesNo(built.m_ok),
+            YesNo(built.m_written), built.m_seconds, built.m_message.c_str());
+    }
+
+    NavMesh::AppendDebug(out, camera, player ? &playerPosition : nullptr, display.m_radius);
+
+    if (!display.m_vmapFill && !display.m_vmapWire) {
+        out += "\nvmap display is off, so vmap tiles only stream once it is turned on\n";
+    }
+
+    VMap::AppendDebug(out, camera, display.m_radius);
+    return out;
+}
+
+static int32_t Script_DebugReport(lua_State* L) {
+    std::string report = BuildDebugReport();
+    OsCreateDirectory("Logs", 0);
+    FILE* file = OsFileOpenStdio(kDebugReportFile, "wb");
+
+    if (file) {
+        fwrite(report.data(), 1, report.size(), file);
+        fclose(file);
+    }
+
+    bool copied = OsClipboardPutString(report.c_str()) != 0;
+    lua_pushstring(L, file ? kDebugReportFile : "");
+    lua_pushboolean(L, copied ? 1 : 0);
+    return 2;
+}
+
+static int32_t Script_RebuildTiles(lua_State* L) {
+    int32_t radius = std::clamp(static_cast<int32_t>(lua_tonumber(L, 1)), 0, 2);
+
+    if (s_state.m_mapId == kNoMap) {
+        lua_pushnumber(L, 0);
+        return 1;
+    }
+
+    C3Vector camera = Runtime::CameraPosition();
+    int32_t cx = Files::GridX(camera.x);
+    int32_t cy = Files::GridY(camera.y);
+    int32_t queued = 0;
+
+    for (int32_t ring = 0; ring <= radius; ring++) {
+        for (int32_t gx = cx - ring; gx <= cx + ring; gx++) {
+            for (int32_t gy = cy - ring; gy <= cy + ring; gy++) {
+                if (std::max(std::abs(gx - cx), std::abs(gy - cy)) != ring) {
+                    continue;
+                }
+
+                TileBuilder::Enqueue(s_state.m_mapId, gx, gy);
+                queued++;
+            }
+        }
+    }
+
+    Changed();
+    lua_pushnumber(L, queued);
+    return 1;
+}
+
+static int32_t Script_CancelBuilds(lua_State* L) {
+    TileBuilder::ClearQueue();
+    Changed();
+    return 0;
+}
+
+static int32_t Script_GetBuild(lua_State* L) {
+    lua_createtable(L, 0, 12);
+    uint32_t mapId = 0;
+    int32_t gx = 0;
+    int32_t gy = 0;
+    bool busy = TileBuilder::Current(mapId, gx, gy);
+    SetField(L, "busy", busy);
+    SetField(L, "gridX", static_cast<double>(gx));
+    SetField(L, "gridY", static_cast<double>(gy));
+    SetField(L, "queued", static_cast<double>(TileBuilder::Queued()));
+
+    const TileBuilder::Result& last = TileBuilder::Last();
+    SetField(L, "lastId", static_cast<double>(last.m_id));
+    SetField(L, "lastOk", last.m_ok);
+    SetField(L, "lastWritten", last.m_written);
+    SetField(L, "lastMessage", last.m_message);
+    SetField(L, "lastSeconds", static_cast<double>(last.m_seconds));
+    return 1;
+}
+
 template <lua_CFunction Function>
 static int32_t Gated(lua_State* L) {
     if (!HasAccess()) {
@@ -718,6 +893,10 @@ void Apply() {
     Lua::RegisterFunction("CollisionEditor_GetHover", Gated<Script_GetHover>);
     Lua::RegisterFunction("CollisionEditor_GetSelection", Gated<Script_GetSelection>);
     Lua::RegisterFunction("CollisionEditor_ClearSelection", Gated<Script_ClearSelection>);
+    Lua::RegisterFunction("CollisionEditor_DebugReport", Gated<Script_DebugReport>);
+    Lua::RegisterFunction("CollisionEditor_RebuildTiles", Gated<Script_RebuildTiles>);
+    Lua::RegisterFunction("CollisionEditor_CancelBuilds", Gated<Script_CancelBuilds>);
+    Lua::RegisterFunction("CollisionEditor_GetBuild", Gated<Script_GetBuild>);
 }
 
 }

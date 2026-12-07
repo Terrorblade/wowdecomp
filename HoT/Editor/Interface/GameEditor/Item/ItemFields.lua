@@ -433,6 +433,7 @@ Flags.ItemGenLegendaryFlags = {
     {bit = 2, name = "TIME_WARPED", tooltip = "Only gained by Time Warping an item, the warp then rolls nothing else"},
     {bit = 3, name = "CODEX_UNLOCKED", tooltip = "In the codex from the start, nobody has to find it first"},
     {bit = 4, name = "CODEX_HIDDEN", tooltip = "Never in the codex and not counted as undiscovered"},
+    {bit = 5, name = "DROP_ONLY", tooltip = "Never rolled by crafting or by an item upgrading into legendary quality"},
 }
 
 local Fields = {}

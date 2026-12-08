@@ -19,7 +19,7 @@ class NameCache {
         QUERY_RESULT_PLACEHOLDER = 3,
     };
 
-    static const uint32_t s_cacheVersion = 4;
+    static const uint32_t s_cacheVersion = 5;
 
     struct DeclinedNames {
         /* 0000 */ char m_names[NUM_DECLENSIONS][64];
@@ -33,6 +33,9 @@ class NameCache {
     /* 0140 */ uint32_t m_race;
     /* 0144 */ uint32_t m_sex;
     /* 0148 */ uint32_t m_class;
+    // HoT: the subclass and item level come from the name query response.
+    /* 014C */ uint32_t m_subClass;
+    /* 0150 */ uint32_t m_itemLevel;
 
     NameCache();
     ~NameCache();

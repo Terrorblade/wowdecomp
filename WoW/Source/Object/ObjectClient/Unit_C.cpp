@@ -5198,6 +5198,7 @@ void CGUnit_C::RegisterMirrorHandlers() {
     ClntObjMgrSetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldBytes2), sizeof(uint8_t), SheatheStateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     ClntObjMgrSetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldTarget), sizeof(WOWGUID), TargetChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     ClntObjMgrSetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldHoverheight), sizeof(float), HoverHeightChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldDungeonLevel), sizeof(uint32_t), HoT::UnitLevel::OnDungeonLevelChanged, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 }
 
 // VERIFY: ba56a0fb auto
@@ -5239,6 +5240,7 @@ void CGUnit_C::UnregisterMirrorHandlers() {
     ClntObjMgrUnsetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldBytes2), SheatheStateHandler, nullptr);
     ClntObjMgrUnsetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldTarget), TargetChangeHandler, nullptr);
     ClntObjMgrUnsetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldHoverheight), HoverHeightChangeHandler, nullptr);
+    ClntObjMgrUnsetTypeMirrorHandler(ID_UNIT, offsetof(CGUnitData, m_unitFieldDungeonLevel), HoT::UnitLevel::OnDungeonLevelChanged, nullptr);
 }
 
 // VERIFY: 5d824e82 auto
@@ -15839,8 +15841,8 @@ const char* CGUnit_C::GetDisplayRaceName(const CGUnit_C* unit, const NameCache* 
 // OFFSET: 0x0072AAB0
 const char* CGUnit_C::GetDisplayClassName(const CGUnit_C* unit, const NameCache* name) {
     // HoT: players show their subclass name.
-    if (const ChrClassesRec* subClass = HoT::UnitLevel::GetSubClassRecord(unit)) {
-        return CGUnit_C::GetDisplayClassNameFromRecord(subClass, unit->m_unit->m_unitFieldBytes0[2], nullptr);
+    if (const ChrClassesRec* subClass = HoT::UnitLevel::GetSubClassRecord(unit, name)) {
+        return CGUnit_C::GetDisplayClassNameFromRecord(subClass, unit ? unit->m_unit->m_unitFieldBytes0[2] : name->m_sex, nullptr);
     }
 
     if (unit) {

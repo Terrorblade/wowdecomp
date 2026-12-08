@@ -15,12 +15,14 @@
 #include "HoT/Net/Opcodes.h"
 #include "HoT/Net/Packet.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
+#include "WoW/Source/Object/ItemStats.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/GameUI.h"
 
 namespace HoT::ItemRolls {
 
 static const uint32_t ITEM_QUERY_NOT_FOUND = 0x80000000;
+static const char* const CATALYST_PREFIX = "Catalyst of the ";
 static const char* const RANGE_FORMAT = " |cff808080(%d - %d)|r";
 static const char* const RANGE_FORMAT_FLOAT = " |cff808080(%.1f - %.1f)|r";
 static const char* const DAMAGE_RANGE_FORMAT = " |cff808080(%d-%d / %d-%d)|r";
@@ -31,21 +33,16 @@ static const float MIN_SHOWN_FLOAT_HONE = 0.05f;
 static const int8_t CONFIG_SECURITY_LEVEL = 3;
 
 struct Entry {
-    GenSeeds m_seeds;
     Ranges m_ranges;
     uint32_t m_computedConfig;
-    bool m_received;
-    bool m_found;
-    bool m_pending;
-    bool m_stale;
     bool m_computed;
     bool m_empty;
-    bool m_notify;
 };
 
 static GenConfig s_config;
 static std::unordered_map<int32_t, Entry> s_entries;
 static uint32_t s_nextVersion = 1;
+static bool s_configRequested = false;
 static CVar* s_alwaysShownCvar = nullptr;
 static bool s_alwaysShown = false;
 
@@ -77,31 +74,83 @@ static bool HasAny(const Ranges& ranges) {
     return false;
 }
 
-static void Compute(int32_t itemId, Entry& entry) {
-    if (entry.m_computed && entry.m_computedConfig == s_config.m_version) {
-        return;
+// The server sends the config once per session and pushes it again when it changes.
+static void RequestConfig() {
+    if (!s_configRequested && ClntObjMgrGetActivePlayer()) {
+        s_configRequested = true;
+        Net::Packet(Net::CMSG_ITEM_ROLL_CONFIG_QUERY).Send();
+    }
+}
+
+// Fires when an item or catalyst record asked for here arrives, param is the item the caller wanted.
+static void OnItemRecordLoaded(int32_t id, const WOWGUID& guid, void* param, bool success) {
+    int32_t itemId = static_cast<int32_t>(reinterpret_cast<intptr_t>(param));
+    s_entries.erase(itemId);
+
+    if (success) {
+        Lua::SignalEvent("HOT_ITEM_STAT_GROUP_UPDATE", "%d", itemId);
+    }
+}
+
+static const ItemStats_C* GetItemRecord(int32_t itemId, int32_t requester) {
+    return g_itemDBCache.GetRecord(itemId, WOWGUID(), OnItemRecordLoaded, reinterpret_cast<void*>(static_cast<intptr_t>(requester)), true);
+}
+
+// The catalyst item name without "Catalyst of the ", false while the catalyst record is on its way.
+static bool GetStatGroupName(const ItemVirtualData& data, int32_t itemId, char* buffer, uint32_t size) {
+    buffer[0] = '\0';
+
+    if (data.m_catalystItemId) {
+        const ItemStats_C* catalyst = GetItemRecord(static_cast<int32_t>(data.m_catalystItemId), itemId);
+
+        if (!catalyst) {
+            return false;
+        }
+
+        const char* name = catalyst->GetName(0);
+
+        if (name) {
+            size_t prefix = std::strlen(CATALYST_PREFIX);
+            SStrCopy(buffer, std::strncmp(name, CATALYST_PREFIX, prefix) ? name : name + prefix, size);
+            return true;
+        }
     }
 
-    const ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, WOWGUID(), nullptr, nullptr, false);
+    auto group = s_config.m_groups.find(data.m_statGroup);
 
-    if (!stats) {
-        return;
+    if (group != s_config.m_groups.end()) {
+        SStrCopy(buffer, group->second.m_name.c_str(), size);
     }
 
+    return true;
+}
+
+static GenSeeds SeedsFrom(const ItemVirtualData& data) {
+    GenSeeds seeds = {};
+    seeds.m_statSeed = data.m_statSeed;
+    seeds.m_statValueSeed = data.m_statValueSeed;
+    seeds.m_damageSeed = data.m_damageSeed;
+    seeds.m_statGroup = data.m_statGroup;
+    seeds.m_legendaryId = data.m_legendaryId;
+    seeds.m_uniqueId = data.m_uniqueId;
+    seeds.m_honeLevel = data.m_honeLevel;
+    seeds.m_rollAvailable = data.m_rollAvailable != 0;
+    seeds.m_additionalStats.assign(data.m_additionalStats, data.m_additionalStats + std::min(data.m_numAdditionalStats, ItemVirtualData::MAX_ADDITIONAL_STATS));
+    return seeds;
+}
+
+static void Compute(int32_t itemId, const ItemStats_C* stats, Entry& entry) {
+    const ItemVirtualData& data = stats->m_virtual;
     Ranges ranges = {};
 
-    if (entry.m_seeds.m_rollAvailable) {
-        ComputeRanges(s_config, entry.m_seeds, stats, ranges);
+    if (data.m_rollAvailable) {
+        ComputeRanges(s_config, SeedsFrom(data), stats, ranges);
     } else {
         ranges.m_unavailable = true;
     }
 
-    if (!entry.m_seeds.m_uniqueId) {
-        auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
-
-        if (group != s_config.m_groups.end() && !group->second.m_name.empty()) {
-            SStrCopy(ranges.m_statGroup, group->second.m_name.c_str(), sizeof(ranges.m_statGroup));
-        }
+    if (!data.m_uniqueId) {
+        GetStatGroupName(data, itemId, ranges.m_statGroup, sizeof(ranges.m_statGroup));
     }
 
     entry.m_ranges = ranges;
@@ -111,35 +160,29 @@ static void Compute(int32_t itemId, Entry& entry) {
     entry.m_computedConfig = s_config.m_version;
 }
 
-static Entry& Request(int32_t itemId) {
-    Entry& entry = s_entries[itemId];
-
-    if ((!entry.m_received || entry.m_stale) && !entry.m_pending && ClntObjMgrGetActivePlayer()) {
-        entry.m_pending = true;
-        Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(itemId).Send();
-    }
-
-    return entry;
-}
-
 static const Entry* Lookup(int32_t itemId) {
     if (itemId <= 0 || (!s_alwaysShown && !IsAltDown())) {
         return nullptr;
     }
 
-    Entry& entry = Request(itemId);
+    const ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, WOWGUID(), nullptr, nullptr, false);
 
-    if (!entry.m_received || !entry.m_found || !s_config.m_loaded) {
+    if (!stats || !stats->m_virtual.m_isVirtual) {
         return nullptr;
     }
 
-    Compute(itemId, entry);
-
-    if (!entry.m_computed || entry.m_empty) {
+    if (!s_config.m_loaded) {
+        RequestConfig();
         return nullptr;
     }
 
-    return &entry;
+    Entry& entry = s_entries[itemId];
+
+    if (!entry.m_computed || entry.m_computedConfig != s_config.m_version) {
+        Compute(itemId, stats, entry);
+    }
+
+    return entry.m_empty ? nullptr : &entry;
 }
 
 const Ranges* Get(int32_t itemId) {
@@ -343,13 +386,8 @@ static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint3
         return 1;
     }
 
-    if (s_config.m_loaded && s_config.m_version != config.m_version) {
-        for (auto& [id, entry] : s_entries) {
-            if (entry.m_received) {
-                entry.m_stale = true;
-                entry.m_computed = false;
-            }
-        }
+    if (s_config.m_version != config.m_version) {
+        s_entries.clear();
     }
 
     config.m_loaded = true;
@@ -357,68 +395,11 @@ static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint3
     return 1;
 }
 
-static int32_t Packet_SMSG_ITEM_ROLL_SEEDS(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
-    Net::Packet packet(msg);
-    packet.GetUInt32();
-    uint32_t count = packet.GetUInt8();
-
-    for (uint32_t i = 0; i < count && packet.CanRead(5); i++) {
-        int32_t itemId = packet.GetInt32();
-        bool found = packet.GetUInt8() != 0;
-        GenSeeds seeds = {};
-
-        if (found) {
-            seeds.m_statSeed = packet.GetUInt32();
-            seeds.m_statValueSeed = packet.GetUInt32();
-            seeds.m_damageSeed = packet.GetUInt32();
-            seeds.m_statGroup = packet.GetInt32();
-            seeds.m_legendaryId = packet.GetUInt32();
-            seeds.m_uniqueId = packet.GetUInt32();
-            seeds.m_honeLevel = packet.GetUInt32();
-            seeds.m_rollAvailable = packet.GetUInt8() != 0;
-
-            uint32_t additionalCount = packet.ClampCount(packet.GetUInt8(), 4);
-
-            for (uint32_t a = 0; a < additionalCount; a++) {
-                seeds.m_additionalStats.push_back(packet.GetUInt32());
-            }
-        }
-
-        if (Truncated(packet)) {
-            break;
-        }
-
-        if (itemId <= 0) {
-            continue;
-        }
-
-        Entry& entry = s_entries[itemId];
-        entry.m_seeds = std::move(seeds);
-        entry.m_received = true;
-        entry.m_found = found;
-        entry.m_pending = false;
-        entry.m_stale = false;
-        entry.m_computed = false;
-
-        if (entry.m_notify) {
-            entry.m_notify = false;
-            Lua::SignalEvent("HOT_ITEM_STAT_GROUP_UPDATE", "%d", itemId);
-        }
-    }
-
-    return 1;
-}
-
+// A hone or reroll resends the item record, so the cached ranges go.
 static void Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE(uint32 opcode, CDataStore* msg) {
     uint32_t id = 0;
     msg->Get(id);
-
-    auto it = s_entries.find(static_cast<int32_t>(id & ~ITEM_QUERY_NOT_FOUND));
-
-    if (it != s_entries.end() && it->second.m_received) {
-        it->second.m_stale = true;
-        it->second.m_computed = false;
-    }
+    s_entries.erase(static_cast<int32_t>(id & ~ITEM_QUERY_NOT_FOUND));
 }
 
 static void SetNumberField(lua_State* L, const char* key, lua_Number value) {
@@ -449,13 +430,13 @@ static void SetListField(lua_State* L, const char* key, const T* values, size_t 
     lua_setfield(L, -2, key);
 }
 
-// The server sends the config ahead of any seeds reply when this session's copy is missing or out of date.
+// The server answers only when this session's copy is missing or out of date.
 static int32_t Script_RequestItemRollConfig(lua_State* L) {
     if (!Session::HasClearance(CONFIG_SECURITY_LEVEL)) {
         return 0;
     }
 
-    Net::Packet(Net::CMSG_ITEM_ROLL_SEEDS_QUERY).PutUInt8(1).PutInt32(-1).Send();
+    Net::Packet(Net::CMSG_ITEM_ROLL_CONFIG_QUERY).Send();
     return 0;
 }
 
@@ -525,25 +506,22 @@ static int32_t Script_GetItemStatGroup(lua_State* L) {
         return 0;
     }
 
-    Entry& entry = Request(itemId);
+    const ItemStats_C* stats = GetItemRecord(itemId, itemId);
 
-    if (!entry.m_received || entry.m_stale) {
-        entry.m_notify = true;
-    }
-
-    if (!entry.m_received || !entry.m_found || entry.m_seeds.m_uniqueId || !s_config.m_loaded) {
+    if (!stats || !stats->m_virtual.m_isVirtual || stats->m_virtual.m_uniqueId) {
         return 0;
     }
 
-    auto group = s_config.m_groups.find(entry.m_seeds.m_statGroup);
+    char name[STAT_GROUP_NAME_SIZE];
 
-    if (group == s_config.m_groups.end()) {
+    if (!GetStatGroupName(stats->m_virtual, itemId, name, sizeof(name))) {
         return 0;
     }
 
-    lua_pushnumber(L, group->first);
-    lua_pushstring(L, group->second.m_name.c_str());
-    return 2;
+    lua_pushnumber(L, stats->m_virtual.m_statGroup);
+    lua_pushstring(L, name);
+    lua_pushnumber(L, stats->m_virtual.m_catalystItemId);
+    return 3;
 }
 
 static int32_t Script_GetItemRollRangesAlwaysShown(lua_State* L) {
@@ -567,7 +545,6 @@ class ItemRollsModule : public Module {
 
     void OnInitializeGlobal() override {
         Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_CONFIG, Packet_SMSG_ITEM_ROLL_CONFIG);
-        Net::RegisterWorldHandler(Net::SMSG_ITEM_ROLL_SEEDS, Packet_SMSG_ITEM_ROLL_SEEDS);
         Net::RegisterObserver(SMSG_ITEM_QUERY_SINGLE_RESPONSE, Observe_SMSG_ITEM_QUERY_SINGLE_RESPONSE);
 
         Lua::RegisterFunction("RequestItemRollConfig", Script_RequestItemRollConfig);
@@ -581,6 +558,10 @@ class ItemRollsModule : public Module {
 
     void OnEnterWorld() override {
         s_entries.clear();
+
+        if (!s_config.m_loaded) {
+            s_configRequested = false;
+        }
     }
 };
 

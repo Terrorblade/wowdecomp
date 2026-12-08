@@ -1235,26 +1235,31 @@ static int32_t Script_GetRangedCritChance(lua_State* L) {
     return 1;
 }
 
+static CGPlayerLocalData* GetActivePlayerFields() {
+    CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
+    return player ? player->m_player : nullptr;
+}
+
 // VERIFY: a05d6e3f manual
 // OFFSET: 0x0060E3B0
 static int32_t Script_GetSpellBonusHealing(lua_State* L) {
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+
     // HoT: servers track healing per school, GetSpellBonusHealing(school) reads it.
     if (lua_gettop(L) >= 1) {
         int32_t school = static_cast<int32_t>(lua_tonumber(L, 1)) - 1;
 
-        if (school < 0 || school >= 7) {
+        if (school < 0 || school >= NUM_SPELL_SCHOOLS) {
             luaL_error(L, "Usage: GetSpellBonusHealing(school)");
             return 0;
         }
 
-        lua_pushnumber(L, CGPlayer_C::s_customStats.m_spellHealing[school]);
+        lua_pushnumber(L, fields ? fields->m_playerFieldModHealingDoneSchoolPos[school] : 0.0);
         return 1;
     }
 
-    CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
-
-    if (player) {
-        lua_pushnumber(L, static_cast<int32_t>(player->m_player->m_playerFieldModHealingDonePos));
+    if (fields) {
+        lua_pushnumber(L, static_cast<int32_t>(fields->m_playerFieldModHealingDonePos));
     } else {
         lua_pushnumber(L, 0.0);
     }
@@ -1265,48 +1270,56 @@ static int32_t Script_GetSpellBonusHealing(lua_State* L) {
 static int32_t Script_GetSpellPen(lua_State* L) {
     int32_t school = static_cast<int32_t>(lua_tonumber(L, 1));
 
-    if (school < 0 || school >= 7) {
+    if (school < 0 || school >= NUM_SPELL_SCHOOLS) {
         luaL_error(L, "%d is not a valid school", school);
         return 0;
     }
 
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_spellPenetration[school]);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldModSpellPenetration[school] : 0.0);
     return 1;
 }
 
 static int32_t Script_GetTotalSpellPen(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_spellPenetrationTotal);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldModSpellPenetrationTotal : 0.0);
     return 1;
 }
 
 static int32_t Script_GetMagicFind(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_magicFind);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldMagicFind : 0.0);
     return 1;
 }
 
 static int32_t Script_GetHealthLeech(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_healthLeech);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldHealthLeech : 0.0);
     return 1;
 }
 
 static int32_t Script_GetManaLeech(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_manaLeech);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldManaLeech : 0.0);
     return 1;
 }
 
 static int32_t Script_GetHealthRegen(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_healthRegen);
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_healthRegenInCombat);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldHealthRegen : 0.0);
+    lua_pushnumber(L, fields ? fields->m_playerFieldHealthRegenInCombat : 0.0);
     return 2;
 }
 
 static int32_t Script_GetCritDamageMod(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_critDamageMod);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldCritDamageMod : 0.0);
     return 1;
 }
 
 static int32_t Script_GetCritHealingMod(lua_State* L) {
-    lua_pushnumber(L, CGPlayer_C::s_customStats.m_critHealingMod);
+    CGPlayerLocalData* fields = GetActivePlayerFields();
+    lua_pushnumber(L, fields ? fields->m_playerFieldCritHealingMod : 0.0);
     return 1;
 }
 

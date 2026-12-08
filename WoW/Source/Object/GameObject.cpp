@@ -2,7 +2,12 @@
 #include "WoW/Source/Object/Object.h"
 
 // STATIC: 0x00AC5C1C
-uint32_t CGGameObject::s_mirrorFieldIndex[4] = { 3, 8, 11, 12 };
+uint32_t CGGameObject::s_mirrorFieldIndex[4] = {
+    GAMEOBJECT_FLAGS - OBJECT_END,
+    GAMEOBJECT_DYNAMIC - OBJECT_END,
+    GAMEOBJECT_BYTES_1 - OBJECT_END,
+    GAMEOBJECT_END - OBJECT_END,
+};
 
 // VERIFY: 93fc90a3 auto
 // OFFSET: 0x004D4300
@@ -21,7 +26,7 @@ uint32_t CGGameObject::MirrorIndexFromFieldIndex(uint32_t fieldIndex, uint32_t c
         }
     }
 
-    return 12;
+    return GAMEOBJECT_END - OBJECT_END;
 }
 
 // VERIFY: 9a0cff15 auto

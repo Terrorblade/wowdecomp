@@ -110,8 +110,8 @@ void CGCharacterInfo::RegisterMirrorHandlers(WOWGUID guid) {
         return;
     }
 
-    ClntObjMgrSetObjMirrorHandler(guid, ID_PLAYER, 0xDA0, 8, PlayerCharacterPointsUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(guid, ID_PLAYER, 0x1068, 4, PlayerEquipmentChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerCharacterPoints), 8, PlayerCharacterPointsUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerAmmoId), 4, PlayerEquipmentChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 }
 
 // VERIFY: 18a6a029 manual
@@ -845,8 +845,8 @@ void CGCharacterInfo::LeaveWorld() {
     WOWGUID guid = ClntObjMgrGetActivePlayer();
 
     if (guid) {
-        ClntObjMgrUnsetObjMirrorHandler(guid, ID_PLAYER, 0xDA0, PlayerCharacterPointsUpdateHandler, nullptr);
-        ClntObjMgrUnsetObjMirrorHandler(guid, ID_PLAYER, 0x1068, PlayerEquipmentChangedHandler, nullptr);
+        ClntObjMgrUnsetObjMirrorHandler(guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerCharacterPoints), PlayerCharacterPointsUpdateHandler, nullptr);
+        ClntObjMgrUnsetObjMirrorHandler(guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerAmmoId), PlayerEquipmentChangedHandler, nullptr);
     }
 
     CGCharacterInfo::m_invAlertStatus.Clear();

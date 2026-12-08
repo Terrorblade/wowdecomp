@@ -6,27 +6,37 @@
 #include "WoW/Source/Object/Types.h"
 
 // STATIC: 0x00AC49D8
-const uint32_t CGUnit::s_mirrorFieldIndices[123] = {
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
-    0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21,
-    0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31,
-    0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3D, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44,
-    0x45, 0x46, 0x47, 0x48, 0x49, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52, 0x5D, 0x5E, 0x5F, 0x60,
-    0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70,
-    0x71, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F, 0x80, 0x81, 0x82,
-    0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8E,
-};
+static constexpr bool IsUnsavedUnitField(uint32_t field) {
+    switch (field) {
+        case UNIT_FIELD_CREATEDBY:
+        case UNIT_FIELD_CREATEDBY + 1:
+        case UNIT_FIELD_BOUNDINGRADIUS:
+        case UNIT_FIELD_COMBATREACH:
+        case UNIT_FIELD_NATIVEDISPLAYID:
+        case UNIT_MOD_CAST_SPEED:
+        case UNIT_CREATED_BY_SPELL:
+        case UNIT_FIELD_BASE_MANA:
+        case UNIT_FIELD_BASE_HEALTH:
+            return true;
+
+        default:
+            return field >= UNIT_FIELD_POSSTAT0 && field <= UNIT_FIELD_NEGSTAT4;
+    }
+}
+
+static_assert(CountMirrorFields(UNIT_FIELD_CHARM, UNIT_END, IsUnsavedUnitField) == 124, "unit mirror fields");
+const std::array<uint32_t, 124> CGUnit::s_mirrorFieldIndices = BuildMirrorFieldList<124>(OBJECT_END, UNIT_FIELD_CHARM, UNIT_END, IsUnsavedUnitField);
 
 // VERIFY: af22e65c auto
 // OFFSET: 0x004F52D0
 uint32_t CGUnit::MirrorIndexFromFieldIndex(uint32_t fieldIndex) {
-    for (uint32_t i = 0; i < sizeof(s_mirrorFieldIndices) / sizeof(s_mirrorFieldIndices[0]); i++) {
+    for (uint32_t i = 0; i < s_mirrorFieldIndices.size(); i++) {
         if (s_mirrorFieldIndices[i] == fieldIndex) {
             return i;
         }
     }
 
-    return 142;
+    return UNIT_END - OBJECT_END;
 }
 
 // VERIFY: 2461627f manual
@@ -182,7 +192,7 @@ uint32_t CGUnit::DescriptorToMirrorOffset(uint32_t offset, uint32_t unused_a2, u
 // VERIFY: 93ca7f49 auto
 // OFFSET: 0x004F52C0
 int32_t CGUnit::TotalFields() {
-    return CGObject::TotalFieldsSaved() + 123;
+    return CGObject::TotalFieldsSaved() + static_cast<int32_t>(sizeof(s_mirrorFieldIndices) / sizeof(s_mirrorFieldIndices[0]));
 }
 
 // VERIFY: 65e96d9b auto

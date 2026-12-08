@@ -26,23 +26,23 @@ WOWGUID CGContainerInfo::m_containers[TOTAL_BAG_SLOTS];
 // VERIFY: 2f485abd auto
 // OFFSET: 0x005D9C20
 void CGContainerInfo::EnterWorld() {
-    for (uint32_t offset = 0x358; offset <= 0x370; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + 152; offset < offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + sizeof(CGPlayerLocalData::m_playerFieldInvSlotHead); offset += sizeof(WOWGUID)) {
         ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, sizeof(WOWGUID), InvUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t offset = 0x378; offset <= 0x3F0; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldPackSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldPackSlot1) + sizeof(CGPlayerLocalData::m_playerFieldPackSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, sizeof(WOWGUID), UpdateInvContents, nullptr, HANDLER_PRIORITY_NORMAL, 1);
     }
 
-    for (uint32_t offset = 0x4D8; offset <= 0x508; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankbagSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, sizeof(WOWGUID), InvUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t offset = 0x570; offset <= 0x668; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1) + sizeof(CGPlayerLocalData::m_playerFieldKeyringSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, sizeof(WOWGUID), UpdateInvContents, nullptr, HANDLER_PRIORITY_NORMAL, 1);
     }
 
-    for (uint32_t offset = 0x670; offset <= 0x768; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1) + sizeof(CGPlayerLocalData::m_playerFieldCurrencytokenSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, sizeof(WOWGUID), UpdateInvContents, nullptr, HANDLER_PRIORITY_NORMAL, 1);
     }
 
@@ -89,23 +89,23 @@ void CGContainerInfo::LeaveWorld() {
         }
     }
 
-    for (uint32_t offset = 0x378; offset <= 0x3F0; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldPackSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldPackSlot1) + sizeof(CGPlayerLocalData::m_playerFieldPackSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, UpdateInvContents, nullptr);
     }
 
-    for (uint32_t offset = 0x358; offset <= 0x370; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + 152; offset < offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + sizeof(CGPlayerLocalData::m_playerFieldInvSlotHead); offset += sizeof(WOWGUID)) {
         ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, InvUpdateHandler, nullptr);
     }
 
-    for (uint32_t offset = 0x4D8; offset <= 0x508; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankbagSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, InvUpdateHandler, nullptr);
     }
 
-    for (uint32_t offset = 0x570; offset <= 0x668; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1) + sizeof(CGPlayerLocalData::m_playerFieldKeyringSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, UpdateInvContents, nullptr);
     }
 
-    for (uint32_t offset = 0x670; offset <= 0x768; offset += sizeof(WOWGUID)) {
+    for (uint32_t offset = offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1); offset < offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1) + sizeof(CGPlayerLocalData::m_playerFieldCurrencytokenSlot1); offset += sizeof(WOWGUID)) {
         ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offset, UpdateInvContents, nullptr);
     }
 }

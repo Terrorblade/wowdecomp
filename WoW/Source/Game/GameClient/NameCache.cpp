@@ -8,6 +8,8 @@ NameCache::NameCache() {
     this->m_declinedNames = nullptr;
     this->m_realmName[0] = '\0';
     this->m_guid = WOWGUID();
+    this->m_subClass = 0;
+    this->m_itemLevel = 0;
 }
 
 // INLINED
@@ -35,6 +37,8 @@ void NameCache::Pack(CDataStore* msg) {
     msg->Put(this->m_race);
     msg->Put(this->m_sex);
     msg->Put(this->m_class);
+    msg->Put(this->m_subClass);
+    msg->Put(this->m_itemLevel);
 }
 
 // VERIFY: c6bdf007 manual
@@ -57,6 +61,8 @@ NameCache& NameCache::Copy(const NameCache& other) {
     this->m_race = other.m_race;
     this->m_sex = other.m_sex;
     this->m_class = other.m_class;
+    this->m_subClass = other.m_subClass;
+    this->m_itemLevel = other.m_itemLevel;
     return *this;
 }
 
@@ -82,4 +88,6 @@ void NameCache::Unpack(CDataStore* msg) {
     msg->Get(this->m_race);
     msg->Get(this->m_sex);
     msg->Get(this->m_class);
+    msg->Get(this->m_subClass);
+    msg->Get(this->m_itemLevel);
 }

@@ -3,7 +3,9 @@
 
 // STATIC: 0x00AC5C34
 const uint32_t CGCorpse::s_mirrorFields[3] = {
-    0x1B, 0x1C, 0x1E
+    CORPSE_FIELD_FLAGS - OBJECT_END,
+    CORPSE_FIELD_DYNAMIC_FLAGS - OBJECT_END,
+    CORPSE_END - OBJECT_END,
 };
 
 // VERIFY: ebadb458 auto
@@ -29,5 +31,5 @@ uint32_t CGCorpse::GetSavedIndexFromDataIndex(uint32_t index, uint32_t count, in
         }
     }
 
-    return 30;
+    return CORPSE_END - OBJECT_END;
 }

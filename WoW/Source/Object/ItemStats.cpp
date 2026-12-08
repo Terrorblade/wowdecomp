@@ -12,6 +12,7 @@ ItemStats_C::ItemStats_C() {
     this->m_name[1] = nullptr;
     this->m_name[2] = nullptr;
     this->m_name[3] = nullptr;
+    this->m_virtual = ItemVirtualData();
 }
 
 // VERIFY: 8d459023 manual
@@ -178,6 +179,38 @@ void ItemStats_C::Unpack(CDataStore* msg) {
     msg->Get(this->m_duration);
     msg->Get(this->m_itemLimitCategory);
     msg->Get(this->m_holidayId);
+
+    // HoT: always present so multiple responses stay aligned, 0 for items that are not generated.
+    uint8_t isVirtual = 0;
+    msg->Get(isVirtual);
+    this->m_virtual = ItemVirtualData();
+
+    if (isVirtual) {
+        ItemVirtualData& data = this->m_virtual;
+        uint8_t rollAvailable = 0;
+        uint8_t numAdditionalStats = 0;
+        data.m_isVirtual = 1;
+        msg->Get(data.m_statGroup);
+        msg->Get(data.m_catalystItemId);
+        msg->Get(data.m_legendaryId);
+        msg->Get(data.m_uniqueId);
+        msg->Get(data.m_honeLevel);
+        msg->Get(data.m_statSeed);
+        msg->Get(data.m_statValueSeed);
+        msg->Get(data.m_damageSeed);
+        msg->Get(rollAvailable);
+        msg->Get(numAdditionalStats);
+        data.m_rollAvailable = rollAvailable;
+
+        for (uint32_t i = 0; i < numAdditionalStats; i++) {
+            uint32_t stat = 0;
+            msg->Get(stat);
+
+            if (data.m_numAdditionalStats < ItemVirtualData::MAX_ADDITIONAL_STATS) {
+                data.m_additionalStats[data.m_numAdditionalStats++] = stat;
+            }
+        }
+    }
 }
 
 // VERIFY: 4da68567 auto
@@ -283,6 +316,26 @@ void ItemStats_C::Pack(CDataStore* msg) {
     msg->Put(this->m_duration);
     msg->Put(this->m_itemLimitCategory);
     msg->Put(this->m_holidayId);
+
+    const ItemVirtualData& data = this->m_virtual;
+    msg->Put(static_cast<uint8_t>(data.m_isVirtual ? 1 : 0));
+
+    if (data.m_isVirtual) {
+        msg->Put(static_cast<uint32_t>(data.m_statGroup));
+        msg->Put(data.m_catalystItemId);
+        msg->Put(data.m_legendaryId);
+        msg->Put(data.m_uniqueId);
+        msg->Put(data.m_honeLevel);
+        msg->Put(data.m_statSeed);
+        msg->Put(data.m_statValueSeed);
+        msg->Put(data.m_damageSeed);
+        msg->Put(static_cast<uint8_t>(data.m_rollAvailable ? 1 : 0));
+        msg->Put(static_cast<uint8_t>(data.m_numAdditionalStats));
+
+        for (uint32_t i = 0; i < data.m_numAdditionalStats; i++) {
+            msg->Put(data.m_additionalStats[i]);
+        }
+    }
 }
 
 // VERIFY: 3cdca47e auto

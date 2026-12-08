@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "WoW/Source/Object/UpdateFields.h"
 
 enum SPELL_SCHOOL : int32_t {
     SPELL_SCHOOL_PHYSICAL = 0,
@@ -94,7 +95,7 @@ enum ANIMATION_TIER : uint8_t {
     ANIM_TIER_COUNT = 5,
 };
 
-enum PLAYER_FLAGS : uint32_t {
+enum PLAYER_FLAG : uint32_t {
     PLAYER_FLAG_GROUP_LEADER                       = 0x00000001u,
     PLAYER_FLAG_AFK                                = 0x00000002u,
     PLAYER_FLAG_DND                                = 0x00000004u,
@@ -142,7 +143,7 @@ enum PLAYER_FLAGS : uint32_t {
         | PLAYER_FLAG_DISABLE_ATTACKS,
 };
 
-enum UNIT_DYNAMIC_FLAGS : uint32_t {
+enum UNIT_DYNAMIC_FLAG : uint32_t {
     UNIT_DYNFLAG_NONE = 0x00000000u,
     UNIT_DYNFLAG_LOOTABLE = 0x00000001u,
     UNIT_DYNFLAG_TRACK_UNIT = 0x00000002u,
@@ -178,7 +179,7 @@ enum UNIT_DYNAMIC_FLAGS : uint32_t {
     UNIT_DYNFLAG_UNUSED_31 = 0x80000000u,
 };
 
-enum UNIT_NPC_FLAGS : uint32_t {
+enum UNIT_NPC_FLAG : uint32_t {
     UNIT_NPC_FLAG_NONE = 0x00000000u,
     UNIT_NPC_FLAG_GOSSIP = 0x00000001u,
     UNIT_NPC_FLAG_QUEST_GIVER = 0x00000002u,
@@ -468,15 +469,6 @@ enum MoveEventId {
 };
 
 using PLAYER_MOVE_EVT = MoveEventId;
-
-enum OBJECT_FIELDS {
-    OBJECT_FIELD_GUID = 0,
-    OBJECT_FIELD_TYPE = 2,
-    OBJECT_FIELD_ENTRY = 3,
-    OBJECT_FIELD_SCALE_X = 4,
-    OBJECT_FIELD_PADDING = 5,
-    OBJECT_END = 6,
-};
 
 enum OBJECT_TYPE {
     TYPE_OBJECT = 0x1,

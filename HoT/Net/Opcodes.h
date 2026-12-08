@@ -20,7 +20,7 @@ enum Opcode : uint32_t {
     SMSG_SEND_TEMP_CVAR = 1319,
     SMSG_TB_BULLSHIT = 1320,
     CMSG_CUSTOM_LFG_QUEUE = 1321,
-    SMSG_CUSTOM_STAT_TRACK = 1322,
+    // 1322 was the custom stat packet, now player update fields.
     CMSG_SANITY_CHECK = 1323,
     SMSG_SANITY_CHECK = 1324,
     SMSG_FUCKED_CLIENT_DETECTED = 1325,
@@ -57,8 +57,7 @@ enum Opcode : uint32_t {
     CMSG_TALENT_EDITOR_NEW_NODE = 1356,
     SMSG_CUSTOM_TEST_FRAME = 1357,
     CMSG_CUSTOM_TEST_FRAME_REPLY = 1358,
-    CMSG_UNIT_LEVEL_CACHE_REQUEST = 1359,
-    SMSG_UNIT_LEVEL_CACHE_RESPONSE = 1360,
+    // 1359 and 1360 were the unit level cache, now UNIT_FIELD_DUNGEON_LEVEL and the name cache.
     CMSG_GEM_SOCKET_LIST_REQUEST = 1361,
     SMSG_GEM_SOCKET_LIST = 1362,
     CMSG_GEM_SOCKET_INSERT = 1363,
@@ -164,10 +163,7 @@ enum Opcode : uint32_t {
     SMSG_TOWERDEFENCE_SCORE = 1464,
     CMSG_TOWERDEFENCE_TOWER_LIST = 1465,
     SMSG_TOWERDEFENCE_TOWER_LIST = 1466,
-    SMSG_QUEST_LOG_FULL = 1467,
-    SMSG_QUEST_LOG_SLOTS = 1468,
-    SMSG_QUEST_LOG_PARTY = 1469,
-    CMSG_QUEST_LOG_PARTY_REQUEST = 1470,
+    // 1467 to 1470 were the server pushed quest log, now the player quest log update fields.
     SMSG_SESSION_TERMINATED = 1471,
     // 1472 to 1478 belong to the standalone HoTDLL creature editor.
     CMSG_MINIGAME_COMMAND = 1479,
@@ -212,8 +208,8 @@ enum Opcode : uint32_t {
     SMSG_FEAST_OPEN = 1518,
     CMSG_FEAST_SELECT = 1519,
     SMSG_FEAST_CLOSE = 1520,
-    CMSG_ITEM_ROLL_SEEDS_QUERY = 1521,
-    SMSG_ITEM_ROLL_SEEDS = 1522,
+    CMSG_ITEM_ROLL_CONFIG_QUERY = 1521,
+    // 1522 was the per item roll seeds, now carried by the item query response.
     SMSG_ITEM_ROLL_CONFIG = 1523,
     SMSG_MAP_OBJ_VARIANTS = 1524,
     SMSG_TERRAIN_VARIANT = 1525,

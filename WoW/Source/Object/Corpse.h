@@ -8,7 +8,7 @@
 
 class CGCorpseData;
 
-enum CORPSE_FIELD_FLAGS : uint32_t {
+enum CORPSE_FIELD_FLAG : uint32_t {
     CORPSE_FIELD_FLAG_NONE               = 0x00000000u,
     CORPSE_FIELD_FLAG_BONES              = 0x00000001u,
     CORPSE_FIELD_FLAG_PVP                = 0x00000004u,
@@ -35,26 +35,6 @@ class CGCorpse {
 
 class CGCorpseData {
     public:
-    enum FIELD_ID : uint32_t {
-        CORPSE_FIELD_OWNER = 0,
-        CORPSE_FIELD_PARTY = 2,
-        CORPSE_FIELD_DISPLAY_ID = 4,
-        CORPSE_FIELD_ITEM = 5,
-        CORPSE_FIELD_BYTES_1 = 24,
-        CORPSE_FIELD_BYTES_2 = 25,
-        CORPSE_FIELD_GUILD = 26,
-        CORPSE_FIELD_FLAGS = 27,
-        CORPSE_FIELD_DYNAMIC_FLAGS = 28,
-        CORPSE_FIELD_PAD = 29,
-        CORPSE_END = 30,
-    };
-
-    enum FIELD_SIZE : uint32_t {
-        CORPSE_FIELD_OWNER_SIZE = 2,
-        CORPSE_FIELD_PARTY_SIZE = 2,
-        CORPSE_FIELD_ITEM_SIZE = 19,
-    };
-
     /* 0000 */ WOWGUID m_corpseFieldOwner;
     /* 0008 */ WOWGUID m_corpseFieldParty;
     /* 0010 */ uint32_t m_corpseFieldDisplayId;
@@ -66,5 +46,7 @@ class CGCorpseData {
     /* 0070 */ uint32_t m_corpseFieldDynamicFlags;
     /* 0074 */ uint32_t m_corpseFieldPad;
 };
+
+static_assert(sizeof(CGCorpseData) == (CORPSE_END - OBJECT_END) * sizeof(uint32_t), "update field layout");
 
 #endif

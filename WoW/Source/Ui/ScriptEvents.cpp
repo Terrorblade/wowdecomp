@@ -407,16 +407,16 @@ void ScriptEventsRegisterUnit(CGUnit_C* unit) {
 
         uint32_t size;
 
-        switch (i) {
-            case CGUnitData::UNIT_FIELD_CHARM:
-            case CGUnitData::UNIT_FIELD_SUMMON:
-            case CGUnitData::UNIT_FIELD_CHARMEDBY:
-            case CGUnitData::UNIT_FIELD_TARGET:
+        switch (OBJECT_END + i) {
+            case UNIT_FIELD_CHARM:
+            case UNIT_FIELD_SUMMON:
+            case UNIT_FIELD_CHARMEDBY:
+            case UNIT_FIELD_TARGET:
                 size = sizeof(WOWGUID);
                 break;
 
-            case CGUnitData::UNIT_FIELD_POWER_COST_MODIFIER:
-            case CGUnitData::UNIT_FIELD_POWER_COST_MULTIPLIER:
+            case UNIT_FIELD_POWER_COST_MODIFIER:
+            case UNIT_FIELD_POWER_COST_MULTIPLIER:
                 size = 28;
                 break;
 
@@ -429,8 +429,8 @@ void ScriptEventsRegisterUnit(CGUnit_C* unit) {
     }
 
     if (unit->m_obj->m_type & TYPE_PLAYER) {
-        ClntObjMgrSetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, 0x21C, 0x98, PlayerInventoryChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-        ClntObjMgrSetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, 0x28, 0x1F4, PlayerQuestLogChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+        ClntObjMgrSetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerVisibleItems), sizeof(CGPlayerData::m_playerVisibleItems), PlayerInventoryChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+        ClntObjMgrSetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerQuestLog), sizeof(CGPlayerData::m_playerQuestLog), PlayerQuestLogChangedHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 }
 
@@ -444,8 +444,8 @@ void ScriptEventsUnregisterUnit(CGUnit_C* unit) {
     }
 
     if (unit->m_obj->m_type & TYPE_PLAYER) {
-        ClntObjMgrUnsetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, 0x21C, PlayerInventoryChangedHandler, nullptr);
-        ClntObjMgrUnsetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, 0x28, PlayerQuestLogChangedHandler, nullptr);
+        ClntObjMgrUnsetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerVisibleItems), PlayerInventoryChangedHandler, nullptr);
+        ClntObjMgrUnsetObjMirrorHandler(unit->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerQuestLog), PlayerQuestLogChangedHandler, nullptr);
     }
 }
 

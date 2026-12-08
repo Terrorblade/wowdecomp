@@ -1,7 +1,6 @@
 #include <cstdint>
 #include <cstring>
 #include "HoT/Character/HD/HDCharacters.h"
-#include "HoT/Features/Units.h"
 #include <ctime>
 #include <malloc.h>
 #include <new>
@@ -42,8 +41,11 @@ static thread_local ObjectMgr* s_curMgr;
 // STATIC: 0x00B4B014
 static ObjectMgr* s_savedObjMgr;
 
+static const uint32_t MAX_OBJECT_FIELDS = PLAYER_END;
+static const uint32_t MAX_DIRTY_MASK_BLOCKS = (MAX_OBJECT_FIELDS + 31) / 32;
+
 // STATIC: 0x00B4B020
-static TSList<CMirrorHandler, TSGetLink<CMirrorHandler> > s_typeMirrorHandlers[NUM_CLIENT_OBJECT_TYPES][1326];
+static TSList<CMirrorHandler, TSGetLink<CMirrorHandler> > s_typeMirrorHandlers[NUM_CLIENT_OBJECT_TYPES][MAX_OBJECT_FIELDS];
 
 // STATIC: 0x00B4AFF4
 static uint32_t s_objHeapIds[NUM_CLIENT_OBJECT_TYPES];
@@ -67,7 +69,7 @@ enum OBJECT_UPDATE_TYPE : uint8_t {
 };
 
 // STATIC: 0x00AC3D04
-static const uint32_t s_objDwordCount[NUM_CLIENT_OBJECT_TYPES] = { OBJECT_END, OBJECT_END + CGItemData::ITEM_END, OBJECT_END + CGItemData::ITEM_END + CGContainerData::CONTAINER_END, OBJECT_END + CGUnitData::UNIT_END, OBJECT_END + CGUnitData::UNIT_END + CGPlayerLocalData::PLAYER_END, OBJECT_END + CGGameObjectData::GAMEOBJECT_END, OBJECT_END + CGDynamicObjectData::DYNAMICOBJECT_END, OBJECT_END + CGCorpseData::CORPSE_END, };
+static const uint32_t s_objDwordCount[NUM_CLIENT_OBJECT_TYPES] = { OBJECT_END, ITEM_END, CONTAINER_END, UNIT_END, PLAYER_END, GAMEOBJECT_END, DYNAMICOBJECT_END, CORPSE_END, };
 
 // STATIC: 0x00B6A160
 uint32_t s_objTotalSize[NUM_CLIENT_OBJECT_TYPES] = {
@@ -435,8 +437,8 @@ static TSList<CMirrorHandler, TSGetLink<CMirrorHandler> >* GetObjectMirrorList(O
         case ID_PLAYER: {
             CGPlayer_C* player = static_cast<CGPlayer_C*>(object);
 
-            if (player->IsActivePlayer() && index >= 176) {
-                list = &player->m_playerLocalMirrorLists[index - 176];
+            if (player->IsActivePlayer() && index >= NUM_PLAYER_REMOTE_FIELDS) {
+                list = &player->m_playerLocalMirrorLists[index - NUM_PLAYER_REMOTE_FIELDS];
             } else {
                 list = &player->m_playerMirrorLists[index];
             }
@@ -488,7 +490,7 @@ static uint32_t GetNumDwordBlocks(uint32_t type, WOWGUID guid) {
         }
 
         case HEIR_TYPE_PLAYER: {
-            return guid == ClntObjMgrGetActivePlayer() ? 1326 : 324;
+            return guid == ClntObjMgrGetActivePlayer() ? PLAYER_END : UNIT_END + NUM_PLAYER_REMOTE_FIELDS;
         }
 
         case HEIR_TYPE_GAMEOBJECT: {
@@ -516,7 +518,7 @@ static int32_t ExtractDirtyMasks(CDataStore* msg, uint8_t* blockCount, uint32_t*
     msg->Get(count);
     *blockCount = count;
 
-    if (count > 42) {
+    if (count > MAX_DIRTY_MASK_BLOCKS) {
         return 0;
     }
 
@@ -530,8 +532,8 @@ static int32_t ExtractDirtyMasks(CDataStore* msg, uint8_t* blockCount, uint32_t*
         return 0;
     }
 
-    if (i < 42) {
-        memset(&masks[i], 0, sizeof(uint32_t) * (42 - i));
+    if (i < static_cast<int32_t>(MAX_DIRTY_MASK_BLOCKS)) {
+        memset(&masks[i], 0, sizeof(uint32_t) * (MAX_DIRTY_MASK_BLOCKS - i));
     }
 
     return 1;
@@ -540,7 +542,7 @@ static int32_t ExtractDirtyMasks(CDataStore* msg, uint8_t* blockCount, uint32_t*
 // VERIFY: 3918bd3a manual
 // OFFSET: 0x004D3F80
 static int32_t SkipPartialObjectUpdate(CDataStore* msg) {
-    uint32_t masks[42];
+    uint32_t masks[MAX_DIRTY_MASK_BLOCKS];
     uint8_t blockCount;
 
     if (!ExtractDirtyMasks(msg, &blockCount, masks)) {
@@ -815,7 +817,7 @@ static void ExpireOldObjects(uint32_t expireTime, OBJECT_TYPE_ID typeId) {
 // OFFSET: 0x004D4930
 CGObject_C* ClntObjMgrAllocObject(OBJECT_TYPE_ID typeId, WOWGUID guid) {
     if (guid == ClntObjMgrGetActivePlayer()) {
-        return static_cast<CGObject_C*>(SMemAlloc(sizeof(CGPlayer_C) + s_objDwordCount[ID_PLAYER] * sizeof(uint32_t) + CGPlayer::TotalFields() * sizeof(uint32_t) + 1002 * sizeof(TSList<void>), __FILE__, __LINE__, 0));
+        return static_cast<CGObject_C*>(SMemAlloc(sizeof(CGPlayer_C) + s_objDwordCount[ID_PLAYER] * sizeof(uint32_t) + CGPlayer::TotalFields() * sizeof(uint32_t) + NUM_PLAYER_LOCAL_FIELDS * sizeof(TSList<void>), __FILE__, __LINE__, 0));
     }
 
     ExpireOldObjects(10000, typeId);
@@ -904,7 +906,7 @@ static bool IsMirrorHandlerDirty(const CMirrorHandler* handler, const uint32_t* 
     uint32_t first = handler->m_fieldByteOffset >> 2;
     uint32_t end = first + ((handler->m_fieldByteSize + (handler->m_fieldByteOffset & 3) + 3) >> 2);
 
-    for (uint32_t i = first; i < end && i < 42 * 32; i++) {
+    for (uint32_t i = first; i < end && i < MAX_DIRTY_MASK_BLOCKS * 32; i++) {
         if (masks[i >> 5] & (1u << (i & 31))) {
             return true;
         }
@@ -967,7 +969,7 @@ static int32_t LinkPendingNodes(TSExplicitList<CMirrorHandler, offsetof(CMirrorH
 // VERIFY: 5cf2342e manual
 // OFFSET: 0x004D53C0
 static int32_t FillInPartialObjectData(CGObject_C* object, WOWGUID guid, CDataStore* msg, bool skipMirrorUpdate, bool zeroFillAbsent) {
-    uint32_t masks[42];
+    uint32_t masks[MAX_DIRTY_MASK_BLOCKS];
     uint8_t blockCount;
 
     if (!ExtractDirtyMasks(msg, &blockCount, masks)) {
@@ -1046,7 +1048,7 @@ static int32_t CallMirrorHandlers(CDataStore* msg, bool postInit, WOWGUID guid) 
         return SkipPartialObjectUpdate(msg);
     }
 
-    uint32_t masks[42];
+    uint32_t masks[MAX_DIRTY_MASK_BLOCKS];
     uint8_t blockCount;
 
     if (!ExtractDirtyMasks(msg, &blockCount, masks)) {
@@ -1130,10 +1132,10 @@ static void ClearMirrorLists(CGObject_C* object) {
 
         case ID_PLAYER: {
             CGPlayer_C* player = static_cast<CGPlayer_C*>(object);
-            FreeMirrorHandlers(player->m_playerMirrorLists, 176);
+            FreeMirrorHandlers(player->m_playerMirrorLists, NUM_PLAYER_REMOTE_FIELDS);
 
             if (player->IsActivePlayer()) {
-                FreeMirrorHandlers(player->m_playerLocalMirrorLists, 1002);
+                FreeMirrorHandlers(player->m_playerLocalMirrorLists, NUM_PLAYER_LOCAL_FIELDS);
             }
         }
 
@@ -1218,7 +1220,7 @@ void ClntObjMgrUnsetObjMirrorHandler(WOWGUID guid, OBJECT_TYPE_ID typeId, uint32
 // OFFSET: 0x004D5C80
 void ClntObjMgrDestroyShared() {
     for (uint32_t typeId = 0; typeId < NUM_CLIENT_OBJECT_TYPES; typeId++) {
-        for (uint32_t i = 0; i < 1326; i++) {
+        for (uint32_t i = 0; i < MAX_OBJECT_FIELDS; i++) {
             TSList<CMirrorHandler, TSGetLink<CMirrorHandler> >* list = &s_typeMirrorHandlers[typeId][i];
 
             for (CMirrorHandler* handler = list->Head(); handler; handler = list->Head()) {
@@ -1257,9 +1259,6 @@ ObjectMgr::~ObjectMgr() {
 static int32_t PostInitObject(uint32_t time, CDataStore* msg, bool reenable) {
     SmartGUID guid;
     *msg >> guid;
-
-    // HoT: a new or recreated object may have new gear or scaling, so its HoT level is asked for again.
-    HoT::UnitLevel::SendRequest(guid);
 
     uint8_t typeId;
     msg->Get(typeId);

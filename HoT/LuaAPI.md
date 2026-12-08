@@ -60,8 +60,8 @@ This document lists the Lua functions and events that the HoT client adds to the
 | `GetSpellBonusHealing([school])` | Accepts an optional `school` from 1 to 7 and returns the healing bonus for that school. Values outside that range raise an error. With no argument it behaves as stock. |
 | `CastSpellByName(name, target)` | `target` also accepts `"cursor"`, which places a ground-targeted spell at the cursor position, and `"self"`, which places it at the player's position. Other values behave as stock. Ground target placement is also clamped to the spell's maximum range. |
 | `UseContainerItem(bag, slot)` | While the crafting window is open, using a matching item places it in a crafting slot. Gems with a socket spell fire `HOT_GEM_SOCKET_USE` instead of being used. Merchant, bank, mail, trade, auction house and guild bank windows still take priority. |
-| `IsUnitOnQuest(index, unit)` | Supports party members. Their quest list is provided by the server, so the function returns nil until `UNIT_QUEST_LOG_CHANGED` fires for that member. |
-| Quest log functions | The quest log has 100 slots instead of 25. |
+| `IsUnitOnQuest(index, unit)` | Also answers for "player". Party members are read from their quest log update fields, the same way as stock. |
+| Quest log functions | The quest log has 100 slots instead of 25. All 100 are ordinary player update fields, and party members see each other's quest ids through them. |
 | `CheckInbox()` | The 60 second throttle has been removed. |
 | `GetBankSlotCost()` | Always returns 0. Barber shop and guild tabard costs are also 0. |
 | `PlaySoundFile(file [, volume])` | Accepts an optional `volume` from 0 to 1 (clamped) that scales the sound before the Sound and Master volume settings apply. A non-number second argument is ignored, so stock calls behave as before. |
@@ -73,7 +73,7 @@ Other behavior changes:
 
 ### Custom stats
 
-These functions read stats provided by the server. `HOT_STAT_UPDATE` fires when they change, followed by the stock `COMBAT_RATING_UPDATE`.
+These functions read player update fields the server keeps current, next to the stock stat fields. They return 0 outside the world. `HOT_STAT_UPDATE` fires when any of them changes, followed by the stock `COMBAT_RATING_UPDATE`. `GetSpellBonusHealing(school)` reads the per school healing field from the same block.
 
 | Function | Returns |
 |---|---|
@@ -163,17 +163,17 @@ Health bar display is controlled by the cvars `healPredictionAbsorb`, `healPredi
 
 | Function | Returns | Description |
 |---|---|---|
-| `GetUnitItemLevel(unit)` | number or nil | Item level of a player unit. Returns nil and requests the value if it is not known yet. |
+| `GetUnitItemLevel(unit)` | number or nil | Item level of a player unit. nil while it is not known yet. |
 | `GetUnitDungeonLevel(unit)` | number or nil | Item level for players, dungeon level for creatures, pets and vehicles. nil while unknown. |
 | `GetUnitSubclass(unit)` | number or nil | The player's subclass (ChrClasses id). `unit` defaults to "player". Only available for players. |
 | `GetOurItemLevel()` | number or nil | The player's own item level. |
 
-Unanswered requests are retried a limited number of times. The cache is cleared when entering the world.
+Units in view read the `UNIT_FIELD_DUNGEON_LEVEL` update field, 0 there means not scaled. Players out of view, such as party members on another map, read the subclass and item level from the name cache, which the server refreshes when either changes.
 
 | Event | Args | Description |
 |---|---|---|
-| `UNIT_LEVEL` | unit | Stock event, also fired when a scaled level is received. It is also fired for target, focus, targettarget and focustarget, so a handler may receive duplicates. |
-| `HOT_PLAYER_ITEM_LEVEL` | itemLevel | The player's own item level was received. |
+| `UNIT_LEVEL` | unit | Stock event, also fired when the scaled level field changes, or when the name cache brings a new item level for a player out of view. |
+| `HOT_PLAYER_ITEM_LEVEL` | itemLevel | The player's own item level changed. |
 
 ---
 
@@ -589,7 +589,7 @@ Holding alt over an item tooltip shows the roll ranges. The `itemRollRangesAlway
 
 | Function | Returns | Description |
 |---|---|---|
-| `GetItemStatGroup(item)` | statGroup, name or nothing | The stat group a generated item rolled with and its name, which is the catalyst item name without "Catalyst of the ". `item` is an item id or an item link. Returns nothing for unique items, items that are not generated, and while the answer is still on its way from the server, in which case `HOT_ITEM_STAT_GROUP_UPDATE` fires once it arrives. |
+| `GetItemStatGroup(item)` | statGroup, name, catalystItemId or nothing | The stat group a generated item rolled with, its name, which is the catalyst item name without "Catalyst of the ", and the catalyst item id (0 for none). `item` is an item id or an item link. Everything comes from the item cache record. Returns nothing for unique items, items that are not generated, and while the item or its catalyst is still on its way from the server, in which case `HOT_ITEM_STAT_GROUP_UPDATE` fires once it arrives. |
 | `GetItemRollRangesAlwaysShown()` | boolean | True when roll ranges show without holding alt. |
 | `SetItemRollRangesAlwaysShown(enabled)` | nothing | Turns showing roll ranges without alt on or off. Saved across sessions. |
 | `RequestItemRollConfig()` | nothing | Staff only. Asks the server to send the configuration if the client's copy is missing or out of date. No event fires, compare `version`. |
@@ -597,7 +597,7 @@ Holding alt over an item tooltip shows the roll ranges. The `itemRollRangesAlway
 
 | Event | Args | Description |
 |---|---|---|
-| `HOT_ITEM_STAT_GROUP_UPDATE` | itemId | The stat group asked for through `GetItemStatGroup` arrived or changed. Call it again. |
+| `HOT_ITEM_STAT_GROUP_UPDATE` | itemId | The item or catalyst record asked for through `GetItemStatGroup` arrived. Call it again. |
 
 ## Item level breakdown
 

@@ -2,6 +2,7 @@
 #include <cstring>
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Features/Units.h"
 #include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/GameObjectStats_C.h"
@@ -312,7 +313,19 @@ static int32_t ReceiveName(void* param, NETMESSAGE msgId, uint32_t time, CDataSt
                 }
             }
 
+            // HoT: the subclass and item level follow, and the server pushes them again when they change.
+            uint8_t subClass = 0;
+            msg->Get(subClass);
+            msg->Get(name.m_itemLevel);
+            name.m_subClass = subClass;
+
+            NameCache* previous = g_nameDBCache.GetRecord(name.m_guid.m_guid, WOWGUID(), nullptr, nullptr, false);
+            bool changed = previous && (previous->m_subClass != name.m_subClass || previous->m_itemLevel != name.m_itemLevel);
             g_nameDBCache.AddItem(&name, name.m_guid.m_guid);
+
+            if (changed || (!previous && (name.m_subClass || name.m_itemLevel))) {
+                HoT::UnitLevel::OnNameChanged(name.m_guid);
+            }
 
             if ((name.m_guid.m_guid & 0xF000000000000000ULL) == 0x1000000000000000ULL && (name.m_guid.m_guid & 0x0FF0000000000000ULL) == 0x0FD0000000000000ULL) {
                 g_nameDBCache.SetTemporary(name.m_guid.m_guid);
@@ -331,6 +344,8 @@ static int32_t ReceiveName(void* param, NETMESSAGE msgId, uint32_t time, CDataSt
             name.m_race = 0;
             name.m_sex = 0;
             name.m_class = 0;
+            name.m_subClass = 0;
+            name.m_itemLevel = 0;
             name.m_declinedNames = nullptr;
             g_nameDBCache.AddItem(&name, name.m_guid.m_guid);
             g_nameDBCache.SetTemporary(name.m_guid.m_guid);

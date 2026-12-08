@@ -75,7 +75,6 @@ std::vector<Module*>& Modules() {
         Feast::GetModule(),
         Ping::GetModule(),
         PlayerSettings::GetModule(),
-        QuestLog::GetModule(),
         Talent::GetModule(),
         TestFrame::GetModule(),
         TowerDefence::GetModule(),

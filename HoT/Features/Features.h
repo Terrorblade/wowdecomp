@@ -4,7 +4,6 @@
 #include <cstdint>
 
 struct lua_State;
-struct PlayerQuestLogEntry;
 
 namespace HoT {
 class Module;
@@ -119,30 +118,6 @@ Module* GetModule();
 
 namespace HoT::PlayerSettings {
 Module* GetModule();
-}
-
-namespace HoT::QuestLog {
-
-// The quest log holds 100 server pushed slots instead of the 25 player descriptor slots.
-constexpr uint32_t NUM_SLOTS = 100;
-constexpr uint32_t NUM_ENTRIES = 160;
-constexpr uint32_t NUM_SORT_TYPES = 32;
-constexpr uint32_t NUM_POIS = 100;
-
-// Null when the slot is out of range.
-PlayerQuestLogEntry* GetSlot(uint32_t slot);
-
-// Party members are answered from the cache the server sends, a missing member is requested at most every 3 seconds.
-bool IsUnitOnQuest(uint64_t guid, int32_t questId);
-
-// Clears the slots and the party cache, called from CGQuestLog::InitializeGame and ShutdownGame.
-void Reset();
-
-// Called from CGPartyInfo::RemoveAll.
-void ClearPartyQuests();
-
-Module* GetModule();
-
 }
 
 namespace HoT::Talent {

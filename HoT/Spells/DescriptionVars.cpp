@@ -122,10 +122,9 @@ bool GetDescriptionVariable(uint32_t op, CGPlayer_C* player, const SpellRec* spe
             value = static_cast<float>(unit->m_unitFieldMaxpower[POWER_FOCUS]);
             return true;
 
-        // Item level is server pushed, a miss asks for it and the next render has the number.
         case MATHOP_HOT_ITEM_LEVEL:
         case MATHOP_HOT_ITEM_LEVEL_UPPER:
-            value = static_cast<float>(UnitLevel::GetOrRequest(player->m_obj->m_guid));
+            value = static_cast<float>(unit->m_unitFieldDungeonLevel);
             return true;
 
         case MATHOP_HOT_DODGE:

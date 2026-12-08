@@ -110,20 +110,6 @@ enum ITEM_REFUND_RESULT : uint32_t {
     ITEM_REFUND_RESULT_CURRENCY_FULL = 11,
 };
 
-// FIX: stats HoT servers track outside the update fields.
-struct CGPlayerCustomStats {
-    int32_t m_magicFind;
-    float m_healthLeech;
-    float m_manaLeech;
-    float m_critDamageMod;
-    float m_critHealingMod;
-    int32_t m_spellPenetration [7];
-    int32_t m_spellPenetrationTotal;
-    int32_t m_spellHealing [7];
-    float m_healthRegen;
-    float m_healthRegenInCombat;
-};
-
 class CGPlayer_C : public CGUnit_C, public CGPlayer {
     public:
     enum QUEST_INVALID_REASON : int32_t {
@@ -170,7 +156,6 @@ class CGPlayer_C : public CGUnit_C, public CGPlayer {
     static WOWGUID s_resurrectOfferer;
     static uint32_t s_resurrectOfferSickness;
     static uint32_t s_resurrectOfferUseTimer;
-    static CGPlayerCustomStats s_customStats;
 
     static void __stdcall AcceptArenaTeam();
     static void __stdcall AcceptGroup(uint32_t roles);
@@ -328,7 +313,7 @@ class CGPlayer_C : public CGUnit_C, public CGPlayer {
     static bool UnitIsTrivial(const CGUnit_C* unit);
     static void __stdcall UnSilencePlayer(WOWGUID guid, bool silence);
 
-    /* 1010 */ TSList<void> m_playerMirrorLists [176];
+    /* 1010 */ TSList<void> m_playerMirrorLists [NUM_PLAYER_REMOTE_FIELDS];
     /* 1850 */ TSList<void>* m_playerLocalMirrorLists;
     /* 1854 */ int32_t unused_1854;
     /* 1858 */ uint32_t m_combatModeFlags;
@@ -607,6 +592,7 @@ int32_t OnUpdatePlayerAuraVision(WOWGUID guid, uint32_t offset, uint32_t count, 
 int32_t OnUpdatePlayerOverrideSpellsID(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
 int32_t OnArenaTeamsChanged(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
 int32_t SignalCombatRatingUpdate(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
+int32_t OnUpdatePlayerCustomStats(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
 int32_t OnUpdatePlayerRuneRegen(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
 int32_t OnUpdatePlayerTrackingMask(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
 int32_t OnUpdatePlayerNoReagentCost(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
@@ -693,7 +679,6 @@ int32_t Packet_SMSG_BATTLEGROUND_INFO_THROTTLED(void* param, NETMESSAGE msgId, u
 int32_t Packet_SMSG_TALENTS_INFO(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Packet_SMSG_QUEST_POI_QUERY_RESPONSE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Packet_SMSG_DEBUG_SERVER_GEO(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
-int32_t Packet_SMSG_CUSTOM_STAT_TRACK(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Packet_SMSG_QUEST_FORCE_REMOVE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Packet_SMSG_COMBAT_LOG_MULTIPLE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg);
 int32_t Player_C_SetPlayerRenderDisabled(int32_t disabled);

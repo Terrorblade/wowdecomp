@@ -1,4 +1,5 @@
 #include "GameUI.h"
+#include "HoT/Features/Features.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstring>

@@ -267,7 +267,7 @@ static int32_t Script_GetQuestTimers(lua_State* L) {
 
         int32_t slot = CGQuestLog::m_quests[i].m_logSlot;
 
-        if (slot < 0 || slot >= static_cast<int32_t>(HoT::QuestLog::NUM_SLOTS)) {
+        if (slot < 0 || slot >= static_cast<int32_t>(NUM_QUEST_LOG_SLOTS)) {
             continue;
         }
 
@@ -923,7 +923,7 @@ static int32_t Script_GetQuestIndexForTimer(lua_State* L) {
 
             int32_t slot = CGQuestLog::m_quests[i].m_logSlot;
 
-            if (slot < 0 || slot >= static_cast<int32_t>(HoT::QuestLog::NUM_SLOTS)) {
+            if (slot < 0 || slot >= static_cast<int32_t>(NUM_QUEST_LOG_SLOTS)) {
                 continue;
             }
 
@@ -1073,7 +1073,7 @@ static int32_t Script_QuestPOIGetQuestIDByIndex(lua_State* L) {
 
     uint32_t index = static_cast<uint32_t>(static_cast<int64_t>(lua_tonumber(L, 1))) - 1;
 
-    if (index >= HoT::QuestLog::NUM_POIS) {
+    if (index >= NUM_QUEST_POIS) {
         return 0;
     }
 
@@ -1109,7 +1109,7 @@ static int32_t Script_GetQuestLogTimeLeft(lua_State* L) {
         int32_t index = CGQuestLog::GetSelectedLogEntry();
         uint32_t slot = index < 0 ? 0 : CGQuestLog::m_quests[index].m_logSlot;
 
-        if (slot < HoT::QuestLog::NUM_SLOTS) {
+        if (slot < NUM_QUEST_LOG_SLOTS) {
             PlayerQuestLogEntry* entry = player->GetQuestLogEntry(slot);
             int32_t timeOffset = CGQuestLog::m_timeOffset;
 
@@ -1139,7 +1139,7 @@ static int32_t Script_IsCurrentQuestFailed(lua_State* L) {
         int32_t index = CGQuestLog::GetSelectedLogEntry();
         uint32_t slot = index < 0 ? 0 : CGQuestLog::m_quests[index].m_logSlot;
 
-        if (slot < HoT::QuestLog::NUM_SLOTS) {
+        if (slot < NUM_QUEST_LOG_SLOTS) {
             PlayerQuestLogEntry* entry = player->GetQuestLogEntry(slot);
 
             if (entry && ((entry->m_state & QUEST_LOG_ENTRY_FAILED) || CGQuestLog::IsSelectedQuestExpired())) {
@@ -1163,10 +1163,19 @@ static int32_t Script_IsUnitOnQuest(lua_State* L) {
     int32_t index = static_cast<int32_t>(lua_tonumber(L, 1)) - 1;
     int32_t questId;
 
-    // HoT: answers for the player from its slots and for party members from the quest list the server sends.
-    if (index >= 0 && index < CGQuestLog::m_numQuest && !CGQuestLog::m_quests[index].m_isHeader && (questId = CGQuestLog::m_quests[index].m_questId) > 0 && HoT::QuestLog::IsUnitOnQuest(GetGuidByKeyword(lua_tolstring(L, 2, nullptr)).m_guid, questId)) {
-        lua_pushnumber(L, 1.0);
-        return 1;
+    CGPlayer_C* member;
+    WOWGUID guid;
+
+    // HoT: the player itself is answered too, not only party members.
+    if (index >= 0 && index < CGQuestLog::m_numQuest && !CGQuestLog::m_quests[index].m_isHeader && (questId = CGQuestLog::m_quests[index].m_questId) > 0 && (guid = GetGuidByKeyword(lua_tolstring(L, 2, nullptr)), guid == ClntObjMgrGetActivePlayer() || CGPartyInfo::IsMember(guid)) && (member = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(guid, TYPE_PLAYER, __FILE__, __LINE__))) && !(member->m_modelFlags & 0x10000)) {
+        for (uint32_t slot = 0; slot < NUM_QUEST_LOG_SLOTS; slot++) {
+            PlayerQuestLogEntry* entry = member->GetQuestLogEntry(slot);
+
+            if (entry && static_cast<int32_t>(entry->m_questId) == questId) {
+                lua_pushnumber(L, 1.0);
+                return 1;
+            }
+        }
     }
 
     lua_pushnil(L);
@@ -1447,7 +1456,7 @@ static int32_t Script_GetQuestLogTitle(lua_State* L) {
         lua_pushnumber(L, 1.0);
         uint32_t sortId = GetQuestSortId(index);
 
-        if (sortId >= HoT::QuestLog::NUM_SORT_TYPES || ((1 << sortId) & s_cvQuestLogCollapseFilter->m_intValue)) {
+        if (sortId >= NUM_QUEST_LOG_SORT_TYPES || ((1 << sortId) & s_cvQuestLogCollapseFilter->m_intValue)) {
             lua_pushnil(L);
         } else {
             lua_pushnumber(L, 1.0);
@@ -1464,7 +1473,7 @@ static int32_t Script_GetQuestLogTitle(lua_State* L) {
         if (index >= 0 && index < CGQuestLog::m_numQuest && !CGQuestLog::m_quests[index].m_isHeader) {
             uint32_t slot = CGQuestLog::m_quests[index].m_logSlot;
 
-            if (slot < HoT::QuestLog::NUM_SLOTS) {
+            if (slot < NUM_QUEST_LOG_SLOTS) {
                 PlayerQuestLogEntry* entry = player->GetQuestLogEntry(slot);
 
                 if (entry && (entry->m_state & QUEST_LOG_ENTRY_FAILED)) {

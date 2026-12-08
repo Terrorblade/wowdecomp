@@ -9,9 +9,27 @@
 class CDataStore;
 constexpr int32_t NUM_ITEM_FLAG_FIELDS = 2;
 
+// HoT: generated item data the server appends to the item query response.
+struct ItemVirtualData {
+    static constexpr uint32_t MAX_ADDITIONAL_STATS = 10;
+
+    uint32_t m_isVirtual;
+    int32_t m_statGroup;
+    uint32_t m_catalystItemId;
+    uint32_t m_legendaryId;
+    uint32_t m_uniqueId;
+    uint32_t m_honeLevel;
+    uint32_t m_statSeed;
+    uint32_t m_statValueSeed;
+    uint32_t m_damageSeed;
+    uint32_t m_rollAvailable;
+    uint32_t m_numAdditionalStats;
+    uint32_t m_additionalStats [MAX_ADDITIONAL_STATS];
+};
+
 class ItemStats_C {
     public:
-    static const uint32_t s_cacheVersion = 5;
+    static const uint32_t s_cacheVersion = 6;
 
     /* 0004 */ uint32_t m_class;
     /* 0008 */ uint32_t m_subClass;
@@ -82,6 +100,7 @@ class ItemStats_C {
     /* 01EC */ uint32_t m_itemLimitCategory;
     /* 01F0 */ uint32_t m_holidayId;
     /* 01F4 */ char* m_name [4];
+    /* 0204 */ ItemVirtualData m_virtual;
 
     virtual ~ItemStats_C();
 

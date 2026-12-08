@@ -31,23 +31,6 @@ class CGGameObject {
 
 class CGGameObjectData {
     public:
-    enum FIELD_ID : uint32_t {
-        OBJECT_FIELD_CREATED_BY = 0,
-        GAMEOBJECT_DISPLAYID = 2,
-        GAMEOBJECT_FLAGS = 3,
-        GAMEOBJECT_PARENTROTATION = 4,
-        GAMEOBJECT_DYNAMIC = 8,
-        GAMEOBJECT_FACTION = 9,
-        GAMEOBJECT_LEVEL = 10,
-        GAMEOBJECT_BYTES_1 = 11,
-        GAMEOBJECT_END = 12,
-    };
-
-    enum FIELD_SIZE : uint32_t {
-        OBJECT_FIELD_CREATED_BY_SIZE = 2,
-        GAMEOBJECT_PARENTROTATION_SIZE = 4,
-    };
-
     enum : uint16_t {
         DYNFLAG_UNKNOWN_0 = 0x1,
         DYNFLAG_UNKNOWN_1 = 2,
@@ -89,5 +72,7 @@ class CGGameObjectData {
     /* 002E */ int8_t m_artKit;
     /* 002F */ uint8_t m_animProgress;
 };
+
+static_assert(sizeof(CGGameObjectData) == (GAMEOBJECT_END - OBJECT_END) * sizeof(uint32_t), "update field layout");
 
 #endif

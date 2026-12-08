@@ -4,12 +4,14 @@
 #include <cstddef>
 #include <cstdint>
 #include "Engine/Source/Storm/H/stpl.h"
-#include "HoT/Features/Features.h"
 #include "WoW/Source/Object/WGUID.h"
 #include "WoW/Source/Net/Types.h"
 #include "Engine/Source/Tempest/C2iVector.h"
 #include "WoW/Source/Object/Player.h"
 constexpr uint32_t MAX_WATCHABLE_QUESTS = 25;
+constexpr uint32_t NUM_QUEST_LOG_ENTRIES = 160;
+constexpr uint32_t NUM_QUEST_LOG_SORT_TYPES = 32;
+constexpr uint32_t NUM_QUEST_POIS = NUM_QUEST_LOG_SLOTS;
 
 class CGItem_C;
 class CDataStore;
@@ -103,8 +105,7 @@ class CGQuestLog {
     static int32_t FindOrFreePOISlot(int32_t questId);
     static int32_t GetQuestLeaderBoardByID(int32_t questId, QuestLogLeaderBoardParams* params);
     static int32_t GetQuestLeaderBoardForObject(int32_t questId, int32_t objectId, QuestLogLeaderBoardParams* params);
-    // FIX: HoT sizes the entry, sort type and POI arrays for its 100 slot quest log.
-    static int32_t m_sortTypes[HoT::QuestLog::NUM_SORT_TYPES];
+    static int32_t m_sortTypes[NUM_QUEST_LOG_SORT_TYPES];
     static uint32_t m_numSortTypes;
     static int32_t m_questResetTime;
     static uint8_t m_trackedQuestsLoaded;
@@ -128,8 +129,8 @@ class CGQuestLog {
     static int32_t IsQuestFailed(uint32_t index);
     static bool HasNoObjectives(uint32_t index);
     static int32_t IsQuestExpiredByID(int32_t questId);
-    static QuestLogEntry m_quests[HoT::QuestLog::NUM_ENTRIES];
-    static QuestPOIInfo m_questPOIs[HoT::QuestLog::NUM_POIS];
+    static QuestLogEntry m_quests[NUM_QUEST_LOG_ENTRIES];
+    static QuestPOIInfo m_questPOIs[NUM_QUEST_POIS];
     static int32_t m_abandonQuest;
     static uint32_t m_numQuestWatches;
     static int32_t m_timeOffset;

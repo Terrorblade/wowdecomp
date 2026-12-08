@@ -1,6 +1,7 @@
 #ifndef WOW_SOURCE_OBJECT_OBJECT_H
 #define WOW_SOURCE_OBJECT_OBJECT_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #if defined(_WIN32)
@@ -30,15 +31,40 @@ class CGObject {
 
 class CGObjectData {
     public:
-    enum FIELD_SIZE : uint32_t {
-        OBJECT_FIELD_GUID_SIZE = 2,
-    };
-
     /* 0000 */ WOWGUID m_guid;
     /* 0008 */ OBJECT_TYPE m_type;
     /* 000C */ uint32_t m_entryID;
     /* 0010 */ float m_scale;
     /* 0014 */ uint32_t m_pad;
 };
+
+static_assert(sizeof(CGObjectData) == OBJECT_END * sizeof(uint32_t), "object update field layout");
+
+template <size_t N, typename Skip>
+constexpr std::array<uint32_t, N> BuildMirrorFieldList(uint32_t base, uint32_t first, uint32_t last, Skip skip) {
+    std::array<uint32_t, N> fields {};
+    size_t count = 0;
+
+    for (uint32_t field = first; field <= last; field++) {
+        if (!skip(field)) {
+            fields[count++] = field - base;
+        }
+    }
+
+    return fields;
+}
+
+template <typename Skip>
+constexpr size_t CountMirrorFields(uint32_t first, uint32_t last, Skip skip) {
+    size_t count = 0;
+
+    for (uint32_t field = first; field <= last; field++) {
+        if (!skip(field)) {
+            count++;
+        }
+    }
+
+    return count;
+}
 
 #endif

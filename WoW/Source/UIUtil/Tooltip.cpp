@@ -1981,8 +1981,8 @@ int32_t CGTooltip::SetUnit(const WOWGUID& guid, int32_t showHealth, const WOWGUI
         }
     } else if (state) {
         dead = (state->m_flags & CGPartyMemberState::MEMBER_FLAG_CONNECTED) && state->m_health <= 0;
-        // HoT: off-map party members show the cached item level too.
-        unitLevel = HoT::UnitLevel::GetOrRequest(guid);
+        // HoT: off-map party members show the item level from the name cache.
+        unitLevel = HoT::UnitLevel::GetUnitLevel(guid);
 
         if (!unitLevel) {
             unitLevel = state->m_level;

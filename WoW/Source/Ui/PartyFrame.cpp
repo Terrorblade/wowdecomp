@@ -31,7 +31,6 @@
 #include "WoW/Source/DB/Rec/MapDifficultyRec.h"
 #include "Engine/Source/ConsoleBase/IConsole.h"
 #include "Engine/Source/Storm/H/storm.h"
-#include "HoT/Features/Features.h"
 #include "WoW/Source/Ui/LFGInfo.h"
 
 // STATIC: 0x00BD1948
@@ -844,9 +843,6 @@ void CGPartyInfo::RemoveAll(int32_t a1) {
         Script_SendUniqueSignal(SCRIPT_EVENT_PARTY_MEMBERS_CHANGED);
         Script_SendUniqueSignal(SCRIPT_EVENT_PLAYER_ROLES_ASSIGNED);
     }
-
-    // HoT: drops the party quest lists the server sent.
-    HoT::QuestLog::ClearPartyQuests();
 }
 
 // VERIFY: 8bd59f6a auto

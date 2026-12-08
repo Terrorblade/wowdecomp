@@ -1,5 +1,7 @@
 #include "CGBankInfo.h"
+#include <cstddef>
 #include "Engine/Source/FrameScript/FrameScript.h"
+#include "WoW/Source/Object/Player.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/Types.h"
 #include "WoW/Source/Ui/GameUI.h"
@@ -17,7 +19,7 @@ static int32_t BankUpdateHandler(WOWGUID guid, uint32_t fieldOffset, uint32_t fi
 // VERIFY: e46cf018 auto
 // OFFSET: 0x0057BA60
 void CGBankInfo::EnterWorld() {
-    ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, 0x1A, 1, BankUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2) + 2, 1, BankUpdateHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 }
 
 // VERIFY: 082418b8 auto
@@ -38,5 +40,5 @@ void CGBankInfo::SetBanker(const WOWGUID& banker) {
 // VERIFY: adbb2d02 auto
 // OFFSET: 0x0057BA90
 void CGBankInfo::LeaveWorld() {
-    ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, 0x1A, BankUpdateHandler, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(ClntObjMgrGetActivePlayer(), ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2) + 2, BankUpdateHandler, nullptr);
 }

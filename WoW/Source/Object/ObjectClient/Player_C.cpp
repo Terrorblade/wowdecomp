@@ -13,7 +13,6 @@
 #include "HoT/HoT.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Character/PlayerRenderLimit.h"
-#include "HoT/Net/Opcodes.h"
 #include "HoT/Spells/AutoRepeatDeadzone.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/Client.h"
@@ -262,8 +261,6 @@ static uint32_t s_visibleAuraEffectDisplay;
 
 // STATIC: 0x00C9EAC0
 uint32_t CGPlayer_C::s_resurrectOfferSickness;
-
-CGPlayerCustomStats CGPlayer_C::s_customStats;
 
 // STATIC: 0x00C9EAC4
 uint32_t CGPlayer_C::s_resurrectOfferUseTimer;
@@ -872,7 +869,6 @@ void PlayerClientInitialize() {
     CGPlayer_C::s_resurrectOfferer = WOWGUID{ 0 };
     CGPlayer_C::s_resurrectOfferSickness = 0;
     CGPlayer_C::s_resurrectOfferUseTimer = 0;
-    CGPlayer_C::s_customStats = CGPlayerCustomStats();
     s_playerRenderDisabled = 1;
     PlayerInitializeSounds();
     AreaTriggersInitialize(ClntObjMgrGetMapID());
@@ -2875,7 +2871,7 @@ CGPlayer_C::CGPlayer_C(uint32_t time, const CClientObjCreate& create)
     }
 
     if (this->m_obj->m_guid == ClntObjMgrGetActivePlayer()) {
-        for (uint32_t i = 0; i < 1002; i++) {
+        for (uint32_t i = 0; i < NUM_PLAYER_LOCAL_FIELDS; i++) {
             new (&this->m_playerLocalMirrorLists[i]) TSList<void>();
         }
 
@@ -3909,8 +3905,7 @@ int32_t Packet_Group_17(void* param, NETMESSAGE msgId, uint32_t time, CDataStore
             return 1;
         }
 
-        // HoT: walks the 100 HoT quest log slots instead of the 25 descriptor slots.
-        for (int32_t i = 0; i < static_cast<int32_t>(HoT::QuestLog::NUM_SLOTS); i++) {
+        for (int32_t i = 0; i < static_cast<int32_t>(NUM_QUEST_LOG_SLOTS); i++) {
             PlayerQuestLogEntry* entry = player->GetQuestLogEntry(i);
 
             if (entry && entry->m_questId == questId) {
@@ -4580,37 +4575,9 @@ int32_t Packet_SMSG_DEBUG_SERVER_GEO(void* param, NETMESSAGE msgId, uint32_t tim
     return 1;
 }
 
-int32_t Packet_SMSG_CUSTOM_STAT_TRACK(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
-    CGPlayerCustomStats& stats = CGPlayer_C::s_customStats;
-    msg->Get(stats.m_magicFind);
-    msg->Get(stats.m_healthLeech);
-    msg->Get(stats.m_manaLeech);
-    msg->Get(stats.m_critDamageMod);
-    msg->Get(stats.m_critHealingMod);
-
-    for (uint32_t i = 0; i < 7; i++) {
-        msg->Get(stats.m_spellPenetration[i]);
-    }
-
-    msg->Get(stats.m_spellPenetrationTotal);
-
-    for (uint32_t i = 0; i < 7; i++) {
-        msg->Get(stats.m_spellHealing[i]);
-    }
-
-    msg->Get(stats.m_healthRegen);
-    msg->Get(stats.m_healthRegenInCombat);
-
-    HoT::Lua::SignalEvent("HOT_STAT_UPDATE", nullptr);
-    // By name: the server also sends this at character create, where the glue event table is loaded.
-    HoT::Lua::SignalEvent("COMBAT_RATING_UPDATE", nullptr);
-    return 1;
-}
-
 // VERIFY: 97769787 auto
 // OFFSET: 0x006E83B0
 void CGPlayer_C::PlayerInitializeMessageHandlers() {
-    ClientServices::SetMessageHandler(static_cast<NETMESSAGE>(HoT::Net::SMSG_CUSTOM_STAT_TRACK), Packet_SMSG_CUSTOM_STAT_TRACK, nullptr);
     ClientServices::SetMessageHandler(SMSG_MOUNT_RESULT, Packet_Group_9, nullptr);
     ClientServices::SetMessageHandler(SMSG_DISMOUNT_RESULT, Packet_Group_9, nullptr);
     ClientServices::SetMessageHandler(SMSG_INVENTORY_CHANGE_FAILURE, Packet_Group_9, nullptr);
@@ -7405,7 +7372,7 @@ int32_t OnUpdateQuest(WOWGUID guid, uint32_t offset, uint32_t count, const void*
     }
 
     CGQuestLog::Update(1);
-    uint32_t slot = (offset - 0x28) / sizeof(PlayerQuestLogEntry);
+    uint32_t slot = (offset - offsetof(CGPlayerData, m_playerQuestLog)) / sizeof(PlayerQuestLogEntry);
     PlayerQuestLogEntry* entry = player->GetQuestLogEntry(slot);
     const PlayerQuestLogEntry* old = static_cast<const PlayerQuestLogEntry*>(value);
     uint32_t questId = entry->m_questId;
@@ -7455,92 +7422,93 @@ void CGPlayer_C::SetActiveMirrorHandlers() {
         SErrDisplayAppFatalMessage("", "", 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x10, 8, CritterUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldCritter), sizeof(WOWGUID), CritterUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 
-    for (uint32_t i = 0x2C0; i < 0x378; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead); i < offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + sizeof(CGPlayerLocalData::m_playerFieldInvSlotHead); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, InventoryUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x3F8; i <= 0x4D0; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldBankSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldBankSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankSlot1); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, InventoryUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x4D8; i <= 0x508; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankbagSlot1); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, InventoryUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x570; i <= 0x668; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1) + sizeof(CGPlayerLocalData::m_playerFieldKeyringSlot1); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, InventoryUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x670; i <= 0x768; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1) + sizeof(CGPlayerLocalData::m_playerFieldCurrencytokenSlot1); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, InventoryUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x28; i < 0x21C; i += 20) {
-        ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 20, OnUpdateQuest, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    for (uint32_t i = offsetof(CGPlayerData, m_playerQuestLog); i < offsetof(CGPlayerData, m_playerQuestLog) + sizeof(CGPlayerData::m_playerQuestLog); i += sizeof(PlayerQuestLogEntry)) {
+        ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, sizeof(PlayerQuestLogEntry), OnUpdateQuest, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    for (uint32_t i = 0x11B0; i < 0x1214; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldDailyQuests1); i < offsetof(CGPlayerLocalData, m_playerFieldDailyQuests1) + sizeof(CGPlayerLocalData::m_playerFieldDailyQuests1); i += 4) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 4, ReportDailyQuestsRemaining, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFF8, 4, OnUpdateMoney, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x18, 8, CharmChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x1D3, 1, OnUpdateShapeshiftForm, nullptr, HANDLER_PRIORITY_NORMAL, 1);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x770, 8, FarsightChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 1);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldCoinage), 4, OnUpdateMoney, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldCharmedby), sizeof(WOWGUID), CharmChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldBytes2) + 3, 1, OnUpdateShapeshiftForm, nullptr, HANDLER_PRIORITY_NORMAL, 1);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFarsight), 8, FarsightChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 1);
 
-    for (uint32_t i = 0x778; i < 0x790; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldKnownTitles); i < offsetof(CGPlayerLocalData, m_playerFieldKnownTitles) + sizeof(CGPlayerLocalData::m_playerFieldKnownTitles); i += 8) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 8, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_KNOWN_TITLES_UPDATE)), HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x790, 8, SignalKnownCurrencyTypesUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 1);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldKnownCurrencies), 8, SignalKnownCurrencyTypesUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 1);
 
-    for (uint32_t i = 0x7A6; i < 0xDA6; i += 12) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerSkillInfo) + offsetof(PlayerSkillInfo, m_maxRank); i < offsetof(CGPlayerLocalData, m_playerSkillInfo) + sizeof(CGPlayerLocalData::m_playerSkillInfo); i += sizeof(PlayerSkillInfo)) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i - 2, 2, SkillRankChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 2, SkillMaxRankChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i + 4, 2, SkillMaxRankChangeHandler, nullptr, HANDLER_PRIORITY_NORMAL, 0);
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i + 2, 2, SignalPlayerSkillStatEventsAndRefresh, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1B, 1, OnUpdateRestState, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFF4, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_EXHAUSTION)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x798, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x79C, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFFC, 0x1C, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1018, 0x1C, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1034, 0x1C, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1050, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10D4, 2, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E0, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10D8, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1C, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_RANK_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E7, 1, OnUpdatePlayerAuraVision, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E4, 2, OnUpdatePlayerOverrideSpellsID, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E8, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_FACTION)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1150, 0x54, OnArenaTeamsChanged, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x11A4, 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnHonorCurrencyChanged), nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x11A8, 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnArenaCurrencyChanged), nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10EC, 0x64, SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDEC, 4, SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDB0, 0x34, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x88, 0x38, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2) + 3, 1, OnUpdateRestState, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerRestStateExperience), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_EXHAUSTION)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerXp), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerNextLevelXp), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDonePos), sizeof(CGPlayerLocalData::m_playerFieldModDamageDonePos), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDoneNeg), sizeof(CGPlayerLocalData::m_playerFieldModDamageDoneNeg), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDonePct), sizeof(CGPlayerLocalData::m_playerFieldModDamageDonePct), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModHealingDonePos), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldKills), 2, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldLifetimeHonorbaleKills), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldTodayContribution), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerBytes3), sizeof(CGPlayerData::m_playerBytes3), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_RANK_CHANGED)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldBytes2) + 3, 1, OnUpdatePlayerAuraVision, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldBytes2), 2, OnUpdatePlayerOverrideSpellsID, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldWatchedFactionIndex), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_FACTION)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldArenaTeamInfo11), sizeof(CGPlayerLocalData::m_playerFieldArenaTeamInfo11), OnArenaTeamsChanged, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldHonorCurrency), 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnHonorCurrencyChanged), nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldArenaCurrency), 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnArenaCurrencyChanged), nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldCombatRating1), sizeof(CGPlayerLocalData::m_playerFieldCombatRating1), SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerShieldBlock), 4, SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerBlockPercentage), 0x34, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldPowerRegenFlatModifier), sizeof(CGUnitData::m_unitFieldPowerRegenFlatModifier) + sizeof(CGUnitData::m_unitFieldPowerRegenInterruptedFlatModifier), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
 
-    for (uint32_t i = 0x1214; i < 0x1224; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerRuneRegen1); i < offsetof(CGPlayerLocalData, m_playerRuneRegen1) + sizeof(CGPlayerLocalData::m_playerRuneRegen1); i += 4) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 4, OnUpdatePlayerRuneRegen, nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDAC, 4, OnUpdatePlayerTrackingMask, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1060, 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x105C, 4, SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1224, 0xC, OnUpdatePlayerNoReagentCost, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerTrackResources), 4, OnUpdatePlayerTrackingMask, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModTargetPhysicalResistance), 4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)), HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModTargetResistance), 4, SignalCombatRatingUpdate, nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerNoReagentCost1), sizeof(CGPlayerLocalData::m_playerNoReagentCost1), OnUpdatePlayerNoReagentCost, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 
-    for (uint32_t i = 0x1248; i < 0x1260; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldGlyphs1); i < offsetof(CGPlayerLocalData, m_playerFieldGlyphs1) + sizeof(CGPlayerLocalData::m_playerFieldGlyphs1); i += 4) {
         ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyph), nullptr, HANDLER_PRIORITY_NORMAL, 0);
     }
 
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1260, 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyphSlotsEnabled), nullptr, HANDLER_PRIORITY_NORMAL, 0);
-    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1264, 4, reinterpret_cast<MIRRORHANDLERFUNC>(SignalPetSpellPowerUpdate), nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerGlyphsEnabled), 4, reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyphSlotsEnabled), nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerPetSpellPower), 4, reinterpret_cast<MIRRORHANDLERFUNC>(SignalPetSpellPowerUpdate), nullptr, HANDLER_PRIORITY_NORMAL, 0);
+    ClntObjMgrSetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModHealingDoneSchoolPos), sizeof(CGPlayerLocalData) - offsetof(CGPlayerLocalData, m_playerFieldModHealingDoneSchoolPos), OnUpdatePlayerCustomStats, nullptr, HANDLER_PRIORITY_NORMAL, 0);
 }
 
 // VERIFY: 7c2e2f8b manual
@@ -7550,92 +7518,93 @@ void CGPlayer_C::UnsetActiveMirrorHandlers() {
         SErrDisplayAppFatalMessage("", "", 0);
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x10, CritterUpdate, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldCritter), CritterUpdate, nullptr);
 
-    for (uint32_t i = 0x2C0; i < 0x378; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead); i < offsetof(CGPlayerLocalData, m_playerFieldInvSlotHead) + sizeof(CGPlayerLocalData::m_playerFieldInvSlotHead); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, InventoryUpdate, nullptr);
     }
 
-    for (uint32_t i = 0x3F8; i <= 0x4D0; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldBankSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldBankSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankSlot1); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, InventoryUpdate, nullptr);
     }
 
-    for (uint32_t i = 0x4D8; i <= 0x508; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldBankbagSlot1) + sizeof(CGPlayerLocalData::m_playerFieldBankbagSlot1); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, InventoryUpdate, nullptr);
     }
 
-    for (uint32_t i = 0x570; i <= 0x668; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldKeyringSlot1) + sizeof(CGPlayerLocalData::m_playerFieldKeyringSlot1); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, InventoryUpdate, nullptr);
     }
 
-    for (uint32_t i = 0x670; i <= 0x768; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1); i < offsetof(CGPlayerLocalData, m_playerFieldCurrencytokenSlot1) + sizeof(CGPlayerLocalData::m_playerFieldCurrencytokenSlot1); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, InventoryUpdate, nullptr);
     }
 
-    for (uint32_t i = 0x28; i < 0x21C; i += 20) {
+    for (uint32_t i = offsetof(CGPlayerData, m_playerQuestLog); i < offsetof(CGPlayerData, m_playerQuestLog) + sizeof(CGPlayerData::m_playerQuestLog); i += sizeof(PlayerQuestLogEntry)) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, OnUpdateQuest, nullptr);
     }
 
-    for (uint32_t i = 0x11B0; i < 0x1214; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldDailyQuests1); i < offsetof(CGPlayerLocalData, m_playerFieldDailyQuests1) + sizeof(CGPlayerLocalData::m_playerFieldDailyQuests1); i += 4) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, ReportDailyQuestsRemaining, nullptr);
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFF8, OnUpdateMoney, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x18, CharmChangeHandler, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x770, FarsightChangeHandler, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldCoinage), OnUpdateMoney, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldCharmedby), CharmChangeHandler, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFarsight), FarsightChangeHandler, nullptr);
 
-    for (uint32_t i = 0x778; i < 0x790; i += 8) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldKnownTitles); i < offsetof(CGPlayerLocalData, m_playerFieldKnownTitles) + sizeof(CGPlayerLocalData::m_playerFieldKnownTitles); i += 8) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_KNOWN_TITLES_UPDATE)));
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x790, SignalKnownCurrencyTypesUpdate, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x1D3, OnUpdateShapeshiftForm, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldKnownCurrencies), SignalKnownCurrencyTypesUpdate, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldBytes2) + 3, OnUpdateShapeshiftForm, nullptr);
 
-    for (uint32_t i = 0x7A6; i < 0xDA6; i += 12) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerSkillInfo) + offsetof(PlayerSkillInfo, m_maxRank); i < offsetof(CGPlayerLocalData, m_playerSkillInfo) + sizeof(CGPlayerLocalData::m_playerSkillInfo); i += sizeof(PlayerSkillInfo)) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i - 2, SkillRankChangeHandler, nullptr);
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, SkillMaxRankChangeHandler, nullptr);
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i + 4, SkillMaxRankChangeHandler, nullptr);
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i + 2, SignalPlayerSkillStatEventsAndRefresh, nullptr);
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1B, OnUpdateRestState, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFF4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_EXHAUSTION)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x798, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x79C, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xFFC, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1018, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1034, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1050, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10D4, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E0, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10D8, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1C, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_RANK_CHANGED)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E7, OnUpdatePlayerAuraVision, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E4, OnUpdatePlayerOverrideSpellsID, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10E8, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_FACTION)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1150, OnArenaTeamsChanged, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x11A4, reinterpret_cast<MIRRORHANDLERFUNC>(OnHonorCurrencyChanged), nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x11A8, reinterpret_cast<MIRRORHANDLERFUNC>(OnArenaCurrencyChanged), nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x10EC, SignalCombatRatingUpdate, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDEC, SignalCombatRatingUpdate, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDB0, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, 0x88, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerBytes2) + 3, OnUpdateRestState, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerRestStateExperience), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_EXHAUSTION)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerXp), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerNextLevelXp), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_XP_UPDATE)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDonePos), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDoneNeg), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModDamageDonePct), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModHealingDonePos), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldKills), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldLifetimeHonorbaleKills), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldTodayContribution), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_KILLS_CHANGED)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerData, m_playerBytes3), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_PVP_RANK_CHANGED)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldBytes2) + 3, OnUpdatePlayerAuraVision, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldBytes2), OnUpdatePlayerOverrideSpellsID, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldWatchedFactionIndex), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_UPDATE_FACTION)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldArenaTeamInfo11), OnArenaTeamsChanged, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldHonorCurrency), reinterpret_cast<MIRRORHANDLERFUNC>(OnHonorCurrencyChanged), nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldArenaCurrency), reinterpret_cast<MIRRORHANDLERFUNC>(OnArenaCurrencyChanged), nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldCombatRating1), SignalCombatRatingUpdate, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerShieldBlock), SignalCombatRatingUpdate, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerBlockPercentage), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_UNIT, offsetof(CGUnitData, m_unitFieldPowerRegenFlatModifier), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
 
-    for (uint32_t i = 0x1214; i < 0x1224; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerRuneRegen1); i < offsetof(CGPlayerLocalData, m_playerRuneRegen1) + sizeof(CGPlayerLocalData::m_playerRuneRegen1); i += 4) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, OnUpdatePlayerRuneRegen, nullptr);
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0xDAC, OnUpdatePlayerTrackingMask, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1060, OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x105C, SignalCombatRatingUpdate, nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1224, OnUpdatePlayerNoReagentCost, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerTrackResources), OnUpdatePlayerTrackingMask, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModTargetPhysicalResistance), OnUpdatePlayerScriptEvent, reinterpret_cast<void*>(static_cast<uintptr_t>(SCRIPT_EVENT_PLAYER_DAMAGE_DONE_MODS)));
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModTargetResistance), SignalCombatRatingUpdate, nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerNoReagentCost1), OnUpdatePlayerNoReagentCost, nullptr);
 
-    for (uint32_t i = 0x1248; i < 0x1260; i += 4) {
+    for (uint32_t i = offsetof(CGPlayerLocalData, m_playerFieldGlyphs1); i < offsetof(CGPlayerLocalData, m_playerFieldGlyphs1) + sizeof(CGPlayerLocalData::m_playerFieldGlyphs1); i += 4) {
         ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, i, reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyph), nullptr);
     }
 
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1260, reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyphSlotsEnabled), nullptr);
-    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, 0x1264, reinterpret_cast<MIRRORHANDLERFUNC>(SignalPetSpellPowerUpdate), nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerGlyphsEnabled), reinterpret_cast<MIRRORHANDLERFUNC>(OnUpdatePlayerGlyphSlotsEnabled), nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerPetSpellPower), reinterpret_cast<MIRRORHANDLERFUNC>(SignalPetSpellPowerUpdate), nullptr);
+    ClntObjMgrUnsetObjMirrorHandler(this->m_obj->m_guid, ID_PLAYER, offsetof(CGPlayerLocalData, m_playerFieldModHealingDoneSchoolPos), OnUpdatePlayerCustomStats, nullptr);
 }
 
 struct QuestCompleteRewards {
@@ -12480,6 +12449,12 @@ int32_t SignalCombatRatingUpdate(WOWGUID guid, uint32_t offset, uint32_t count, 
     return 1;
 }
 
+int32_t OnUpdatePlayerCustomStats(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param) {
+    HoT::Lua::SignalEvent("HOT_STAT_UPDATE", nullptr);
+    FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_RATING_UPDATE, nullptr);
+    return 1;
+}
+
 // VERIFY: d21fa08f auto
 // OFFSET: 0x006CDE10
 int32_t OnUpdatePlayerNoReagentCost(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param) {
@@ -12850,8 +12825,7 @@ void CGPlayer_C::CheckForQuestItemLoot(uint32_t itemId, uint32_t count, uint32_t
         return;
     }
 
-    // HoT: walks the 100 HoT quest log slots instead of the 25 descriptor slots.
-    for (uint32_t i = 0; i < HoT::QuestLog::NUM_SLOTS; i++) {
+    for (uint32_t i = 0; i < NUM_QUEST_LOG_SLOTS; i++) {
         PlayerQuestLogEntry* entry = this->GetQuestLogEntry(i);
 
         if (static_cast<int32_t>(entry->m_questId) <= 0 || CGQuestLog::IsQuestExpiredByID(entry->m_questId)) {
@@ -13794,7 +13768,7 @@ void CGPlayer_C::DestructActivePlayer() {
         CGGameUI::LeaveWorld();
     }
 
-    for (uint32_t i = 0; i < 1002; i++) {
+    for (uint32_t i = 0; i < NUM_PLAYER_LOCAL_FIELDS; i++) {
         this->m_playerLocalMirrorLists[i].~TSList<void>();
     }
 

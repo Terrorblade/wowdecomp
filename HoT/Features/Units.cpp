@@ -11,7 +11,9 @@
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
 #include "HoT/Net/Packet.h"
+#include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/Game/GameClient/NameCache.h"
 #include "WoW/Source/Object/ObjectClient/AuraData.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
@@ -603,260 +605,142 @@ Module* GetModule() {
 
 namespace HoT::UnitLevel {
 
-static const uint32_t RETRY_INTERVAL_MS = 2000;
-static const uint8_t MAX_ATTEMPTS = 4;
-static const size_t PRUNE_REQUEST_THRESHOLD = 4096;
-static const uint32_t PRUNE_REQUEST_AGE_MS = 600000;
-static const uint32_t PRUNE_REQUEST_INTERVAL_MS = 30000;
-
-struct Request {
-    uint32_t m_lastMs;
-    uint8_t m_attempts;
-};
-
-static GuidMap<uint32_t> s_playerItemLevels;
-static GuidMap<uint8_t> s_playerSubClasses;
-static GuidMap<uint32_t> s_creatureDungeonLevels;
-static GuidMap<Request> s_requests;
-
 static bool IsPlayerGuid(WOWGUID guid) {
     return guid && (guid.m_guid >> 48) == 0;
 }
 
-static bool WantsLevelCache(WOWGUID guid) {
-    uint16_t high = static_cast<uint16_t>(guid.m_guid >> 48);
-    return guid && (high == 0x0000 || high == 0xF130 || high == 0xF140 || high == 0xF150);
+static void IgnoreNameQuery(int32_t id, const WOWGUID& guid, void* param, bool success) {
 }
 
-template <typename T>
-static T Find(const GuidMap<T>& map, WOWGUID guid) {
-    auto it = map.find(guid);
-    return it != map.end() ? it->second : T();
+// The name cache record, queried when missing so a later call finds it.
+static const NameCache* GetName(WOWGUID guid) {
+    if (!IsPlayerGuid(guid)) {
+        return nullptr;
+    }
+
+    return g_nameDBCache.GetRecord(guid.m_guid, guid, IgnoreNameQuery, nullptr, true);
+}
+
+static CGUnit_C* GetUnit(WOWGUID guid) {
+    return guid ? static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__)) : nullptr;
 }
 
 bool HasPlayerItemLevel(WOWGUID guid) {
-    return s_playerItemLevels.count(guid) != 0;
+    return IsPlayerGuid(guid) && GetPlayerItemLevel(guid) != 0;
 }
 
 uint32_t GetPlayerItemLevel(WOWGUID guid) {
-    return Find(s_playerItemLevels, guid);
+    return IsPlayerGuid(guid) ? GetUnitLevel(guid) : 0;
 }
 
 uint8_t GetPlayerSubClass(WOWGUID guid) {
-    return Find(s_playerSubClasses, guid);
+    const NameCache* name = GetName(guid);
+    return name ? static_cast<uint8_t>(name->m_subClass) : 0;
 }
 
 uint32_t GetUnitLevel(WOWGUID guid) {
-    auto it = s_playerItemLevels.find(guid);
-    return it != s_playerItemLevels.end() ? it->second : Find(s_creatureDungeonLevels, guid);
-}
-
-static bool HasUnitLevel(WOWGUID guid) {
-    return s_playerItemLevels.count(guid) || s_creatureDungeonLevels.count(guid);
-}
-
-// Exhausted requests for silent units would otherwise pile up until the next loading screen.
-static void PruneRequests(uint32_t now) {
-    static uint32_t s_lastPruneMs;
-
-    if (s_requests.size() < PRUNE_REQUEST_THRESHOLD || now - s_lastPruneMs < PRUNE_REQUEST_INTERVAL_MS) {
-        return;
+    if (const CGUnit_C* unit = GetUnit(guid)) {
+        return unit->m_unit->m_unitFieldDungeonLevel;
     }
 
-    s_lastPruneMs = now;
-
-    for (auto it = s_requests.begin(); it != s_requests.end();) {
-        it = now - it->second.m_lastMs >= PRUNE_REQUEST_AGE_MS ? s_requests.erase(it) : std::next(it);
-    }
-}
-
-static void StampRequest(WOWGUID guid) {
-    uint32_t now = OsGetAsyncTimeMs();
-
-    if (!s_requests.count(guid)) {
-        PruneRequests(now);
-    }
-
-    Request& request = s_requests[guid];
-    request.m_lastMs = now;
-
-    if (request.m_attempts < MAX_ATTEMPTS) {
-        request.m_attempts++;
-    }
-}
-
-static bool ShouldRequest(WOWGUID guid) {
-    auto it = s_requests.find(guid);
-
-    if (it == s_requests.end()) {
-        return true;
-    }
-
-    return it->second.m_attempts < MAX_ATTEMPTS && OsGetAsyncTimeMs() - it->second.m_lastMs >= RETRY_INTERVAL_MS;
-}
-
-static void ForgetRequests(bool players) {
-    for (auto it = s_requests.begin(); it != s_requests.end();) {
-        it = IsPlayerGuid(it->first) == players ? s_requests.erase(it) : std::next(it);
-    }
-}
-
-static void Send(WOWGUID guid) {
-    StampRequest(guid);
-    Net::Packet packet(Net::CMSG_UNIT_LEVEL_CACHE_REQUEST);
-    packet.PutUInt64(guid.m_guid);
-    packet.Send();
-}
-
-void SendRequest(WOWGUID guid) {
-    if (WantsLevelCache(guid)) {
-        s_requests.erase(guid);
-        Send(guid);
-    }
-}
-
-static void EnsureRequested(WOWGUID guid) {
-    if (WantsLevelCache(guid) && !HasUnitLevel(guid) && ShouldRequest(guid)) {
-        Send(guid);
-    }
-}
-
-uint32_t GetOrRequest(WOWGUID guid) {
-    uint32_t level = GetUnitLevel(guid);
-
-    if (!level) {
-        EnsureRequested(guid);
-    }
-
-    return level;
+    const NameCache* name = GetName(guid);
+    return name ? name->m_itemLevel : 0;
 }
 
 int32_t GetDisplayLevel(const CGUnit_C* unit, int32_t fallback) {
-    uint32_t level = unit ? GetOrRequest(unit->m_obj->m_guid) : 0;
+    uint32_t level = unit ? unit->m_unit->m_unitFieldDungeonLevel : 0;
     return level ? static_cast<int32_t>(level) : fallback;
 }
 
-const ChrClassesRec* GetSubClassRecord(const CGUnit_C* unit) {
-    if (!unit) {
-        return nullptr;
+const ChrClassesRec* GetSubClassRecord(const CGUnit_C* unit, const NameCache* name) {
+    if (!name && unit && (unit->m_obj->m_type & TYPE_PLAYER)) {
+        name = GetName(unit->m_obj->m_guid);
     }
 
-    WOWGUID guid = unit->m_obj->m_guid;
-    uint8_t subClass = GetPlayerSubClass(guid);
-
-    if (!subClass) {
-        EnsureRequested(guid);
-        return nullptr;
-    }
-
-    return g_chrClassesDB.GetRecord(subClass);
+    return name && name->m_subClass ? g_chrClassesDB.GetRecord(name->m_subClass) : nullptr;
 }
 
 bool PushScaledLevel(lua_State* L) {
     WOWGUID guid = GuidFromToken(lua_tolstring(L, 1, nullptr));
+    uint32_t level = GetUnitLevel(guid);
 
-    if (!guid || !GetOrRequest(guid)) {
+    if (!level) {
         return false;
     }
 
-    CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
+    const CGUnit_C* unit = GetUnit(guid);
 
     if (unit ? unit->IsBossMob() : !IsPlayerGuid(guid)) {
         return false;
     }
 
-    lua_pushnumber(L, GetUnitLevel(guid));
+    lua_pushnumber(L, level);
     return true;
 }
 
 static void RefreshUnitDisplays(WOWGUID guid) {
-    CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
+    CGUnit_C* unit = GetUnit(guid);
 
     if (unit && unit->m_namePlateFrame) {
         unit->m_namePlateFrame->UpdateLevelDisplay(unit);
     }
 
-    SignalUnitEvent("UNIT_LEVEL", guid);
-
     int32_t tokenCount = 0;
     Script_GetTokenIDsFromGUID(guid, &tokenCount);
 
-    static const char* const s_viewTokens[] = { "mouseover", "target", "focus", "targettarget", "focustarget" };
-    bool onScreen = tokenCount > 0;
-
-    for (const char* token : s_viewTokens) {
-        if (GuidFromToken(token) != guid) {
-            continue;
-        }
-
-        onScreen = true;
-
-        if (strcmp(token, "mouseover")) {
-            Lua::SignalEvent("UNIT_LEVEL", "%s", token);
-        }
-    }
-
-    if (onScreen) {
+    if (tokenCount > 0 || GuidFromToken("mouseover") == guid) {
         char script[192];
         snprintf(script, sizeof(script), "if GameTooltip:IsShown() then local _,u=GameTooltip:GetUnit() if u and UnitGUID(u)==\"0x%016llX\" then GameTooltip:SetUnit(u) end end", static_cast<unsigned long long>(guid.m_guid));
-        FrameScript_Execute(script, "UnitLevelCache", nullptr);
+        FrameScript_Execute(script, "UnitLevel", nullptr);
     }
 }
 
-static int32_t Packet_SMSG_UNIT_LEVEL_CACHE_RESPONSE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
-    Net::Packet packet(msg);
-    WOWGUID guid = { packet.GetUInt64() };
-    uint32_t value = packet.GetUInt32();
-
-    if (!guid || !value) {
-        return 1;
-    }
-
-    if (IsPlayerGuid(guid)) {
-        s_playerItemLevels[guid] = value;
-        s_playerSubClasses[guid] = packet.GetUInt8();
-
-        if (guid == ClntObjMgrGetActivePlayer()) {
-            Lua::SignalEvent("HOT_PLAYER_ITEM_LEVEL", "%u", value);
-        }
-    } else {
-        s_creatureDungeonLevels[guid] = value;
-    }
-
-    s_requests.erase(guid);
+int32_t OnDungeonLevelChanged(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param) {
     RefreshUnitDisplays(guid);
+
+    if (guid == ClntObjMgrGetActivePlayer()) {
+        Lua::SignalEvent("HOT_PLAYER_ITEM_LEVEL", "%u", GetUnitLevel(guid));
+    }
+
     return 1;
 }
 
-// Returns nil while the value is being requested.
+void OnNameChanged(WOWGUID guid) {
+    // Units in view get UNIT_LEVEL from their own field, this covers party members on other maps.
+    if (!GetUnit(guid)) {
+        SignalUnitEvent("UNIT_LEVEL", guid);
+    }
+
+    RefreshUnitDisplays(guid);
+}
+
+// Returns nil while the value is not known yet.
 template <bool PlayerOnly, bool SubClass>
 static int32_t Script_GetCachedLevel(lua_State* L) {
     const char* token = lua_tolstring(L, 1, nullptr);
     WOWGUID guid = GuidFromToken(token ? token : (SubClass ? "player" : nullptr));
-    bool known = PlayerOnly ? HasPlayerItemLevel(guid) : HasUnitLevel(guid);
+    uint32_t value = 0;
 
-    if (!guid) {
-        lua_pushnil(L);
-    } else if (!known) {
-        EnsureRequested(guid);
-        lua_pushnil(L);
+    if (guid && (!PlayerOnly || IsPlayerGuid(guid))) {
+        value = SubClass ? GetPlayerSubClass(guid) : GetUnitLevel(guid);
+    }
+
+    if (value || (SubClass && guid && GetName(guid))) {
+        lua_pushnumber(L, value);
     } else {
-        lua_pushnumber(L, SubClass ? GetPlayerSubClass(guid) : PlayerOnly ? GetPlayerItemLevel(guid) : GetUnitLevel(guid));
+        lua_pushnil(L);
     }
 
     return 1;
 }
 
 static int32_t Script_GetOurItemLevel(lua_State* L) {
-    WOWGUID guid = ClntObjMgrGetActivePlayer();
+    uint32_t level = GetPlayerItemLevel(ClntObjMgrGetActivePlayer());
 
-    if (!guid) {
-        lua_pushnil(L);
-    } else if (!HasPlayerItemLevel(guid)) {
-        EnsureRequested(guid);
-        lua_pushnil(L);
+    if (level) {
+        lua_pushnumber(L, level);
     } else {
-        lua_pushnumber(L, GetPlayerItemLevel(guid));
+        lua_pushnil(L);
     }
 
     return 1;
@@ -869,24 +753,10 @@ class UnitLevelModule : public Module {
     }
 
     void OnInitializeGlobal() override {
-        Net::RegisterWorldHandler(Net::SMSG_UNIT_LEVEL_CACHE_RESPONSE, Packet_SMSG_UNIT_LEVEL_CACHE_RESPONSE);
-
         Lua::RegisterFunction("GetUnitItemLevel", Script_GetCachedLevel<true, false>);
         Lua::RegisterFunction("GetUnitDungeonLevel", Script_GetCachedLevel<false, false>);
         Lua::RegisterFunction("GetUnitSubclass", Script_GetCachedLevel<true, true>);
         Lua::RegisterFunction("GetOurItemLevel", Script_GetOurItemLevel);
-    }
-
-    void OnEnterWorld() override {
-        s_playerItemLevels.clear();
-        s_playerSubClasses.clear();
-        s_creatureDungeonLevels.clear();
-        s_requests.clear();
-    }
-
-    void OnLoadingScreenStarted() override {
-        s_creatureDungeonLevels.clear();
-        ForgetRequests(false);
     }
 };
 

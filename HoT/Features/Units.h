@@ -7,6 +7,7 @@
 class CGTooltip;
 class CGUnit_C;
 class ChrClassesRec;
+class NameCache;
 class SpellRec;
 struct lua_State;
 
@@ -61,26 +62,30 @@ Module* GetModule();
 }
 
 // Scaled levels: item level for players, dungeon level for creatures.
+// Units in view read UNIT_FIELD_DUNGEON_LEVEL, players out of view read the name cache.
 namespace HoT::UnitLevel {
 
 bool HasPlayerItemLevel(WOWGUID guid);
 uint32_t GetPlayerItemLevel(WOWGUID guid);
 uint8_t GetPlayerSubClass(WOWGUID guid);
+
+// 0 while unknown or not scaled. A player missing from the name cache gets queried.
 uint32_t GetUnitLevel(WOWGUID guid);
 
-// Requests the value when missing, returns 0 until it arrives.
-uint32_t GetOrRequest(WOWGUID guid);
-
-// The cached level, or fallback while it is not known yet.
+// The scaled level, or fallback when the unit is not scaled.
 int32_t GetDisplayLevel(const CGUnit_C* unit, int32_t fallback);
 
-// The HoT subclass record of a player, null when unknown.
-const ChrClassesRec* GetSubClassRecord(const CGUnit_C* unit);
-
-void SendRequest(WOWGUID guid);
+// The HoT subclass record of a player, null when unknown. Either argument may be null.
+const ChrClassesRec* GetSubClassRecord(const CGUnit_C* unit, const NameCache* name);
 
 // Pushes the scaled level for UnitLevel(token), false to fall through to the stock answer.
 bool PushScaledLevel(lua_State* L);
+
+// Type mirror handler for UNIT_FIELD_DUNGEON_LEVEL.
+int32_t OnDungeonLevelChanged(WOWGUID guid, uint32_t offset, uint32_t count, const void* value, void* param);
+
+// A name query response changed the subclass or item level of a player.
+void OnNameChanged(WOWGUID guid);
 
 Module* GetModule();
 

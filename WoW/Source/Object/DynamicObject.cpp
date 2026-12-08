@@ -12,7 +12,7 @@ uint32_t CGDynamicObject::DescriptorToMirrorOffset(uint32_t offset, uint32_t siz
 // VERIFY: dfd94fc0 auto
 // OFFSET: 0x007F3B60
 uint32_t CGDynamicObject::GetSavedIndexFromDataIndex(uint32_t index, uint32_t count, int32_t local) {
-    return 6;
+    return DYNAMICOBJECT_END - OBJECT_END;
 }
 
 // VERIFY: 5b8b167d auto

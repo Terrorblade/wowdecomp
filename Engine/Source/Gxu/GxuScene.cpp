@@ -1,5 +1,21 @@
 #include "Engine/Source/Gxu/GxuScene.h"
 
+void GxuSceneObject::Unk00() {
+}
+
+void GxuSceneObject::Release() {
+}
+
+bool GxuSceneObject::IsAlive() {
+    return true;
+}
+
+void GxuSceneObject::Update(float) {
+}
+
+void GxuSceneObject::Render() {
+}
+
 // VERIFY: 900a5aaa manual
 // OFFSET: 0x009A8180
 GxuScene::~GxuScene() {

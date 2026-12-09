@@ -61,6 +61,9 @@ void AppendRange(char* text, uint32_t size, const Range& range);
 void AppendRange(char* text, uint32_t size, float min, float max, float hone);
 void AppendDamageRange(char* text, uint32_t size, const DamageRange& damage, float liveMin, float liveMax);
 
+// Drops every item's roll seeds, they belong to the entries of the session that fetched them.
+void Reset();
+
 Module* GetModule();
 
 }

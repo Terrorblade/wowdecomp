@@ -580,9 +580,13 @@ class ItemRollsModule : public Module {
     }
 
     void OnEnterWorld() override {
-        s_entries.clear();
+        Reset();
     }
 };
+
+void Reset() {
+    s_entries.clear();
+}
 
 Module* GetModule() {
     static ItemRollsModule module;

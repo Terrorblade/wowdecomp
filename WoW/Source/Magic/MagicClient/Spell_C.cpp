@@ -4043,6 +4043,12 @@ void Spell_C_GetMinMaxPoints(const SpellRec* spell, uint32_t effectIndex, float*
             } else {
                 Spell_C_ModifySpellValue(spell, minValue, SPELLMOD_DAMAGE);
                 Spell_C_ModifySpellValue(spell, maxValue, SPELLMOD_DAMAGE);
+
+                int32_t effect = spell->m_effect[effectIndex];
+                if (effect != SPELL_EFFECT_HEAL && effect != SPELL_EFFECT_HEAL_MAX_HEALTH && effect != SPELL_EFFECT_HEAL_MECHANICAL) {
+                    Spell_C_ModifySpellValue(spell, minValue, SPELLMOD_DAMAGE_ONLY);
+                    Spell_C_ModifySpellValue(spell, maxValue, SPELLMOD_DAMAGE_ONLY);
+                }
             }
         }
 

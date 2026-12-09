@@ -174,7 +174,8 @@ enum SPELL_MOD_OP : int32_t
     SPELLMOD_IGNORE_ITEM_INV_TYPE      = 34,
     SPELLMOD_IGNORE_WEAPON_ITEM_CLASS  = 35,
     SPELLMOD_IGNORE_ARMOR_SUBCLASS     = 36,
-    NUM_SPELL_MOD_OPS                  = 37,
+    SPELLMOD_DAMAGE_ONLY               = 37,
+    NUM_SPELL_MOD_OPS                  = 38,
 };
 
 enum SPELL_ATTR0 : int32_t

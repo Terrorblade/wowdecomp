@@ -238,6 +238,9 @@ int32_t COsTabControl::GetNumItems() {
     return 0;
 }
 
+void COsDialog::SetSize(int32_t, int32_t) {
+}
+
 void* COsDialog::GetParentWindow() {
     return nullptr;
 }

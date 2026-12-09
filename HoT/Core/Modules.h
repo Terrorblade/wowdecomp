@@ -22,6 +22,9 @@ class Module {
     // Client services, the glue manager and the world are initialized.
     virtual void OnInitializeClient() {}
 
+    // A realm was picked and the client is about to connect to it.
+    virtual void OnConnectToRealm() {}
+
     // A character entered the world.
     virtual void OnPlayerClientInitialize() {}
 

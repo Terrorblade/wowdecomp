@@ -69,6 +69,12 @@ void OnRealmConnectionCreated(NetClient* connection) {
     Net::ApplyRealmHandlers(connection);
 }
 
+void OnConnectToRealm() {
+    for (Module* module : Modules()) {
+        module->OnConnectToRealm();
+    }
+}
+
 void OnPlayerClientInitialize() {
     Net::ApplyWorldHandlers();
 

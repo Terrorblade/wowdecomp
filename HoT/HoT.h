@@ -14,6 +14,7 @@ void OnInitializeGlobal();
 void OnClientDBInitialized();
 void OnInitializeClient();
 void OnRealmConnectionCreated(NetClient* connection);
+void OnConnectToRealm();
 void OnPlayerClientInitialize();
 void OnNetMessage(uint32_t msgId, CDataStore* msg);
 void OnGameScriptsLoaded(const char** stockEvents, uint32_t stockCount);

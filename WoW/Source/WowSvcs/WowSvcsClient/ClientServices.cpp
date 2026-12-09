@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstring>
 #include "HoT/Game/Session.h"
+#include "HoT/HoT.h"
 #include "ClientServices.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/ConsoleBase/ConsoleCommand.h"
@@ -1107,6 +1108,7 @@ void ClientServices::ConnectToSelectedServer() {
         return;
     }
 
+    HoT::OnConnectToRealm();
     ClientServices::s_currentConnection->SetSelectedRealm(ClientServices::m_selectRealmInfo.m_regionId, ClientServices::m_selectRealmInfo.m_battlegroupId, ClientServices::m_selectRealmInfo.m_realmId);
     ClientServices::Connection()->NetClient::Connect(ClientServices::m_selectRealmInfo.m_realmAddress);
 }

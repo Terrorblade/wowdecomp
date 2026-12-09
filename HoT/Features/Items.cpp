@@ -179,6 +179,13 @@ class ItemsModule : public Module {
         Net::RegisterWorldHandler(Net::SMSG_ITEM_DB_CACHE, Packet_SMSG_ITEM_DB_CACHE);
         Net::RegisterRealmHandler(Net::SMSG_ITEM_DB_CACHE, Packet_SMSG_ITEM_DB_CACHE);
     }
+
+    void OnConnectToRealm() override {
+        g_itemDBCache.ClearPending();
+        g_itemDBCache.Clear();
+        s_cacheRecords.clear();
+        s_serverRecords.clear();
+    }
 };
 
 Module* GetModule() {

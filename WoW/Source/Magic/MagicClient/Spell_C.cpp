@@ -4040,6 +4040,12 @@ void Spell_C_GetMinMaxPoints(const SpellRec* spell, uint32_t effectIndex, float*
             if (periodic) {
                 Spell_C_ModifySpellValue(spell, minValue, SPELLMOD_DOT);
                 Spell_C_ModifySpellValue(spell, maxValue, SPELLMOD_DOT);
+
+                int32_t aura = spell->m_effectAura[effectIndex];
+                if (aura == SPELL_AURA_PERIODIC_DAMAGE || aura == SPELL_AURA_PERIODIC_LEECH) {
+                    Spell_C_ModifySpellValue(spell, minValue, SPELLMOD_DAMAGE_ONLY);
+                    Spell_C_ModifySpellValue(spell, maxValue, SPELLMOD_DAMAGE_ONLY);
+                }
             } else {
                 Spell_C_ModifySpellValue(spell, minValue, SPELLMOD_DAMAGE);
                 Spell_C_ModifySpellValue(spell, maxValue, SPELLMOD_DAMAGE);

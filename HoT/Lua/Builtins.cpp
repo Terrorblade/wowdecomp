@@ -2,6 +2,7 @@
 #include <cstring>
 #include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+#include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/lua-5.1/src/lauxlib.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Core/Shell.h"
@@ -22,6 +23,7 @@
 #include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/QuestTextParser.h"
 #include "WoW/Source/Ui/WorldFrame.h"
+#include "WoW/Source/UIUtil/Tooltip.h"
 
 namespace HoT::Builtins {
 
@@ -281,6 +283,45 @@ static int32_t Script_GetGemType(lua_State* L) {
     return 1;
 }
 
+static int32_t Script_GetItemDisplayID(lua_State* L) {
+    int32_t itemId = 0;
+
+    if (lua_isnumber(L, 1)) {
+        itemId = static_cast<int32_t>(lua_tonumber(L, 1));
+    } else if (lua_isstring(L, 1)) {
+        const char* text = lua_tolstring(L, 1, nullptr);
+
+        if (SStrStr(text, "item:")) {
+            ItemLinkInfo linkInfo;
+            linkInfo.Clear();
+            itemId = linkInfo.GetItemIdFromLink(text);
+        } else {
+            itemId = GetItemIDByName(text);
+        }
+    }
+
+    if (itemId <= 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    int32_t displayId = 0;
+
+    if (ItemStats_C* stats = g_itemDBCache.GetRecord(itemId, WOWGUID(), nullptr, nullptr, false)) {
+        displayId = static_cast<int32_t>(stats->m_displayId);
+    } else if (ItemRec* record = g_itemDB.GetRecord(itemId)) {
+        displayId = record->m_displayInfoID;
+    }
+
+    if (displayId > 0) {
+        lua_pushnumber(L, displayId);
+    } else {
+        lua_pushnil(L);
+    }
+
+    return 1;
+}
+
 static int32_t Script_ConvertCoordsToScreenSpace(lua_State* L) {
     C3Vector world;
     world.x = static_cast<float>(lua_tonumber(L, 1));
@@ -441,6 +482,7 @@ class BuiltinsModule : public Module {
         Lua::RegisterFunction("GetCurrentMapId", Script_GetCurrentMapId);
         Lua::RegisterFunction("GetGemSpellInfo", Script_GetGemSpellInfo);
         Lua::RegisterFunction("GetGemType", Script_GetGemType);
+        Lua::RegisterFunction("GetItemDisplayID", Script_GetItemDisplayID);
         Lua::RegisterFunction("ConvertCoordsToScreenSpace", Script_ConvertCoordsToScreenSpace);
         Lua::RegisterFunction("FindSpellActionBarSlots", Script_FindSpellActionBarSlots);
         Lua::RegisterFunction("ReplaceActionBarSpell", Script_ReplaceActionBarSpell);

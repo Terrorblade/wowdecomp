@@ -26,6 +26,7 @@ This document lists the Lua functions and events that the HoT client adds to the
 | `GetCurrentMapId()` | number | Id of the current map. |
 | `GetGemSpellInfo(itemId)` | resolved, spellId, icon | See below. |
 | `GetGemType(itemId)` | string or nil | One of "Prismatic", "Red", "Blue", "Yellow", "Green", or "Gem" for any other subclass. nil if the item is not cached yet. |
+| `GetItemDisplayID(item)` | number or nil | ItemDisplayInfo id of an item. `item` is an item id, name or link. Read from the item cache, falling back to Item.dbc. An uncached item is queried automatically and returns nil until the reply arrives, so call it again later. |
 | `ConvertCoordsToScreenSpace(x, y, z)` | sx, sy, depth | Projects a world position to screen coordinates. Returns 0, 0, 0 if there is no world frame. The result does not indicate whether the point is on screen. |
 | `LockBagItem(...)` | nothing | Locks a bag item on the client, which greys it out. See below for arguments. |
 | `UnlockBagItem(...)` | nothing | Reverses `LockBagItem`. Takes the same arguments. |

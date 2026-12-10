@@ -22,6 +22,9 @@ void RequestVirtualItem(int32_t id);
 // The heroic tooltip line key, replaced by the HoT legendary, heirloom, paradoxical or corrupted label from the item's second flags.
 const char* GetHeroicLabelKey(const ItemStats_C* stats, const char* defaultKey);
 
+// The server reuses generated item entries after a restart, so a new session must not trust them.
+void ClearCache();
+
 Module* GetModule();
 
 }

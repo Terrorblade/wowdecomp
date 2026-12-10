@@ -181,12 +181,16 @@ class ItemsModule : public Module {
     }
 
     void OnConnectToRealm() override {
-        g_itemDBCache.ClearPending();
-        g_itemDBCache.Clear();
-        s_cacheRecords.clear();
-        s_serverRecords.clear();
+        ClearCache();
     }
 };
+
+void ClearCache() {
+    g_itemDBCache.ClearPending();
+    g_itemDBCache.Clear();
+    s_cacheRecords.clear();
+    s_serverRecords.clear();
+}
 
 Module* GetModule() {
     static ItemsModule module;

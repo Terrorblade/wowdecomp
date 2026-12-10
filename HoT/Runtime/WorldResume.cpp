@@ -5,6 +5,8 @@
 #include "HoT/Core/CVars.h"
 #include "HoT/Core/Log.h"
 #include "HoT/Core/Modules.h"
+#include "HoT/Features/ItemRolls.h"
+#include "HoT/Features/Items.h"
 #include "HoT/Game/Session.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
@@ -321,6 +323,10 @@ static void Pump() {
     }
 
     if (s_authenticated && HasLink()) {
+        // A restarted server hands generated item entries out again, so the cached ones are stale.
+        Items::ClearCache();
+        ItemRolls::Reset();
+
         SendReadyForAccountDataTimes();
         SendPlayerLogin();
         SendChannelRejoins();

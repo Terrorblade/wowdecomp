@@ -614,18 +614,6 @@ Per-slot item levels for the character panel. The data is cleared when entering 
 
 ---
 
-## Teleport locations
-
-| Function | Returns | Description |
-|---|---|---|
-| `RequestGameTeles()` | nothing | Requests the teleport list. Fires `HOT_GAME_TELES`. |
-| `GetGameTeleCount()` | number | Number of teleport locations. |
-| `GetGameTeleInfo(index)` | teleId, name, mapId | Teleport location details. |
-
-| Event | Args | Description |
-|---|---|---|
-| `HOT_GAME_TELES` | none | Teleport list received. |
-
 ## Tower defence
 
 The caches are cleared when entering the world.

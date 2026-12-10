@@ -2,6 +2,7 @@
 #include <vector>
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/Features.h"
+#include "HoT/Game/Session.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
@@ -14,6 +15,8 @@ struct TeleEntry {
     std::string m_name;
     uint32_t m_mapId;
 };
+
+static const int8_t REQUIRED_SECURITY_LEVEL = 1;
 
 static std::vector<TeleEntry> s_teles;
 static bool s_hasData;
@@ -39,19 +42,23 @@ static int32_t Packet_SMSG_GAME_TELE_LIST(void* param, NETMESSAGE msgId, uint32_
 }
 
 static int32_t Script_RequestGameTeles(lua_State* L) {
+    if (!Session::HasClearance(REQUIRED_SECURITY_LEVEL)) {
+        return 0;
+    }
+
     Net::Packet(Net::CMSG_GAME_TELE_LIST_REQUEST).Send();
     return 0;
 }
 
 static int32_t Script_GetGameTeleCount(lua_State* L) {
-    lua_pushnumber(L, static_cast<lua_Number>(s_hasData ? s_teles.size() : 0));
+    lua_pushnumber(L, static_cast<lua_Number>(s_hasData && Session::HasClearance(REQUIRED_SECURITY_LEVEL) ? s_teles.size() : 0));
     return 1;
 }
 
 static int32_t Script_GetGameTeleInfo(lua_State* L) {
     uint32_t index = static_cast<uint32_t>(lua_tonumber(L, 1));
 
-    if (!s_hasData || index < 1 || index > s_teles.size()) {
+    if (!s_hasData || !Session::HasClearance(REQUIRED_SECURITY_LEVEL) || index < 1 || index > s_teles.size()) {
         lua_pushnil(L);
         return 1;
     }

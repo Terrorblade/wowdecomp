@@ -92,7 +92,6 @@ static int32_t CvarCommandHandler(const char* command, const char* arguments) {
     CVar* var = CVar::Lookup(command);
     const char* value = arguments;
 
-    // DeleteCharacterCVars and DeleteAccountCVars drop the cvar but leave its console command registered.
     if (!var) {
         return 1;
     }
@@ -131,6 +130,14 @@ static int32_t CvarCommandHandler(const char* command, const char* arguments) {
     var->Set(value, true, true, false, true);
 
     return 1;
+}
+
+static void UnregisterCvarCommand(CVar* var) {
+    CONSOLECOMMAND* cmd = g_consoleCommandHash.Ptr(var->m_key.m_str);
+
+    if (cmd && cmd->m_handler == CvarCommandHandler) {
+        g_consoleCommandHash.Delete(cmd);
+    }
 }
 
 // VERIFY: 3aa08b50 auto
@@ -743,6 +750,7 @@ void CVar::DeleteCharacterCVars() {
 
     while (var) {
         if ((var->m_flags & CVAR_ARCHIVE) && (var->m_flags & CVAR_SCOPE_MASK) == CVAR_SCOPE_CHARACTER) {
+            UnregisterCvarCommand(var);
             var = s_registeredCVars.DeleteNode(var);
         } else {
             var = s_registeredCVars.Next(var);
@@ -757,6 +765,7 @@ void CVar::DeleteAccountCVars() {
 
     while (var) {
         if ((var->m_flags & CVAR_ARCHIVE) && (var->m_flags & CVAR_SCOPE_MASK) == CVAR_SCOPE_ACCOUNT) {
+            UnregisterCvarCommand(var);
             var = s_registeredCVars.DeleteNode(var);
         } else {
             var = s_registeredCVars.Next(var);

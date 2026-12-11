@@ -21,6 +21,11 @@ class TransportRotationRec {
     ~TransportRotationRec();
     static const char* GetFilename();
     bool Read(SFileImpl* file, const char* stringBuffer);
+
+    // FIX: the client binary-searches this table by gameobject, see WowClientDB::LoadRecords.
+    static bool LookupLess(const TransportRotationRec& a, const TransportRotationRec& b) {
+        return a.m_gameObjectsID != b.m_gameObjectsID ? a.m_gameObjectsID < b.m_gameObjectsID : a.m_timeIndex < b.m_timeIndex;
+    }
 };
 
 #endif

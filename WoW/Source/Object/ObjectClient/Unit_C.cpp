@@ -4600,6 +4600,16 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
             mountSlot.m_sequenceId = this->ResolveAnimForModel(anim, this->m_mountModel);
         }
 
+        // HoT: a unit that stays mounted in combat stops into its ready animation, which is not full body, so its mount
+        // kept running on the spot until the next full body animation. A stopped unit's mount stands.
+        if (!IsFullBodyAnim(anim) && this->m_movement && !(this->m_movement->m_flags & 0xF) && IsLocomotionAnimId(GetAnimBehaviorId(mount.m_sequenceId))) {
+            mountSlot = newSlot;
+            mountSlot.m_variationIndex = 0xFFFFFFFF;
+            mountSlot.m_time = 0;
+            mountSlot.m_speed = 1.0f;
+            mountSlot.m_sequenceId = this->ResolveAnimForModel(ANIM_STAND, this->m_mountModel);
+        }
+
         if (!IsFullBodyAnim(anim) && IsUpperBodyAnim(anim)) {
             torsoSlot = newSlot;
             keepTorso = 0;

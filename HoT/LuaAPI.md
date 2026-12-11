@@ -196,7 +196,7 @@ No event fires when the rate changes. Poll this function if the value is needed.
 
 | Event | Args | Description |
 |---|---|---|
-| `HOT_PLACE_ACTION` | spellId, slot | A new active spell was learned and a free slot is available. The spell is on the cursor only while this event is being handled, so call `PlaceAction(slot + 1)` inside the handler. `slot` is 0-based. Not fired for passive spells, totems, or spells already on the action bars. |
+| `HOT_PLACE_ACTION` | spellId, slot | A new active spell was learned and a free slot is available. The spell is on the cursor only while this event is being handled, so call `PlaceAction(slot + 1)` inside the handler. `slot` is 0-based. Not fired for passive spells, totems, or spells already on the action bars, or when the `autoPlaceLearnedSpells` CVar is 0. |
 
 Holding an action key can repeat the action. This is controlled by `actionButtonHoldRepeat` (0 off, 1 until the spell casts, 2 continuous), `actionButtonHoldRepeatDelay` (ms, default 500) and `actionButtonHoldRepeatInterval` (ms, default 100).
 

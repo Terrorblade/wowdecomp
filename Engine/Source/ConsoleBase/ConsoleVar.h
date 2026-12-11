@@ -50,7 +50,7 @@ struct CVar : public TSHashObject<CVar, HASHKEY_STRI> {
     static void DeleteCharacterCVars();
     static void Destroy();
     static void Initialize(const char* fileName);
-    static int32_t IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_t (*callback)(const char* name, const char* value, void* arg), void* arg);
+    static int32_t IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_t (*callback)(const char* name, const char* value, void* arg), void* arg, bool keepDefaults = false);
     static int32_t Load(HOSFILE file);
     static int32_t Load(const char* fileName);
     static int32_t LogAll(char* buffer, uint32_t size, uint32_t category, uint32_t excludeFlags);

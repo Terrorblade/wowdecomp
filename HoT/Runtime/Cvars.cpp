@@ -1,5 +1,6 @@
 #include "HoT/Core/Modules.h"
 #include "HoT/Runtime/Cvars.h"
+#include "HoT/Spells/ActionBar.h"
 
 namespace HoT::RuntimeCvars {
 
@@ -14,6 +15,7 @@ class RuntimeCvarsModule : public Module {
         FirstRunCvars::Register();
         StartupDefaults::ApplyFreshInstall();
         TalentCameraCvars::Register();
+        Spells::RegisterPlaceActionCvar();
     }
 
     // The client registers movie and expansionMovie with its console commands, which run just before this.

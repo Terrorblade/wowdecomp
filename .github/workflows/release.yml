@@ -107,8 +107,10 @@ jobs:
       - name: Copy binaries
         run: |
           New-Item -ItemType Directory -Force -Path "$env:PATCHDIR" | Out-Null
+          Copy-Item -Path "source\bin\Win\HoTClient64.exe" -Destination "$env:CLIENTDIR\_DO_NOT_PACKAGE\Assets\Binaries\HoTClient64.exe" -Force
+          Copy-Item -Path "source\bin\Win\HoTClient64.exe" -Destination "$env:PATCHDIR\Wow_HourOfTwilight.exe" -Force
           foreach ($dest in "$env:CLIENTDIR\_DO_NOT_PACKAGE\Assets\Binaries", "$env:PATCHDIR") {
-            foreach ($f in "HoTClient64.exe", "discord_game_sdk_64.dll", "XvidDecoder.dll") {
+            foreach ($f in "discord_game_sdk_64.dll", "XvidDecoder.dll") {
               Copy-Item -Path "source\bin\Win\$f" -Destination "$dest\$f" -Force
             }
             foreach ($f in "Linux\HoTClient64", "Linux\libdxvk_d3d9.so", "HoTClient64-mac.tar.gz") {

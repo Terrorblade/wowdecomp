@@ -6,7 +6,7 @@
 
 namespace HoT::Streaming {
 
-constexpr int kManifestLevel = 2;
+constexpr int kManifestLevel = 3;
 
 struct ManifestFile {
     // Forward slash and client relative, like "Data/patch-4.MPQ".
@@ -16,6 +16,7 @@ struct ManifestFile {
     // "q1:<hex>" sampled digest for MPQs, empty means check m_sha256.
     std::string m_quick;
     bool m_hd = false;
+    bool m_legacy = false;
     // "linux" or "macos" for a native build only that OS takes, empty for every client.
     std::string m_platform;
     int m_requiredLevel = 0;

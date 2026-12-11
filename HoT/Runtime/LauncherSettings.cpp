@@ -17,6 +17,7 @@ namespace HoT::LauncherSettings {
 static std::once_flag s_once;
 static std::mutex s_mutex;
 static std::atomic<bool> s_hdPatch{ false };
+static std::atomic<bool> s_legacyClient{ false };
 static std::atomic<double> s_maxDownloadMBps{ 0.0 };
 static std::atomic<int32_t> s_selectedRealmId{ 2 };
 static std::string s_installDir;
@@ -216,6 +217,12 @@ static void LoadFromDisk() {
         s_hdPatch = hdPatch;
     }
 
+    bool legacyClient = false;
+
+    if (ReadBool(json, "legacyClient", legacyClient)) {
+        s_legacyClient = legacyClient;
+    }
+
     double mbps = 0.0;
 
     if (ReadNumber(json, "maxDownloadMBps", mbps) && mbps > 0.0) {
@@ -231,7 +238,7 @@ static void LoadFromDisk() {
     ReadString(json, "installDir", s_installDir);
     ReadString(json, "launcherPath", s_launcherPath);
 
-    LOG_INFO << "launcher settings: hdPatch=" << (s_hdPatch.load() ? "1" : "0") << " realm=" << s_selectedRealmId.load() << " maxMBps=" << s_maxDownloadMBps.load() << " launcher=" << (s_launcherPath.empty() ? "<unset>" : s_launcherPath);
+    LOG_INFO << "launcher settings: hdPatch=" << (s_hdPatch.load() ? "1" : "0") << " legacy=" << (s_legacyClient.load() ? "1" : "0") << " realm=" << s_selectedRealmId.load() << " maxMBps=" << s_maxDownloadMBps.load() << " launcher=" << (s_launcherPath.empty() ? "<unset>" : s_launcherPath);
 }
 
 static void Load() {
@@ -267,6 +274,11 @@ static void Persist(const char* key, const std::string& rawValue) {
 bool HdPatch() {
     Load();
     return s_hdPatch.load();
+}
+
+bool LegacyClient() {
+    Load();
+    return s_legacyClient.load();
 }
 
 double MaxDownloadMBps() {

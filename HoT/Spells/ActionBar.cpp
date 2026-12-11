@@ -1,4 +1,5 @@
 #include "HoT/Spells/ActionBar.h"
+#include "HoT/Core/CVars.h"
 #include "HoT/Lua/Script.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
@@ -13,6 +14,16 @@ static const int32_t SUMMON_SLOT_TOTEM_FIRE = 1;
 static const uint32_t FIRST_MULTICAST_SLOT = 0x84;
 static const uint32_t NUM_MULTICAST_SLOTS = 12;
 static const uint32_t NUM_ACTION_SLOTS = 0x90;
+
+static bool s_placeLearnedSpells = true;
+
+static void OnPlaceLearnedSpellsChanged(const char* value) {
+    s_placeLearnedSpells = CVars::Bool(value);
+}
+
+void RegisterPlaceActionCvar() {
+    CVars::Register("autoPlaceLearnedSpells", "Fire HOT_PLACE_ACTION when a new spell is learned so the UI can put it on the action bars. 0 leaves new spells in the spellbook.", "1", OnPlaceLearnedSpellsChanged);
+}
 
 uint32_t GetTotemSlotMask(const SpellRec* spell) {
     if (!spell) {
@@ -52,7 +63,7 @@ bool IsTotemForMultiCastSlot(int32_t slot, const SpellRec* spell) {
 }
 
 void OfferLearnedSpell(const SpellRec* spell, int32_t slot) {
-    if (!spell || !spell->m_id || GetTotemSlotMask(spell)) {
+    if (!s_placeLearnedSpells || !spell || !spell->m_id || GetTotemSlotMask(spell)) {
         return;
     }
 

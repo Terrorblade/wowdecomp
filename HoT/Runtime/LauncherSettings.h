@@ -12,6 +12,7 @@ class Module;
 namespace HoT::LauncherSettings {
 
 bool HdPatch();
+bool LegacyClient();
 double MaxDownloadMBps();
 int64_t MaxDownloadBytesPerSecond();
 int32_t SelectedRealmId();

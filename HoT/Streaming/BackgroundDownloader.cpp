@@ -2020,6 +2020,10 @@ static const ManifestFile* FindManifestFile(const Manifest& man, const std::stri
 }
 
 static bool TakesFile(const ManifestFile& mf) {
+    if (mf.m_legacy && !LauncherSettings::LegacyClient()) {
+        return false;
+    }
+
     return !InstallFiles::IsForeignBinary(mf.m_path) && (mf.m_platform.empty() || mf.m_platform == InstallFiles::ManifestPlatform());
 }
 

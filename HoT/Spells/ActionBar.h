@@ -16,6 +16,8 @@ bool IsTotemForMultiCastSlot(int32_t slot, const SpellRec* spell);
 // A newly learned spell would go into the empty slot, the UI decides through HOT_PLACE_ACTION.
 void OfferLearnedSpell(const SpellRec* spell, int32_t slot);
 
+void RegisterPlaceActionCvar();
+
 }
 
 #endif

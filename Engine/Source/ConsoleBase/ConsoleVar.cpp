@@ -675,7 +675,7 @@ uint32_t CVarIntListWrapper::GetNextValue() {
 
 // VERIFY: 417de4a6 manual
 // OFFSET: 0x00767030
-int32_t CVar::IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_t (*callback)(const char* name, const char* value, void* arg), void* arg) {
+int32_t CVar::IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_t (*callback)(const char* name, const char* value, void* arg), void* arg, bool keepDefaults) {
     for (CVar* var = s_registeredCVars.m_fulllist.Head(); var; var = s_registeredCVars.m_fulllist.Next(var)) {
         if (!(var->m_flags & CVAR_ARCHIVE) || (var->m_flags & CVAR_UNKNOWN_80) || (var->m_flags & CVAR_SCOPE_MASK) != category || (var->m_flags & excludeFlags)) {
             continue;
@@ -695,7 +695,7 @@ int32_t CVar::IterateForArchive(uint32_t category, uint32_t excludeFlags, int32_
             continue;
         }
 
-        if ((!var->m_defaultValue.m_str || SStrCmpI(value, var->m_defaultValue.m_str, STORM_MAX_STR)) && !callback(var->m_key.m_str, value, arg)) {
+        if ((keepDefaults || !var->m_defaultValue.m_str || SStrCmpI(value, var->m_defaultValue.m_str, STORM_MAX_STR)) && !callback(var->m_key.m_str, value, arg)) {
             return 0;
         }
     }
@@ -726,7 +726,7 @@ int32_t CVar::SaveAll() {
     HOSFILE file = OsCreateFile(path, OS_GENERIC_WRITE, 0, OS_CREATE_ALWAYS, OS_FILE_ATTRIBUTE_NORMAL, OS_FILE_TYPE_ANY);
 
     if (file != OS_INVALID_FILE) {
-        result = CVar::IterateForArchive(CVAR_SCOPE_CONFIG, CVAR_NONE, CVar::SaveCvar, file);
+        result = CVar::IterateForArchive(CVAR_SCOPE_CONFIG, CVAR_NONE, CVar::SaveCvar, file, true);
         OsCloseFile(file);
     }
 

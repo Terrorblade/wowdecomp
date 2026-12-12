@@ -69,6 +69,7 @@ static std::vector<std::string> s_catalysts;
 static std::vector<ItemType> s_itemTypes;
 static std::vector<Entry> s_entries[NUM_CATEGORIES];
 static uint32_t s_undiscovered[NUM_CATEGORIES] = {};
+static std::vector<std::string> s_undiscoveredNames[NUM_CATEGORIES];
 
 static void Reset() {
     s_catalysts.clear();
@@ -77,6 +78,7 @@ static void Reset() {
     for (uint32_t i = 0; i < NUM_CATEGORIES; i++) {
         s_entries[i].clear();
         s_undiscovered[i] = 0;
+        s_undiscoveredNames[i].clear();
     }
 }
 
@@ -236,6 +238,14 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
 
         s_undiscovered[CATEGORY_LEGENDARY] = packet.GetUInt16();
         s_undiscovered[CATEGORY_UNIQUE] = packet.GetUInt16();
+
+        uint32_t names = packet.ClampCount(s_undiscovered[CATEGORY_LEGENDARY], 1);
+        s_undiscoveredNames[CATEGORY_LEGENDARY].reserve(names);
+
+        for (uint32_t i = 0; i < names; i++) {
+            packet.GetString(text, sizeof(text));
+            s_undiscoveredNames[CATEGORY_LEGENDARY].emplace_back(text);
+        }
     }
 
     Lua::SignalEvent("HOT_CODEX_OPEN", nullptr);
@@ -373,6 +383,18 @@ static int32_t Script_GetCodexEntryStat(lua_State* L) {
     return 3;
 }
 
+static int32_t Script_GetCodexUndiscoveredName(lua_State* L) {
+    uint32_t category = LuaIndex(L, 1);
+    uint32_t index = LuaIndex(L, 2);
+
+    if (!category || category > NUM_CATEGORIES || !index || index > s_undiscoveredNames[category - 1].size()) {
+        return 0;
+    }
+
+    lua_pushstring(L, s_undiscoveredNames[category - 1][index - 1].c_str());
+    return 1;
+}
+
 class CodexModule : public Module {
     public:
     const char* Name() const override {
@@ -391,6 +413,7 @@ class CodexModule : public Module {
         Lua::RegisterFunction("GetCodexEntryItemStats", Script_GetCodexEntryItemStats);
         Lua::RegisterFunction("GetCodexEntryDamage", Script_GetCodexEntryDamage);
         Lua::RegisterFunction("GetCodexEntryStat", Script_GetCodexEntryStat);
+        Lua::RegisterFunction("GetCodexUndiscoveredName", Script_GetCodexUndiscoveredName);
     }
 
     void OnScriptsLoaded(Lua::State state) override {

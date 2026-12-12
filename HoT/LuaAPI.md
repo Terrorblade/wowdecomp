@@ -694,7 +694,7 @@ A raid feast opens a window listing its servings in place of a gossip menu. The 
 
 ## Codex
 
-The codex lists every legendary effect and unique item that a player on the realm has found. The server sends the whole list when the codex object is used. Entries nobody has found yet arrive only as a count.
+The codex lists every legendary effect and unique item that a player on the realm has found. The server sends the whole list when the codex object is used. Entries nobody has found yet arrive only as a count, plus the name of each undiscovered legendary.
 
 `category` is 1 for legendaries and 2 for uniques. All indexes are 1-based.
 
@@ -709,6 +709,7 @@ The codex lists every legendary effect and unique item that a player on the real
 | `GetCodexEntryItemStats(category, index)` | armorMin, armorMax, blockMin, blockMax, delayMin, delayMax, socket1, socket2, socket3, numDamages, numStats | The values a unique rolls between, with its own percent armor already counted. The delay is in milliseconds, the sockets are socket color masks and 0 means none. Everything is 0 for legendaries. |
 | `GetCodexEntryDamage(category, index, damage)` | minLow, minHigh, maxLow, maxHigh, school | One weapon damage line of a unique. The low end of the hit rolls between the first two and the high end between the last two. `school` is 0 for physical. |
 | `GetCodexEntryStat(category, index, stat)` | statType, minValue, maxValue | One stat of a unique and the range it rolls in. `statType` is the item stat id, or 5000 to 5005 for holy, fire, nature, frost, shadow and arcane resistance. |
+| `GetCodexUndiscoveredName(category, index)` | name | The name of one entry nobody has found yet, and nothing else about it. Only legendaries carry names, uniques return nothing. Can also return nothing when the server sent no names, so treat it as unknown. |
 
 | Event | Args | Description |
 |---|---|---|

@@ -1,6 +1,7 @@
 #ifndef WOW_SOURCE_DB_WOWCLIENTDB_H
 #define WOW_SOURCE_DB_WOWCLIENTDB_H
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +23,13 @@ ItemRec* Resolve(int32_t id, ItemRec* dbcRecord);
 }
 
 class SkillLineAbilityRec;
+
+// FIX: tables the client binary-searches by key define LookupLess, rows are sorted on load whatever the file order.
+template <class T, class = void>
+inline constexpr bool s_sortedForLookup = false;
+
+template <class T>
+inline constexpr bool s_sortedForLookup<T, std::void_t<decltype(&T::LookupLess)>> = true;
 
 // FIX: tables only walked by index skip the id lookup, HoT SkillLineAbility ids span tens of millions.
 template <class T>
@@ -223,6 +231,10 @@ void WowClientDB<T>::LoadRecords(SFileImpl* f, const char* file, int32_t line) {
 
         this->m_maxID = id > this->m_maxID ? id : this->m_maxID;
         this->m_minID = id < this->m_minID ? id : this->m_minID;
+    }
+
+    if constexpr (s_sortedForLookup<T>) {
+        std::stable_sort(this->m_records, this->m_records + this->m_numRecords, T::LookupLess);
     }
 
     if constexpr (!s_indexedById<T>) {

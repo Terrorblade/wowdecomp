@@ -32,6 +32,11 @@ class TaxiPathNodeRec {
     ~TaxiPathNodeRec();
     static const char* GetFilename();
     bool Read(SFileImpl* file, const char* stringBuffer);
+
+    // FIX: the client binary-searches this table by path, see WowClientDB::LoadRecords.
+    static bool LookupLess(const TaxiPathNodeRec& a, const TaxiPathNodeRec& b) {
+        return a.m_pathID != b.m_pathID ? a.m_pathID < b.m_pathID : a.m_nodeIndex < b.m_nodeIndex;
+    }
 };
 
 #endif

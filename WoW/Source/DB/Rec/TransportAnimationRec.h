@@ -22,6 +22,11 @@ class TransportAnimationRec {
     ~TransportAnimationRec();
     static const char* GetFilename();
     bool Read(SFileImpl* file, const char* stringBuffer);
+
+    // FIX: the client binary-searches this table by transport, see WowClientDB::LoadRecords.
+    static bool LookupLess(const TransportAnimationRec& a, const TransportAnimationRec& b) {
+        return a.m_transportID != b.m_transportID ? a.m_transportID < b.m_transportID : a.m_timeIndex < b.m_timeIndex;
+    }
 };
 
 #endif

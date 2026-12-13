@@ -5,6 +5,7 @@
 #include <vector>
 #include "Engine/Source/FrameScript/FrameScript.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/DB/DBClient/CreatureStats_C.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/Rec/SpellRec.h"
@@ -908,6 +909,10 @@ CombatLogEntry* GetCombatLogEntry(const WOWGUID& source, const WOWGUID& dest, in
     if (spell) {
         entry->m_spellId = spell->m_id;
         entry->m_spellName.Copy(spell->m_name);
+    }
+
+    if (HoT::Profiler::g_enabled && event >= 0 && event < NUM_COMBAT_LOG_EVENTS) {
+        HoT::Profiler::NoteCombatLog(event, s_combatLogEventNames[event], spell ? spell->m_id : 0, spell ? spell->m_name : nullptr);
     }
 
     return entry;

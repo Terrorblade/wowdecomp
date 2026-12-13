@@ -255,6 +255,11 @@ struct ShaderStat {
     uint64_t m_prims = 0;
 };
 
+struct CombatLogStat {
+    std::string m_name;
+    uint64_t m_count = 0;
+};
+
 struct Published {
     double m_seconds = 0;
     uint32_t m_frames = 0;
@@ -272,6 +277,7 @@ struct Published {
     std::vector<TopEntry> m_models;
     std::vector<TopEntry> m_opcodes;
     std::vector<TopEntry> m_shaders;
+    std::vector<TopEntry> m_combatLog;
     uint32_t m_textureCount = 0;
     double m_textureMB = 0;
     uint32_t m_renderTargets = 0;
@@ -325,6 +331,7 @@ static std::unordered_map<const CM2Shared*, ModelStat> s_models;
 static ModelStat* s_currentModel = nullptr;
 static std::unordered_map<uint32_t, OpcodeStat> s_opcodes;
 static std::unordered_map<const CGxShader*, ShaderStat> s_pixelShaders;
+static std::unordered_map<uint64_t, CombatLogStat> s_combatLog;
 
 static Published s_published;
 static std::vector<Hitch> s_hitches;
@@ -565,6 +572,23 @@ void LeaveMessage(uint32_t msgId, uint32_t bytes, int64_t start) {
     s_frame.m_counters[static_cast<size_t>(Counter::NetBytes)] += bytes;
 }
 
+void NoteCombatLog(int32_t event, const char* eventName, int32_t spellId, const char* spellName) {
+    if (Platform::CurrentThreadId() != s_mainThread) {
+        return;
+    }
+
+    uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(event)) << 32) | static_cast<uint32_t>(spellId);
+    CombatLogStat& stat = s_combatLog[key];
+
+    if (stat.m_name.empty()) {
+        char name[160];
+        snprintf(name, sizeof(name), "%s  %d  %s", eventName ? eventName : "?", spellId, spellName && *spellName ? spellName : "-");
+        stat.m_name = name;
+    }
+
+    stat.m_count++;
+}
+
 // Frame roll up.
 
 static void SampleMemory(Published& out) {
@@ -701,6 +725,11 @@ static void Publish(int64_t now) {
         entry.m_prims = kv.second.m_prims;
     }, [](const TopEntry& e) { return static_cast<double>(e.m_draws); });
 
+    out.m_combatLog = TopOf(s_combatLog, [](const auto& kv, TopEntry& entry) {
+        entry.m_name = kv.second.m_name;
+        entry.m_count = kv.second.m_count;
+    }, [](const TopEntry& e) { return static_cast<double>(e.m_count); });
+
     for (TopEntry& entry : out.m_models) {
         entry.m_count = static_cast<uint64_t>(entry.m_count * perFrame + 0.5);
         entry.m_draws = static_cast<uint64_t>(entry.m_draws * perFrame + 0.5);
@@ -726,6 +755,7 @@ static void Publish(int64_t now) {
     s_models.clear();
     s_opcodes.clear();
     s_pixelShaders.clear();
+    s_combatLog.clear();
 }
 
 static void CaptureHitch(double frameMs) {
@@ -870,6 +900,7 @@ static void ResetAll() {
     s_models.clear();
     s_opcodes.clear();
     s_pixelShaders.clear();
+    s_combatLog.clear();
     s_currentModel = nullptr;
     s_published = Published();
 }
@@ -976,6 +1007,14 @@ static void WriteTop(FILE* file, const char* title, const std::vector<TopEntry>&
     }
 }
 
+static void WriteCountTop(FILE* file, const char* title, const std::vector<TopEntry>& entries) {
+    fprintf(file, "\n%s\n", title);
+
+    for (const TopEntry& entry : entries) {
+        fprintf(file, "  %8llu events  %s\n", static_cast<unsigned long long>(entry.m_count), entry.m_name.c_str());
+    }
+}
+
 static void WriteSampleList(FILE* file, const std::vector<Sampler::Entry>& entries, uint32_t total, bool inclusive) {
     for (size_t i = 0; i < entries.size() && i < SAMPLE_TOP_COUNT; i++) {
         const Sampler::Entry& entry = entries[i];
@@ -1057,6 +1096,7 @@ static std::string WriteReport() {
     WriteTop(file, "M2 models by CPU draw time (per frame)", data.m_models, true, false);
     WriteTop(file, "Pixel shaders by draw calls (per frame)", data.m_shaders, false, false);
     WriteTop(file, "Network opcodes by handler time (per window)", data.m_opcodes, true, true);
+    WriteCountTop(file, "Combat log events by spell (per window)", data.m_combatLog);
     WriteSamples(file);
 
     for (auto it = s_hitches.rbegin(); it != s_hitches.rend(); ++it) {
@@ -1273,6 +1313,8 @@ static int32_t Script_GetTop(lua_State* L) {
         entries = &s_published.m_opcodes;
     } else if (!strcmp(kind, "shaders")) {
         entries = &s_published.m_shaders;
+    } else if (!strcmp(kind, "combatlog")) {
+        entries = &s_published.m_combatLog;
     }
 
     // A copy, since a row's __newindex can run Lua that resets the published lists.

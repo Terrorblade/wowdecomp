@@ -206,6 +206,8 @@ void OnSchedulerTick();
 int64_t EnterMessage();
 void LeaveMessage(uint32_t msgId, uint32_t bytes, int64_t start);
 
+void NoteCombatLog(int32_t event, const char* eventName, int32_t spellId, const char* spellName);
+
 int64_t EnterModel(const CM2Model* model);
 void LeaveModel(int64_t start);
 

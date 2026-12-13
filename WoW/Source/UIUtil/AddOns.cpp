@@ -130,12 +130,16 @@ const char* AddOnSecurityToken(int32_t security) {
 // VERIFY: 6c5d7816 auto
 // OFFSET: 0x005F4CE0
 static int32_t DeleteInterfaceAddOns(OS_FILE_DATA& data, void* param) {
+    size_t length = SStrLen(data.fileName);
+
+    if (length >= 4 && !SStrCmpI(&data.fileName[length - 4], ".old", 4)) {
+        return 0;
+    }
+
     char path[260];
-    SStrPrintf(path, sizeof(path), "%s%s\\%s.toc", "Interface\\AddOns\\", data.fileName, data.fileName);
+    SStrPrintf(path, sizeof(path), "%s%s", "Interface\\AddOns\\", data.fileName);
 
-    if (OsFileExists(path)) {
-        SStrPrintf(path, sizeof(path), "%s%s", "Interface\\AddOns\\", data.fileName);
-
+    if (OsDirectoryExists(path)) {
         char oldPath[260];
         SStrPrintf(oldPath, sizeof(oldPath), "%s.old", path);
         OsRemoveDirectoryRecurse(oldPath, 1);

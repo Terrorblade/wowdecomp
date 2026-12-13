@@ -8,6 +8,9 @@
 #include "WoW/Source/DB/Rec/SkillLineRec.h"
 #include "WoW/Source/DB/Rec/SkillCostsDataRec.h"
 #include "WoW/Source/DB/Rec/SkillRaceClassInfoRec.h"
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 // STATIC: 0x00D3F60C
 static bool s_skillLineLinkInfoDirty;
@@ -32,6 +35,8 @@ static TSGrowableArray<SkillLineLinkInfo> s_skillLineLinkInfo;
 
 // STATIC: 0x00D3F698
 static CDataAllocator s_skillLineRecAllocator(sizeof(SKILLLINEREC), 0x1000);
+
+static std::vector<SkillLineAbilityRec> s_skillLineLinkAbilities;
 
 // VERIFY: ce9d9398 auto
 // OFFSET: 0x00811C90
@@ -153,9 +158,6 @@ static bool SpellTableAddSkillLineRec(CGPlayer_C* player, int32_t race, int32_t 
 // VERIFY: d2830bd1 manual
 // OFFSET: 0x00812030
 static void SpellTableBuildSkillLineLinkInfo() {
-    SkillLineLinkInfo* link = nullptr;
-    bool first = true;
-    int32_t lastSkillLine = -1;
     CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(ClntObjMgrGetActivePlayer(), TYPE_PLAYER, __FILE__, __LINE__));
 
     for (int32_t i = 0; i < g_charBaseInfoDB.m_numRecords; i++) {
@@ -167,34 +169,52 @@ static void SpellTableBuildSkillLineLinkInfo() {
         }
 
         for (int32_t j = 0; j < g_skillLineAbilityDB.m_numRecords; j++) {
-            SkillLineAbilityRec* ability = (j < 0 || j >= g_skillLineAbilityDB.m_numRecords) ? nullptr : &g_skillLineAbilityDB.m_records[j];
-            SpellTableAddSkillLineRec(player, race, static_cast<uint8_t>(base->m_classID), ability);
+            SpellTableAddSkillLineRec(player, race, static_cast<uint8_t>(base->m_classID), &g_skillLineAbilityDB.m_records[j]);
+        }
+    }
 
-            if (!first) {
-                continue;
-            }
+    // FIX: our SkillLineAbility.dbc is not sorted by skill line, so trade links gather each linkable line into one block in record order, matching HoTDLL.
+    std::vector<std::pair<int32_t, int32_t>> rows;
+    int32_t lastSkillLine = -1;
+    bool lastCanLink = false;
 
-            if (lastSkillLine == ability->m_skillLine) {
-                if (link) {
-                    link->m_count++;
-                }
+    for (int32_t j = 0; j < g_skillLineAbilityDB.m_numRecords; j++) {
+        const SkillLineAbilityRec& ability = g_skillLineAbilityDB.m_records[j];
 
-                continue;
-            }
-
-            SkillLineRec* skillLine = g_skillLineDB.GetRecord(ability->m_skillLine);
-
-            if (skillLine && skillLine->m_canLink) {
-                link = s_skillLineLinkInfo.New();
-                link->m_ability = ability;
-                link->m_count = 1;
-                lastSkillLine = ability->m_skillLine;
-            } else {
-                link = nullptr;
-            }
+        if (ability.m_skillLine != lastSkillLine) {
+            SkillLineRec* skillLine = g_skillLineDB.GetRecord(ability.m_skillLine);
+            lastSkillLine = ability.m_skillLine;
+            lastCanLink = skillLine && skillLine->m_canLink;
         }
 
-        first = false;
+        if (lastCanLink) {
+            rows.emplace_back(ability.m_skillLine, j);
+        }
+    }
+
+    std::stable_sort(rows.begin(), rows.end(), [](const std::pair<int32_t, int32_t>& a, const std::pair<int32_t, int32_t>& b) {
+        return a.first < b.first;
+    });
+
+    s_skillLineLinkAbilities.clear();
+    s_skillLineLinkAbilities.reserve(rows.size());
+
+    for (const std::pair<int32_t, int32_t>& row : rows) {
+        s_skillLineLinkAbilities.push_back(g_skillLineAbilityDB.m_records[row.second]);
+    }
+
+    s_skillLineLinkInfo.m_count = 0;
+    SkillLineLinkInfo* link = nullptr;
+
+    for (const SkillLineAbilityRec& ability : s_skillLineLinkAbilities) {
+        if (link && link->m_ability->m_skillLine == ability.m_skillLine) {
+            link->m_count++;
+            continue;
+        }
+
+        link = s_skillLineLinkInfo.New();
+        link->m_ability = &ability;
+        link->m_count = 1;
     }
 
     s_skillLineLinkInfoDirty = false;
@@ -306,4 +326,5 @@ void SpellTableDestroy() {
     s_skillCostsInfo.Clear();
     s_skillLineRecAllocator.Clear(typeid(SKILLLINEREC).raw_name(), SLOG_OBJECT, 1);
     s_skillLineLinkInfo.m_count = 0;
+    s_skillLineLinkAbilities.clear();
 }

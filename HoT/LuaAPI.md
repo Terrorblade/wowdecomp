@@ -116,7 +116,7 @@ The server reports which optional systems are enabled.
 | `HasFeatureFlags()` | boolean | True once the flags have been received. |
 | `IsFeatureEnabled(featureId)` | boolean | True if the feature is enabled. Returns false before the flags are received, so use `HasFeatureFlags` to tell the two cases apart. |
 
-Feature ids: `0` gem system, `1` AoE loot, `2` transmog, `3` pet auto loot.
+Feature ids: `0` gem system, `1` AoE loot, `2` transmog, `3` pet auto loot, `4` account bank.
 
 | Event | Args | Description |
 |---|---|---|
@@ -691,6 +691,37 @@ A raid feast opens a window listing its servings in place of a gossip menu. The 
 |---|---|---|
 | `HOT_FEAST_OPEN` | numServings | A feast was used and its servings arrived. |
 | `HOT_FEAST_CLOSE` | none | The server closed the feast window, after a serving or because the feast is gone or out of reach. |
+
+## Account bank
+
+An account wide item store, opened from a banker. Each tab has 7 sections of 14 slots, and both sections and extra tabs are bought with the currency the server names (Chromatic Orbs by default). Only items that are not soulbound can be stored. The server sends the tab list and every tab's contents when the bank opens, then sends only the slots that change.
+
+Tabs, sections and slots are 1-based. `slot` runs from 1 to 98 across the tab, so section `n` holds slots `(n-1)*14+1` to `n*14`. Bag and slot arguments use the same numbering as `PickupContainerItem`, including `-1` for the bank and `-2` for the keyring.
+
+| Function | Returns | Description |
+|---|---|---|
+| `OpenAccountBank()` | nothing | Asks the server to open the bank. Needs an open banker or the bank command. Fires `HOT_ACCOUNT_BANK_OPEN`, or `HOT_ACCOUNT_BANK_RESULT` with an error. |
+| `CloseAccountBank()` | nothing | Forgets the open bank on the client. Call it when the window hides. |
+| `IsAccountBankOpen()` | boolean | True while the bank is open. |
+| `GetAccountBankInfo()` | numTabs, maxTabs, numSections, slotsPerSection, currencyItemId, tabCost, sectionCost, currencyOwned | Nothing when the bank is not open. The costs are for the next tab and the next section. `currencyOwned` counts every item the server accepts as currency, not just `currencyItemId`. |
+| `GetAccountBankTabInfo(tab)` | name, iconPath, numUnlockedSections | `name` can be empty. `iconPath` is a full `Interface\Icons\` path. |
+| `IsAccountBankSectionUnlocked(tab, section)` | boolean | True if the section is bought. |
+| `GetAccountBankItemInfo(tab, slot)` | itemId, count, itemString | Nothing for an empty slot. `itemString` is an `item:` string that works with `SetHyperlink` and `GetItemInfo`. |
+| `AccountBankMoveItem(tab, slot, destTab, destSlot [, count])` | nothing | Moves or swaps within the bank. `count` splits a stack. |
+| `AccountBankWithdrawItem(tab, slot [, bag, bagSlot [, count]])` | nothing | Moves an item to the player. Without a bag and slot it goes to the first free space. |
+| `AccountBankDepositItem(bag, bagSlot, tab [, slot [, count]])` | nothing | Moves a carried item into the bank. Without a slot it goes to the first free space in the tab. |
+| `AccountBankDepositCursorItem(tab [, slot])` | boolean | Deposits the item on the cursor, honoring a split from the stack split frame, and clears the cursor. False when the cursor holds no item. |
+| `BuyAccountBankTab()` | nothing | Buys the next tab. |
+| `BuyAccountBankSection(tab, section)` | nothing | Buys one section of a tab. Sections can be bought in any order. |
+| `SetAccountBankTabInfo(tab, name, icon)` | nothing | Renames a tab and sets its icon. `name` is up to 16 characters and cannot contain the pipe character. `icon` can be a full icon path or just the file name. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_ACCOUNT_BANK_OPEN` | none | The bank opened and its tabs arrived. |
+| `HOT_ACCOUNT_BANK_TABS_UPDATE` | none | Tabs, sections, costs or the currency count changed. |
+| `HOT_ACCOUNT_BANK_SLOTS_UPDATE` | tab | Slots in `tab` changed. |
+| `HOT_ACCOUNT_BANK_RESULT` | code | A request failed. `1` disabled, `2` too far from the bank, `3` still loading, `4` not enough currency, `5` tab limit reached, `6` section already owned, `7` section locked, `8` item is soulbound, `9` item not allowed, `10` tab full, `11` invalid tab or slot, `12` invalid tab name or icon. |
+| `HOT_ACCOUNT_BANK_CLOSE` | none | The server closed the bank, because it is disabled or out of reach. |
 
 ## Codex
 

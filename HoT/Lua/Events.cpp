@@ -110,6 +110,11 @@ static const char* s_events[] = {
     "HOT_FEAST_CLOSE",
     "HOT_CODEX_OPEN",
     "HOT_ITEM_STAT_GROUP_UPDATE",
+    "HOT_ACCOUNT_BANK_OPEN",
+    "HOT_ACCOUNT_BANK_TABS_UPDATE",
+    "HOT_ACCOUNT_BANK_SLOTS_UPDATE",
+    "HOT_ACCOUNT_BANK_RESULT",
+    "HOT_ACCOUNT_BANK_CLOSE",
 };
 
 void RegisterEvents() {

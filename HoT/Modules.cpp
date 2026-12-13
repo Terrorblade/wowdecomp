@@ -73,6 +73,7 @@ std::vector<Module*>& Modules() {
         CustomTutorial::GetModule(),
         Codex::GetModule(),
         Feast::GetModule(),
+        AccountBank::GetModule(),
         Ping::GetModule(),
         PlayerSettings::GetModule(),
         QuestLog::GetModule(),

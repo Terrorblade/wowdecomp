@@ -113,6 +113,10 @@ namespace HoT::Feast {
 Module* GetModule();
 }
 
+namespace HoT::AccountBank {
+Module* GetModule();
+}
+
 namespace HoT::Ping {
 Module* GetModule();
 }

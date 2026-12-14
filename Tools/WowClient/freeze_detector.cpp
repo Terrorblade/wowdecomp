@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <cstdlib>
 #include <cstdio>
+#include "Engine/Source/Services/AsyncFile.h"
 
 #if defined(_M_X64)
 
@@ -66,6 +67,7 @@ static DWORD WINAPI FreezeWatchdog(void*) {
 
     // IsHungAppWindow flags the idle client as hung, so probe the pump directly. Each timed out probe takes a second.
     DWORD hungSeconds = 0;
+    uint32_t filesProcessed = 0;
 
     while (hungSeconds < limit) {
         HWND hwnd = nullptr;
@@ -74,7 +76,10 @@ static DWORD WINAPI FreezeWatchdog(void*) {
         DWORD_PTR result;
 
         if (hwnd && !IsDebuggerPresent() && !SendMessageTimeoutA(hwnd, WM_NULL, 0, 0, SMTO_NORMAL, 1000, &result) && GetLastError() == ERROR_TIMEOUT) {
-            hungSeconds++;
+            // Loading screens do not pump messages, so a load that still finishes files is slow rather than frozen.
+            uint32_t processed = AsyncFileReadProcessedCount();
+            hungSeconds = processed == filesProcessed ? hungSeconds + 1 : 0;
+            filesProcessed = processed;
         } else {
             hungSeconds = 0;
             Sleep(1000);
@@ -82,7 +87,7 @@ static DWORD WINAPI FreezeWatchdog(void*) {
     }
 
     char line[256];
-    _snprintf_s(line, sizeof(line), _TRUNCATE, "FREEZE main thread has not pumped messages for about %lu seconds, forcing a crash on it\n", hungSeconds);
+    _snprintf_s(line, sizeof(line), _TRUNCATE, "FREEZE main thread has not pumped messages or finished loading a file for about %lu seconds, forcing a crash on it\n", hungSeconds);
     FreezeLog(line);
 
     if (SuspendThread(s_mainThread) == static_cast<DWORD>(-1)) {

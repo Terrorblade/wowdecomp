@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include "Engine/Source/Services/AsyncFile.h"
@@ -73,6 +74,9 @@ static TSGrowableArray<void (*)()> s_asyncPollHandlers;
 
 // STATIC: 0x00B4A230
 static TSGrowableArray<int32_t (*)()> s_asyncStatusHandlers;
+
+// HoT: lets the freeze watchdog tell a slow load from a stuck main thread.
+static std::atomic<uint32_t> s_processedCount;
 
 // STATIC: 0x00B4A240
 SCritSect g_queueLock;
@@ -151,6 +155,7 @@ int32_t AsyncFileReadPollHandler(const void* data, void* param) {
         g_queueLock.Leave();
         reinterpret_cast<void (*)(void*)>(object->m_userPostloadCallback)(object->m_userArg);
         s_progressCount--;
+        s_processedCount++;
 
         if (OsGetAsyncTimeMs() - start > s_handlerTimeout) {
             break;
@@ -651,6 +656,10 @@ bool AsyncFileReadIsReading() {
     g_queueLock.Leave();
 
     return reading;
+}
+
+uint32_t AsyncFileReadProcessedCount() {
+    return s_processedCount;
 }
 
 // VERIFY: 3e612f72 auto

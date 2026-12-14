@@ -45,6 +45,7 @@ void AsyncFileReadLinkObject(CAsyncObject* object, int32_t urgent);
 void AsyncFileReadLinkStaleObject(CAsyncObject* object, int32_t urgent);
 void AsyncFileReadObject(CAsyncObject* object, int32_t urgent);
 int32_t AsyncFileReadPollHandler(const void* data, void* param);
+uint32_t AsyncFileReadProcessedCount();
 void AsyncFileReadSetProgressCallback(void (*callback)(float, void*), void* param);
 uint32_t STORMAPI AsyncFileReadThread(void* param);
 void AsyncFileReadUnloadPostList();

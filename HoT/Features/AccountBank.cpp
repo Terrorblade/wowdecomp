@@ -37,6 +37,7 @@ struct Tab {
     std::string name;
     std::string icon;
     uint8_t sections = 0;
+    uint32_t nextSectionCost = 0;
     std::array<Slot, TAB_SLOTS> slots = {};
 };
 
@@ -44,10 +45,11 @@ static bool s_open = false;
 static uint32_t s_maxTabs = 0;
 static uint32_t s_numSections = 0;
 static uint32_t s_sectionSlots = 0;
-static uint32_t s_currencyItem = 0;
-static uint32_t s_currencyOwned = 0;
+static uint32_t s_sectionCurrencyItem = 0;
+static uint32_t s_sectionCurrencyOwned = 0;
+static uint32_t s_tabCurrencyItem = 0;
+static uint32_t s_tabCurrencyOwned = 0;
 static uint32_t s_tabCost = 0;
-static uint32_t s_sectionCost = 0;
 static std::vector<Tab> s_tabs;
 
 static void Reset() {
@@ -55,10 +57,11 @@ static void Reset() {
     s_maxTabs = 0;
     s_numSections = 0;
     s_sectionSlots = 0;
-    s_currencyItem = 0;
-    s_currencyOwned = 0;
+    s_sectionCurrencyItem = 0;
+    s_sectionCurrencyOwned = 0;
+    s_tabCurrencyItem = 0;
+    s_tabCurrencyOwned = 0;
     s_tabCost = 0;
-    s_sectionCost = 0;
     s_tabs.clear();
 }
 
@@ -182,10 +185,11 @@ static int32_t Packet_SMSG_ACCOUNT_BANK_INFO(void* param, NETMESSAGE msgId, uint
         s_maxTabs = packet.GetUInt8();
         s_numSections = packet.GetUInt8();
         s_sectionSlots = packet.GetUInt8();
-        s_currencyItem = packet.GetUInt32();
-        s_currencyOwned = packet.GetUInt32();
+        s_sectionCurrencyItem = packet.GetUInt32();
+        s_sectionCurrencyOwned = packet.GetUInt32();
+        s_tabCurrencyItem = packet.GetUInt32();
+        s_tabCurrencyOwned = packet.GetUInt32();
         s_tabCost = packet.GetUInt32();
-        s_sectionCost = packet.GetUInt32();
 
         uint32_t count = packet.GetUInt8();
 
@@ -206,6 +210,7 @@ static int32_t Packet_SMSG_ACCOUNT_BANK_INFO(void* param, NETMESSAGE msgId, uint
             packet.GetString(text, sizeof(text));
             s_tabs[i].icon = text;
             s_tabs[i].sections = packet.GetUInt8();
+            s_tabs[i].nextSectionCost = packet.GetUInt32();
         }
     }
 
@@ -311,11 +316,12 @@ static int32_t Script_GetAccountBankInfo(lua_State* L) {
     lua_pushnumber(L, s_maxTabs);
     lua_pushnumber(L, s_numSections);
     lua_pushnumber(L, s_sectionSlots);
-    lua_pushnumber(L, s_currencyItem);
+    lua_pushnumber(L, s_sectionCurrencyItem);
+    lua_pushnumber(L, s_sectionCurrencyOwned);
+    lua_pushnumber(L, s_tabCurrencyItem);
+    lua_pushnumber(L, s_tabCurrencyOwned);
     lua_pushnumber(L, s_tabCost);
-    lua_pushnumber(L, s_sectionCost);
-    lua_pushnumber(L, s_currencyOwned);
-    return 8;
+    return 9;
 }
 
 static int32_t Script_GetAccountBankTabInfo(lua_State* L) {
@@ -338,7 +344,8 @@ static int32_t Script_GetAccountBankTabInfo(lua_State* L) {
     lua_pushstring(L, tab->name.c_str());
     lua_pushstring(L, icon.c_str());
     lua_pushnumber(L, unlocked);
-    return 3;
+    lua_pushnumber(L, tab->nextSectionCost);
+    return 4;
 }
 
 static int32_t Script_IsAccountBankSectionUnlocked(lua_State* L) {

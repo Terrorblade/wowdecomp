@@ -150,7 +150,7 @@ static BOOL CALLBACK EnumObjectsCallback(LPCDIDEVICEOBJECTINSTANCEA object, LPVO
 
 // OFFSET: 0x00870420
 void OsJoystickMapStick(OsJoystickID index, int32_t stick, int32_t xAxis, int32_t yAxis) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -190,6 +190,7 @@ static BOOL CALLBACK EnumDevicesCallback(LPCDIDEVICEINSTANCEA instance, LPVOID r
 }
 
 // OFFSET: 0x008706E0
+// HoT: scanning can block on a bad HID driver, so only OsJoystickOpen does it. The rest need an open device anyway.
 uint32_t OsJoystickCount() {
     if (!s_joysticks.Count()) {
         // An enumeration that finds nothing reuses the interface instead of leaking one per call.
@@ -243,7 +244,7 @@ OsJoystickID OsJoystickOpen(OsJoystickID index) {
 
 // OFFSET: 0x00870840
 void OsJoystickClose(OsJoystickID index) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -257,7 +258,7 @@ void OsJoystickClose(OsJoystickID index) {
 
 // OFFSET: 0x00870890
 char* OsJoystickGetName(OsJoystickID index, char* buffer, uint32_t size) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return nullptr;
     }
 
@@ -274,7 +275,7 @@ char* OsJoystickGetName(OsJoystickID index, char* buffer, uint32_t size) {
 
 // OFFSET: 0x008708D0
 void OsJoystickMapSlider(OsJoystickID index, int32_t axis) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -287,7 +288,7 @@ void OsJoystickMapSlider(OsJoystickID index, int32_t axis) {
 
 // OFFSET: 0x00870910
 void OsJoystickMapHat(OsJoystickID index, int32_t hat, int32_t up, int32_t right, int32_t down, int32_t left) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -308,7 +309,7 @@ void OsJoystickMapHat(OsJoystickID index, int32_t hat, int32_t up, int32_t right
 
 // OFFSET: 0x008709E0
 void OsJoystickSetMouseMode(OsJoystickID index, int32_t enable) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -357,7 +358,7 @@ void OsJoystickSetMouseMode(OsJoystickID index, int32_t enable) {
 
 // OFFSET: 0x00870B00
 void OsJoystickConfigureMouseMode(OsJoystickID index, int32_t stick, int32_t leftButton, int32_t rightButton, float speed) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -373,7 +374,7 @@ void OsJoystickConfigureMouseMode(OsJoystickID index, int32_t stick, int32_t lef
 
 // OFFSET: 0x00870B80
 static void PollJoystick(uint32_t index, int32_t active) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 

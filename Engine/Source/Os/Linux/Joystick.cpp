@@ -153,7 +153,7 @@ static void EnumObjects(LinuxJoystick* joystick) {
 }
 
 void OsJoystickMapStick(uint32_t index, int32_t stick, int32_t xAxis, int32_t yAxis) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -192,6 +192,7 @@ static void EnumDevice(int32_t deviceIndex) {
     OsJoystickMapStick(s_joysticks.Count() - 1, 0, 0, 1);
 }
 
+// HoT: scanning can block on a bad HID driver, so only OsJoystickOpen does it. The rest need an open device anyway.
 uint32_t OsJoystickCount() {
     if (!s_joysticks.Count()) {
         if (!s_sdlInitialized) {
@@ -236,7 +237,7 @@ uint32_t OsJoystickOpen(uint32_t index) {
 }
 
 void OsJoystickClose(uint32_t index) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -249,7 +250,7 @@ void OsJoystickClose(uint32_t index) {
 }
 
 char* OsJoystickGetName(uint32_t index, char* buffer, uint32_t size) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return nullptr;
     }
 
@@ -265,7 +266,7 @@ char* OsJoystickGetName(uint32_t index, char* buffer, uint32_t size) {
 }
 
 void OsJoystickMapSlider(uint32_t index, int32_t axis) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -277,7 +278,7 @@ void OsJoystickMapSlider(uint32_t index, int32_t axis) {
 }
 
 void OsJoystickMapHat(uint32_t index, int32_t hat, int32_t up, int32_t right, int32_t down, int32_t left) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -297,7 +298,7 @@ void OsJoystickMapHat(uint32_t index, int32_t hat, int32_t up, int32_t right, in
 }
 
 void OsJoystickSetMouseMode(uint32_t index, int32_t enable) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -345,7 +346,7 @@ void OsJoystickSetMouseMode(uint32_t index, int32_t enable) {
 }
 
 void OsJoystickConfigureMouseMode(uint32_t index, int32_t stick, int32_t leftButton, int32_t rightButton, float speed) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 
@@ -395,7 +396,7 @@ static int32_t ReadState(LinuxJoystick* joystick, LinuxJoystickState* state) {
 }
 
 static void PollJoystick(uint32_t index, int32_t active) {
-    if (index >= OsJoystickCount()) {
+    if (index >= s_joysticks.Count()) {
         return;
     }
 

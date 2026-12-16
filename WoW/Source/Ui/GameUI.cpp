@@ -1170,7 +1170,7 @@ int32_t CGGameUI::m_threatWarningEnabled;
 uint16_t CGGameUI::m_accountDataGeneration;
 
 // STATIC: 0x00BD08CC
-int32_t CGGameUI::unused_BD08CC;
+uint32_t CGGameUI::m_nearestSortTime;
 
 // STATIC: 0x00BD0B00
 TotemInfo CGGameUI::m_totems[MAX_TOTEMS];
@@ -2400,7 +2400,7 @@ int32_t CGGameUI::HandleWorldClick(const CWorldClickEvent& evt) {
         }
 
         if (noCursorItem && g_deselectOnClickCVar->m_intValue) {
-            CGGameUI::unused_BD08CC = 0;
+            CGGameUI::m_nearestSortTime = 0;
 
             if (CGGameUI::m_lockedTarget) {
                 CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
@@ -2792,7 +2792,7 @@ void CGGameUI::AcceptAreaSpiritHeal() {
 // OFFSET: 0x00524BF0
 void CGGameUI::Target(WOWGUID guid) {
     if (!guid) {
-        CGGameUI::unused_BD08CC = 0;
+        CGGameUI::m_nearestSortTime = 0;
 
         if (CGGameUI::m_lockedTarget) {
             CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
@@ -2910,7 +2910,7 @@ int32_t CGGameUI::OnTerrainClick(const CTerrainClickEvent& evt) {
             }
 
             if (g_deselectOnClickCVar->m_intValue) {
-                CGGameUI::unused_BD08CC = 0;
+                CGGameUI::m_nearestSortTime = 0;
 
                 if (CGGameUI::m_lockedTarget) {
                     CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
@@ -4748,9 +4748,6 @@ struct NearestUnitData {
 // STATIC: 0x00BD08C8
 static uint32_t s_nearestIndex;
 
-// STATIC: 0x00BD08CC
-static uint32_t s_nearestSortTime;
-
 // STATIC: 0x00BD08D0
 static uint32_t s_nearestTargetTime;
 
@@ -5224,9 +5221,9 @@ void TargetNearestEnemy(int32_t reverse, int32_t type) {
 
         uint32_t count;
 
-        if (!s_nearestSortTime || !s_nearestTargetTime || s_nearestTargetTime + 3000 <= OsGetAsyncTimeMs() || !(count = s_nearestUnits.m_count) || s_nearestType != type) {
+        if (!CGGameUI::m_nearestSortTime || !s_nearestTargetTime || s_nearestTargetTime + 3000 <= OsGetAsyncTimeMs() || !(count = s_nearestUnits.m_count) || s_nearestType != type) {
             s_nearestIndex = 0;
-            s_nearestSortTime = 0;
+            CGGameUI::m_nearestSortTime = 0;
             s_nearestTargetTime = 0;
             s_nearestType = type;
             s_nearestUnits.SetCount(0);
@@ -5248,10 +5245,10 @@ void TargetNearestEnemy(int32_t reverse, int32_t type) {
             }
 
             qsort(s_nearestUnits.m_data, s_nearestUnits.m_count, sizeof(NearestUnitData), QSortCompareNearestUnit);
-            s_nearestSortTime = OsGetAsyncTimeMs();
+            CGGameUI::m_nearestSortTime = OsGetAsyncTimeMs();
 
-            if (!s_nearestSortTime) {
-                s_nearestSortTime = 1;
+            if (!CGGameUI::m_nearestSortTime) {
+                CGGameUI::m_nearestSortTime = 1;
             }
 
             count = s_nearestUnits.m_count;
@@ -5265,8 +5262,8 @@ void TargetNearestEnemy(int32_t reverse, int32_t type) {
             } else if (++s_nearestIndex >= s_nearestUnits.m_count) {
                 s_nearestIndex = 0;
 
-                if (s_nearestSortTime + 1000 <= OsGetAsyncTimeMs()) {
-                    s_nearestSortTime = 0;
+                if (CGGameUI::m_nearestSortTime + 1000 <= OsGetAsyncTimeMs()) {
+                    CGGameUI::m_nearestSortTime = 0;
                     continue;
                 }
 
@@ -5293,8 +5290,8 @@ void TargetNearestEnemy(int32_t reverse, int32_t type) {
             if (++i >= s_nearestUnits.m_count) {
                 i = 0;
 
-                if (s_nearestSortTime + 1000 <= OsGetAsyncTimeMs()) {
-                    s_nearestSortTime = 0;
+                if (CGGameUI::m_nearestSortTime + 1000 <= OsGetAsyncTimeMs()) {
+                    CGGameUI::m_nearestSortTime = 0;
                     restart = true;
                     break;
                 }
@@ -7654,7 +7651,7 @@ void CGGameUI::Shutdown() {
     g_theGxDevicePtr->RemoveTextureRecreationCallback(UpdateAllPortraits);
     g_theGxDevicePtr->RemoveDeviceRestoredCallback(UpdateAllPortraits);
     CGChat::Pause();
-    CGGameUI::unused_BD08CC = 0;
+    CGGameUI::m_nearestSortTime = 0;
 
     if (CGGameUI::m_lockedTarget != WOWGUID()) {
         CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;
@@ -8381,7 +8378,7 @@ void CGGameUI::LeaveWorld() {
     CGGameUI::CloseInteraction();
 
     if (CGGameUI::m_lockedTarget && !CGGameUI::IsRaidMemberOrPet(CGGameUI::m_lockedTarget)) {
-        CGGameUI::unused_BD08CC = 0;
+        CGGameUI::m_nearestSortTime = 0;
 
         if (CGGameUI::m_lockedTarget) {
             CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;

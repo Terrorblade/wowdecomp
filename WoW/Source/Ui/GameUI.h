@@ -221,7 +221,7 @@ class CGGameUI {
     static WOWGUID m_cursorItemContainer;
     static WOWGUID m_cursorItem;
     static WOWGUID m_lastTarget;
-    static int32_t unused_BD08CC;
+    static uint32_t m_nearestSortTime;
     static void InitClientControlState(const WOWGUID& guid);
     static void StartCinematic(int32_t cinematic);
     static void SetInstanceLockTime(uint32_t time, uint32_t completedMask, uint32_t extending);

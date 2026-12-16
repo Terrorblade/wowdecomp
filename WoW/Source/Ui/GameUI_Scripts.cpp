@@ -2466,7 +2466,7 @@ static int32_t Script_GetXPExhaustion(lua_State* L) {
 // OFFSET: 0x00525FC0
 static int32_t Script_ClearTarget(lua_State* L) {
     int32_t hadTarget = CGGameUI::m_lockedTarget != WOWGUID();
-    CGGameUI::unused_BD08CC = 0;
+    CGGameUI::m_nearestSortTime = 0;
 
     if (CGGameUI::m_lockedTarget) {
         CGGameUI::m_lastTarget = CGGameUI::m_lockedTarget;

@@ -11327,6 +11327,11 @@ int32_t AreaTriggerCheck(const void* data, void* param) {
     return 1;
 }
 
+// HoT: after AreaTrigger.dbc's rows move, a map id no map has makes AreaTriggerCheck rebuild its row range.
+void AreaTriggersInvalidate() {
+    s_areaTriggerMapID = -1;
+}
+
 // VERIFY: 7b489e11 manual
 // OFFSET: 0x006D7630
 int32_t __stdcall CGPlayer_C::CanSummonFriend(WOWGUID guid) {

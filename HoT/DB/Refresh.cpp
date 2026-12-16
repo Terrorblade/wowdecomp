@@ -1,10 +1,12 @@
 #include "HoT/DB/Refresh.h"
+#include <algorithm>
 #include "HoT/Core/Modules.h"
 #include "HoT/DB/Tables.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Common/ComponentCore/ComponentUtils.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Magic/MagicClient/SpellTable.h"
+#include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/LFGInfo.h"
 #include "WoW/Source/Ui/SpellBookFrame.h"
@@ -132,6 +134,29 @@ static void RefreshSpells(const char* stem) {
     GrowKnownSpellBits();
 }
 
+// AreaTriggersInitialize scans from the map's first row and stops at the first higher map, and the exported file is in id order.
+static void SortAreaTriggers() {
+    int32_t count = g_areaTriggerDB.m_numRecords;
+
+    if (!g_areaTriggerDB.m_loaded || count < 2) {
+        return;
+    }
+
+    AreaTriggerRec* rows = g_areaTriggerDB.m_records;
+    std::stable_sort(rows, rows + count, [](const AreaTriggerRec& a, const AreaTriggerRec& b) {
+        return a.m_continentID != b.m_continentID ? a.m_continentID < b.m_continentID : a.m_id < b.m_id;
+    });
+
+    for (int32_t i = 0; i < count; i++) {
+        g_areaTriggerDB.m_recordsById[rows[i].m_id - g_areaTriggerDB.m_minID] = &rows[i];
+    }
+}
+
+static void RefreshAreaTriggers(const char* stem) {
+    SortAreaTriggers();
+    AreaTriggersInvalidate();
+}
+
 static void RefreshLfgEntries(const char* stem) {
     CGLookingForGroup::UpdateLFDEntries();
     CGLookingForGroup::UpdateLFREntries();
@@ -166,6 +191,11 @@ class RefreshModule : public Module {
         OnTableReloaded("LfgDungeons", RefreshLfgEntries);
         OnTableReloaded("LfgDungeonGroup", RefreshLfgEntries);
         OnTableReloaded("LfgDungeonExpansion", RefreshLfgEntries);
+        OnTableReloaded("AreaTrigger", RefreshAreaTriggers);
+    }
+
+    void OnClientDBInitialized() override {
+        SortAreaTriggers();
     }
 };
 

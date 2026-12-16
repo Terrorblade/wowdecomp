@@ -11019,7 +11019,32 @@ float CGPlayer_C::GetCombatRatingPct(int32_t rating) {
         return 0.0f;
     }
 
-    return scalar * (this->m_player->m_playerFieldCombatRating1[rating] / base);
+    float pct = scalar * (this->m_player->m_playerFieldCombatRating1[rating] / base);
+    return this->HasInvertedCombatRating(rating) ? -pct : pct;
+}
+
+bool CGPlayer_C::HasInvertedCombatRating(int32_t rating) {
+    if (!this->HasAuraEffect(SPELL_AURA_INVERT_RATING)) {
+        return false;
+    }
+
+    SpellRec spell;
+
+    for (uint32_t i = 0; i < this->GetAuraCount(); i++) {
+        AuraData* aura = this->GetAura(i);
+
+        if (!aura->m_spellId || !(aura->m_flags & AURA_FLAG_EFFECT_MASK) || !g_spellDB.GetRecord(aura->m_spellId, &spell)) {
+            continue;
+        }
+
+        for (int32_t effect = 0; effect < NUM_SPELL_EFFECTS; effect++) {
+            if ((aura->m_flags & (1 << effect)) && spell.m_effectAura[effect] == SPELL_AURA_INVERT_RATING && (spell.m_effectMiscValue[effect] & (1 << rating))) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 // VERIFY: 1e41332c manual

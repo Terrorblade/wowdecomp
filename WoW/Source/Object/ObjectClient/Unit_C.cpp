@@ -16832,6 +16832,11 @@ store:
                     CGPlayer_C::UpdateXRayVision(spell);
                     break;
 
+                case SPELL_AURA_INVERT_RATING:
+                    FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_RATING_UPDATE, nullptr);
+                    PlayerSignalSkillStatChanges();
+                    break;
+
                 default:
                     break;
             }
@@ -16960,6 +16965,11 @@ void CGUnit_C::RemoveAuraEffect(uint32_t index, const SpellRec* spell) {
 
                 case SPELL_AURA_OPEN_STABLE:
                     CGStableInfo::CloseStables(true);
+                    break;
+
+                case SPELL_AURA_INVERT_RATING:
+                    FrameScript_SignalEvent(SCRIPT_EVENT_COMBAT_RATING_UPDATE, nullptr);
+                    PlayerSignalSkillStatChanges();
                     break;
 
                 default:

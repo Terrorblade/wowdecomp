@@ -720,27 +720,26 @@ Tabs, sections and slots are 1-based. `slot` runs from 1 to 98 across the tab, s
 | `HOT_ACCOUNT_BANK_OPEN` | none | The bank opened and its tabs arrived. |
 | `HOT_ACCOUNT_BANK_TABS_UPDATE` | none | Tabs, sections, costs or the currency count changed. |
 | `HOT_ACCOUNT_BANK_SLOTS_UPDATE` | tab | Slots in `tab` changed. |
-| `HOT_ACCOUNT_BANK_RESULT` | code | A request failed. `1` disabled, `2` too far from the bank, `3` still loading, `4` not enough currency, `5` tab limit reached, `6` section already owned, `7` section locked, `8` item is soulbound, `9` item not allowed, `10` tab full, `11` invalid tab or slot, `12` invalid tab name or icon, `13` a tab still has locked sections, `14` sections must be bought left to right, `15` not enough tab currency. `4` is the section currency. |
+| `HOT_ACCOUNT_BANK_RESULT` | code | A request failed. `1` disabled, `2` too far from the bank, `3` still loading, `4` not enough currency, `5` tab limit reached, `6` section already owned, `7` section locked, `8` item is soulbound, `9` item not allowed, `10` tab full, `11` invalid tab or slot, `12` invalid tab name or icon, `13` a tab still has locked sections, `14` sections must be bought left to right, `15` not enough tab currency, `16` cannot buy while a trade is open. `4` is the section currency. |
 | `HOT_ACCOUNT_BANK_CLOSE` | none | The server closed the bank, because it is disabled or out of reach. |
 
 ## Codex
 
-The codex lists every legendary effect and unique item that a player on the realm has found. The server sends the whole list when the codex object is used. Entries nobody has found yet arrive only as a count, plus the name of each undiscovered legendary.
+The codex lists every legendary effect and unique item that a player on the realm has found. The server sends the whole list when the codex object is used. Undiscovered legendaries arrive as full entries with no effects and no finder, flagged by `undiscovered`. Undiscovered uniques arrive only as a count.
 
 `category` is 1 for legendaries and 2 for uniques. All indexes are 1-based.
 
 | Function | Returns | Description |
 |---|---|---|
-| `GetCodexInfo()` | numLegendaries, numUniques, undiscoveredLegendaries, undiscoveredUniques | The sizes of the lists from the last time the codex was opened. |
+| `GetCodexInfo()` | numLegendaries, numUniques, undiscoveredLegendaries, undiscoveredUniques | The sizes of the lists from the last time the codex was opened. `numLegendaries` counts the undiscovered legendary entries too, so the ones left over as count only are `undiscovered` minus the entries flagged `undiscovered`. |
 | `GetCodexCatalyst(index)` | name | Short name of a stat group catalyst, or nothing past the end. The index is also its bit in `catalystMask`, where index 1 is the lowest bit. |
 | `GetCodexItemType(index)` | class, subClass, inventoryType | One of the item types the generator can build, or nothing past the end. Comparing an entry against the whole list tells whether it fits any armor or any weapon. |
-| `GetCodexEntryInfo(category, index)` | name, quality, displayId, sourceFlags, catalystMask, numEffects, numTypes, minItemLevel, maxItemLevel, finderName, finderTime, flavor | `name` is empty when the entry takes its name from its first effect spell. `displayId` is 0 for legendaries. `sourceFlags` is 1 for crafted items only, 2 for essences only and 4 for corruption only. `catalystMask` is 0 for uniques. An item level of 0 means there is no limit on that end. `finderName` is the first player to find the entry, or empty when nobody is credited, and `finderTime` is when, in unix time. `flavor` is the flavor text without quotation marks, or empty. |
+| `GetCodexEntryInfo(category, index)` | name, quality, displayId, sourceFlags, catalystMask, numEffects, numTypes, minItemLevel, maxItemLevel, finderName, finderTime, flavor, undiscovered | `name` is empty when the entry takes its name from its first effect spell. `undiscovered` is true for a legendary nobody has found yet, which never has effects, so its `name` already holds the effect spell name when it has no name of its own. `displayId` is 0 for legendaries. `sourceFlags` is 1 for crafted items only, 2 for essences only and 4 for corruption only. `catalystMask` is 0 for uniques. An item level of 0 means there is no limit on that end. `finderName` is the first player to find the entry, or empty when nobody is credited, and `finderTime` is when, in unix time. `flavor` is the flavor text without quotation marks, or empty. |
 | `GetCodexEntryEffect(category, index, effect)` | spellId, trigger | One effect spell and its item spell trigger. |
 | `GetCodexEntryType(category, index, type)` | class, subClass, inventoryType | One item type the entry can appear on. -1 means any. |
 | `GetCodexEntryItemStats(category, index)` | armorMin, armorMax, blockMin, blockMax, delayMin, delayMax, socket1, socket2, socket3, numDamages, numStats | The values a unique rolls between, with its own percent armor already counted. The delay is in milliseconds, the sockets are socket color masks and 0 means none. Everything is 0 for legendaries. |
 | `GetCodexEntryDamage(category, index, damage)` | minLow, minHigh, maxLow, maxHigh, school | One weapon damage line of a unique. The low end of the hit rolls between the first two and the high end between the last two. `school` is 0 for physical. |
 | `GetCodexEntryStat(category, index, stat)` | statType, minValue, maxValue | One stat of a unique and the range it rolls in. `statType` is the item stat id, or 5000 to 5005 for holy, fire, nature, frost, shadow and arcane resistance. |
-| `GetCodexUndiscoveredName(category, index)` | name | The name of one entry nobody has found yet, and nothing else about it. Only legendaries carry names, uniques return nothing. Can also return nothing when the server sent no names, so treat it as unknown. |
 
 | Event | Args | Description |
 |---|---|---|

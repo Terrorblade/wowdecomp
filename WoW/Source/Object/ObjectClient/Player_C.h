@@ -548,6 +548,7 @@ class CGPlayer_C : public CGUnit_C, public CGPlayer {
     uint32_t GetEquippedItemDisplayId();
     int32_t GetAttackPowerContributionFromStat(int32_t stat, int32_t value);
     float GetCombatRatingPct(int32_t rating);
+    bool HasInvertedCombatRating(int32_t rating);
     bool LoadGuildTextures(int32_t displayId);
     static void TabardDrawCallback(int32_t guildID, const WOWGUID& guid, void* param, bool success);
     void UpdateHandItemVisual(MODEL_ATTACHMENT_ID link, int32_t hand);

@@ -175,7 +175,8 @@ enum SPELL_MOD_OP : int32_t
     SPELLMOD_IGNORE_WEAPON_ITEM_CLASS  = 35,
     SPELLMOD_IGNORE_ARMOR_SUBCLASS     = 36,
     SPELLMOD_DAMAGE_ONLY               = 37,
-    NUM_SPELL_MOD_OPS                  = 38,
+    SPELLMOD_GUARANTEED_CRIT           = 38,
+    NUM_SPELL_MOD_OPS                  = 39,
 };
 
 enum SPELL_ATTR0 : int32_t
@@ -816,6 +817,9 @@ enum SPELL_AURA : uint32_t
     SPELL_AURA_MOD_MOVEMENT_FORCE                           = 345,
     SPELL_AURA_MOD_COOLDOWN_RATE                            = 346,
     SPELL_AURA_MOD_THORNS                                   = 347,
+    SPELL_AURA_CONVERT_DAMAGE_TAKEN                         = 348,
+    SPELL_AURA_REPLACE_AUTO_ATTACK                          = 349,
+    SPELL_AURA_INVERT_RATING                                = 350,
     TOTAL_AURAS
 };
 

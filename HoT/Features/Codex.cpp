@@ -52,6 +52,7 @@ struct Entry {
     uint32_t displayId = 0;
     uint32_t sourceFlags = 0;
     uint32_t catalystMask = 0;
+    bool undiscovered = false;
     std::vector<Effect> effects;
     std::vector<ItemType> types;
     uint32_t armorMin = 0;
@@ -69,7 +70,6 @@ static std::vector<std::string> s_catalysts;
 static std::vector<ItemType> s_itemTypes;
 static std::vector<Entry> s_entries[NUM_CATEGORIES];
 static uint32_t s_undiscovered[NUM_CATEGORIES] = {};
-static std::vector<std::string> s_undiscoveredNames[NUM_CATEGORIES];
 
 static void Reset() {
     s_catalysts.clear();
@@ -78,7 +78,6 @@ static void Reset() {
     for (uint32_t i = 0; i < NUM_CATEGORIES; i++) {
         s_entries[i].clear();
         s_undiscovered[i] = 0;
-        s_undiscoveredNames[i].clear();
     }
 }
 
@@ -172,6 +171,21 @@ static ItemType ReadType(Net::Packet& packet) {
     return type;
 }
 
+static void ReadLegendary(Net::Packet& packet, Entry& entry) {
+    ReadHeader(packet, entry);
+    entry.quality = 5;
+    entry.sourceFlags = packet.GetUInt8();
+    entry.catalystMask = packet.GetUInt32();
+    ReadEffects(packet, entry);
+
+    uint32_t types = packet.ClampCount(packet.GetUInt8(), 3);
+    entry.types.reserve(types);
+
+    for (uint32_t i = 0; i < types; i++) {
+        entry.types.push_back(ReadType(packet));
+    }
+}
+
 static int32_t PushType(lua_State* L, const ItemType& type) {
     lua_pushnumber(L, type.itemClass);
     lua_pushnumber(L, type.subClass);
@@ -206,19 +220,7 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
 
         for (uint32_t i = 0; i < legendaries; i++) {
             Entry entry;
-            ReadHeader(packet, entry);
-            entry.quality = 5;
-            entry.sourceFlags = packet.GetUInt8();
-            entry.catalystMask = packet.GetUInt32();
-            ReadEffects(packet, entry);
-
-            uint32_t types = packet.ClampCount(packet.GetUInt8(), 3);
-            entry.types.reserve(types);
-
-            for (uint32_t j = 0; j < types; j++) {
-                entry.types.push_back(ReadType(packet));
-            }
-
+            ReadLegendary(packet, entry);
             s_entries[CATEGORY_LEGENDARY].push_back(std::move(entry));
         }
 
@@ -239,12 +241,14 @@ static int32_t Packet_SMSG_CODEX_OPEN(void* param, NETMESSAGE msgId, uint32_t ti
         s_undiscovered[CATEGORY_LEGENDARY] = packet.GetUInt16();
         s_undiscovered[CATEGORY_UNIQUE] = packet.GetUInt16();
 
-        uint32_t names = packet.ClampCount(s_undiscovered[CATEGORY_LEGENDARY], 1);
-        s_undiscoveredNames[CATEGORY_LEGENDARY].reserve(names);
+        uint32_t undiscovered = packet.ClampCount(s_undiscovered[CATEGORY_LEGENDARY], 18);
+        s_entries[CATEGORY_LEGENDARY].reserve(s_entries[CATEGORY_LEGENDARY].size() + undiscovered);
 
-        for (uint32_t i = 0; i < names; i++) {
-            packet.GetString(text, sizeof(text));
-            s_undiscoveredNames[CATEGORY_LEGENDARY].emplace_back(text);
+        for (uint32_t i = 0; i < undiscovered; i++) {
+            Entry entry;
+            ReadLegendary(packet, entry);
+            entry.undiscovered = true;
+            s_entries[CATEGORY_LEGENDARY].push_back(std::move(entry));
         }
     }
 
@@ -300,7 +304,8 @@ static int32_t Script_GetCodexEntryInfo(lua_State* L) {
     lua_pushstring(L, entry->finderName.c_str());
     lua_pushnumber(L, entry->finderTime);
     lua_pushstring(L, entry->flavor.c_str());
-    return 12;
+    lua_pushboolean(L, entry->undiscovered ? 1 : 0);
+    return 13;
 }
 
 static int32_t Script_GetCodexEntryEffect(lua_State* L) {
@@ -383,18 +388,6 @@ static int32_t Script_GetCodexEntryStat(lua_State* L) {
     return 3;
 }
 
-static int32_t Script_GetCodexUndiscoveredName(lua_State* L) {
-    uint32_t category = LuaIndex(L, 1);
-    uint32_t index = LuaIndex(L, 2);
-
-    if (!category || category > NUM_CATEGORIES || !index || index > s_undiscoveredNames[category - 1].size()) {
-        return 0;
-    }
-
-    lua_pushstring(L, s_undiscoveredNames[category - 1][index - 1].c_str());
-    return 1;
-}
-
 class CodexModule : public Module {
     public:
     const char* Name() const override {
@@ -413,7 +406,6 @@ class CodexModule : public Module {
         Lua::RegisterFunction("GetCodexEntryItemStats", Script_GetCodexEntryItemStats);
         Lua::RegisterFunction("GetCodexEntryDamage", Script_GetCodexEntryDamage);
         Lua::RegisterFunction("GetCodexEntryStat", Script_GetCodexEntryStat);
-        Lua::RegisterFunction("GetCodexUndiscoveredName", Script_GetCodexUndiscoveredName);
     }
 
     void OnScriptsLoaded(Lua::State state) override {

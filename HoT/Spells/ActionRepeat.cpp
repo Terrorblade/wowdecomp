@@ -7,7 +7,11 @@
 #include "HoT/Core/CVars.h"
 #include "HoT/Core/Modules.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
+#include "WoW/Source/Object/ObjectClient/Player_C.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/ActionBarFrame.h"
+#include "WoW/Source/Ui/UIBindings.h"
+#include "WoW/Source/Ui/WorldFrame.h"
 
 namespace HoT::ActionRepeat {
 
@@ -19,6 +23,8 @@ enum Mode {
 
 struct Held {
     const void* m_key;
+    int32_t m_physicalKey;
+    uint32_t m_mouseButton;
     int32_t m_actionSlot;
     uint32_t m_downTimeMs;
     uint32_t m_lastRepeatMs;
@@ -26,6 +32,7 @@ struct Held {
     int32_t m_cooldownStartAtPress;
     bool m_fired;
     bool m_done;
+    bool m_released;
     bool m_active;
 };
 
@@ -47,9 +54,59 @@ static void ClearAll() {
     }
 }
 
-// This reads the targeting spell like the DLL did, so a press that opened a ground target counts as casting.
-static bool IsCasting() {
+static bool IsTargeting() {
     return s_targetingSpell != nullptr;
+}
+
+// A repeat sent mid cast only errors, and mid channel the server lets it clip the channel.
+static bool IsPlayerCasting() {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+    return player && (player->m_castSpellId || player->m_channelSpellId);
+}
+
+// The binding key string lives in the world frame's per key state, which tells us the physical key behind it.
+static void ResolvePhysicalKey(const char* key, Held& held) {
+    held.m_physicalKey = -1;
+    held.m_mouseButton = 0;
+
+    CGWorldFrame* frame = CGWorldFrame::s_currentWorldFrame;
+
+    if (!frame) {
+        return;
+    }
+
+    const KEYDOWNSTATE* state = reinterpret_cast<const KEYDOWNSTATE*>(key);
+    const KEYDOWNSTATE* keys = frame->m_keyDown;
+    const KEYDOWNSTATE* buttons = frame->m_mouseDown;
+
+    if (state >= keys && state < keys + KEY_LAST) {
+        held.m_physicalKey = static_cast<int32_t>(state - keys);
+        return;
+    }
+
+    if (state >= buttons && state < buttons + sizeof(frame->m_mouseDown) / sizeof(frame->m_mouseDown[0])) {
+        int32_t index = static_cast<int32_t>(state - buttons);
+
+        for (uint32_t bit = 0; index > 0 && bit < 32; bit++) {
+            if (MouseButtonToIndex(1u << bit) == index) {
+                held.m_mouseButton = 1u << bit;
+                return;
+            }
+        }
+    }
+}
+
+// A frame that takes the keyboard, like the cinematic frame, eats the key up before it reaches the bindings.
+static bool IsStillHeld(const Held& held) {
+    if (held.m_physicalKey >= 0) {
+        return EventIsKeyDown(static_cast<KEY>(held.m_physicalKey)) != 0;
+    }
+
+    if (held.m_mouseButton) {
+        return EventIsButtonDown(static_cast<MOUSEBUTTON>(held.m_mouseButton)) != 0;
+    }
+
+    return true;
 }
 
 static int32_t ResolveActionSlot(const char* command) {
@@ -96,7 +153,7 @@ static Held* Allocate(const void* key) {
     }
 
     for (Held& held : s_held) {
-        if (!held.m_active) {
+        if (!held.m_active || held.m_released) {
             return &held;
         }
     }
@@ -110,7 +167,7 @@ static int32_t OnFocus(const void* data, void* param) {
     return 1;
 }
 
-static void OnBindingDown(const void* key, int32_t actionSlot) {
+static void OnBindingDown(const char* key, int32_t actionSlot) {
     Held* held = Allocate(key);
 
     if (!held) {
@@ -118,6 +175,7 @@ static void OnBindingDown(const void* key, int32_t actionSlot) {
     }
 
     held->m_key = key;
+    ResolvePhysicalKey(key, *held);
     held->m_actionSlot = actionSlot;
     held->m_downTimeMs = OsGetAsyncTimeMs();
     held->m_lastRepeatMs = held->m_downTimeMs;
@@ -125,6 +183,7 @@ static void OnBindingDown(const void* key, int32_t actionSlot) {
     held->m_cooldownStartAtPress = ReadCooldownStart(actionSlot);
     held->m_fired = false;
     held->m_done = false;
+    held->m_released = false;
     held->m_active = true;
 
     if (!s_eventRegistered) {
@@ -152,16 +211,25 @@ static void Update() {
     uint32_t now = OsGetAsyncTimeMs();
 
     for (Held& held : s_held) {
-        if (!held.m_active || (s_mode == MODE_UNTIL_CAST && held.m_done) || now - held.m_downTimeMs < s_delayMs) {
+        // The key up can still be on its way, it keeps the entry to find so the release is not used again.
+        if (held.m_active && !held.m_released && !IsStillHeld(held)) {
+            held.m_released = true;
+        }
+
+        if (!held.m_active || held.m_released) {
             continue;
         }
 
-        if (s_mode == MODE_UNTIL_CAST && (ReadCooldownStart(held.m_actionSlot) > held.m_cooldownStartAtPress || IsCasting())) {
+        if ((s_mode == MODE_UNTIL_CAST && held.m_done) || now - held.m_downTimeMs < s_delayMs) {
+            continue;
+        }
+
+        if (s_mode == MODE_UNTIL_CAST && (ReadCooldownStart(held.m_actionSlot) > held.m_cooldownStartAtPress || IsTargeting() || (held.m_fired && IsPlayerCasting()))) {
             held.m_done = true;
             continue;
         }
 
-        if (IsCasting()) {
+        if (IsTargeting() || IsPlayerCasting()) {
             held.m_readySinceMs = 0;
             continue;
         }

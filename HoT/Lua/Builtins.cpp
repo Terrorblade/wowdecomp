@@ -21,6 +21,7 @@
 #include "WoW/Source/Ui/ActionBarFrame.h"
 #include "WoW/Source/Ui/ContainerFrame.h"
 #include "WoW/Source/Ui/GameUI.h"
+#include "WoW/Source/Ui/MerchantFrame.h"
 #include "WoW/Source/Ui/QuestTextParser.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 #include "WoW/Source/UIUtil/Tooltip.h"
@@ -283,6 +284,25 @@ static int32_t Script_GetGemType(lua_State* L) {
     return 1;
 }
 
+static int32_t Script_GetMerchantItemFlags(lua_State* L) {
+    if (!lua_isnumber(L, 1)) {
+        return luaL_error(L, "Usage: GetMerchantItemFlags(index)");
+    }
+
+    MerchantItem* item = CGMerchantInfo::GetItem(static_cast<int32_t>(lua_tonumber(L, 1)) - 1);
+    ItemStats_C* stats = item ? g_itemDBCache.GetRecord(item->m_itemID, WOWGUID(), nullptr, nullptr, false) : nullptr;
+
+    if (!stats) {
+        lua_pushnil(L);
+        lua_pushnil(L);
+        return 2;
+    }
+
+    lua_pushnumber(L, stats->m_flags[0]);
+    lua_pushnumber(L, stats->m_flags[1]);
+    return 2;
+}
+
 static int32_t Script_GetItemDisplayID(lua_State* L) {
     int32_t itemId = 0;
 
@@ -483,6 +503,7 @@ class BuiltinsModule : public Module {
         Lua::RegisterFunction("GetGemSpellInfo", Script_GetGemSpellInfo);
         Lua::RegisterFunction("GetGemType", Script_GetGemType);
         Lua::RegisterFunction("GetItemDisplayID", Script_GetItemDisplayID);
+        Lua::RegisterFunction("GetMerchantItemFlags", Script_GetMerchantItemFlags);
         Lua::RegisterFunction("ConvertCoordsToScreenSpace", Script_ConvertCoordsToScreenSpace);
         Lua::RegisterFunction("FindSpellActionBarSlots", Script_FindSpellActionBarSlots);
         Lua::RegisterFunction("ReplaceActionBarSpell", Script_ReplaceActionBarSpell);

@@ -314,7 +314,7 @@ Flags.ItemFlags2 = {
     {bit = 16, name = "NOT_USABLE_IN_RATED_BG"},
     {bit = 17, name = "BNET_ACCOUNT_TRADE_OK"},
     {bit = 18, name = "CONFIRM_BEFORE_USE"},
-    {bit = 19, name = "REEVALUATE_BONDING_ON_TRANSFORM"},
+    {bit = 19, name = "SKIP_BUY_CONFIRM", tooltip = "No confirmation popup when bought with an extended cost"},
     {bit = 20, name = "NO_TRANSFORM_ON_CHARGE_DEPLETION"},
     {bit = 21, name = "NO_ALTER_ITEM_VISUAL"},
     {bit = 22, name = "NO_SOURCE_FOR_ITEM_VISUAL"},

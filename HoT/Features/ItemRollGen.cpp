@@ -28,6 +28,7 @@ enum RngStream : uint32_t {
     STREAM_UNIQUE_BLOCK = 25,
     STREAM_UNIQUE_DAMAGE = 27,
     STREAM_UNIQUE_DAMAGE2 = 28,
+    STREAM_CASTER_PICK = 30,
 };
 
 enum GenStat : uint32_t {
@@ -73,6 +74,11 @@ enum GroupMask : uint32_t {
     MASK_HEALING = 65536,
     MASK_TANK = 262144,
     MASK_DPS = 2097152,
+};
+
+enum GroupFlags : uint32_t {
+    GROUP_FLAG_RANDOM_CASTER = 0x10,
+    GROUP_FLAG_TWO_PRIMARIES = 0x80,
 };
 
 enum UniqueFlags : uint32_t {
@@ -342,6 +348,25 @@ class Replay {
         return group ? group->m_mask : 0;
     }
 
+    bool GroupHasFlag(int32_t id, uint32_t flag) const {
+        const GenGroup* group = this->GetGroup(id);
+        return group && (group->m_flags & flag);
+    }
+
+    bool IsCasterWeapon() const {
+        int32_t statGroup = this->m_seeds.m_statGroup;
+
+        if (!(this->GroupMask(statGroup) & MASK_CASTER)) {
+            return false;
+        }
+
+        if (!this->GroupHasFlag(statGroup, GROUP_FLAG_RANDOM_CASTER)) {
+            return true;
+        }
+
+        return Rng(this->m_seeds.m_damageSeed, STREAM_CASTER_PICK, ROLL_BIAS_NONE).Roll(50);
+    }
+
     static float Find(const std::unordered_map<uint32_t, float>& map, uint32_t key, float fallback) {
         auto it = map.find(key);
         return it != map.end() ? it->second : fallback;
@@ -583,7 +608,7 @@ class Replay {
         float min = base * (rng.RollUInt(profile->m_minPctLow, profile->m_minPctHigh) / 100.0f);
         float max = base * (rng.RollUInt(profile->m_maxPctLow, profile->m_maxPctHigh) / 100.0f);
 
-        if (this->GroupMask(this->m_seeds.m_statGroup) & MASK_CASTER) {
+        if (this->IsCasterWeapon()) {
             min /= 1.5f;
             max /= 1.5f;
         }
@@ -868,6 +893,10 @@ class Replay {
         primarySlots = primarySlots > primary.size() ? static_cast<uint32_t>(primary.size()) : primarySlots;
         secondarySlots = secondarySlots > secondary.size() ? static_cast<uint32_t>(secondary.size()) : secondarySlots;
 
+        if (this->GroupHasFlag(statGroupId, GROUP_FLAG_TWO_PRIMARIES)) {
+            primarySlots = std::min<uint32_t>(primarySlots, 2);
+        }
+
         if (unique) {
             primarySlots = 0;
             secondarySlots = 0;
@@ -991,7 +1020,7 @@ class Replay {
             }
         }
 
-        if (!unique && w.m_class == ITEM_CLASS_WEAPON && (this->GroupMask(this->m_seeds.m_statGroup) & MASK_CASTER) && w.m_inventoryType != INVTYPE_RANGED && w.m_inventoryType != INVTYPE_RANGEDRIGHT) {
+        if (!unique && w.m_class == ITEM_CLASS_WEAPON && this->IsCasterWeapon() && w.m_inventoryType != INVTYPE_RANGED && w.m_inventoryType != INVTYPE_RANGEDRIGHT) {
             float avgDamage = (w.m_baseDamageMin + w.m_baseDamageMax) / 2.0f;
             float dps = avgDamage / (w.m_delay / 1000.0f);
             float lostDPS = dps * 0.5f;

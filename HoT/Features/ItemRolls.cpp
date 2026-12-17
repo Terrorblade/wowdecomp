@@ -343,6 +343,24 @@ static int32_t Packet_SMSG_ITEM_ROLL_CONFIG(void* param, NETMESSAGE msgId, uint3
         return 1;
     }
 
+    if (packet.Remaining() >= 2) {
+        uint32_t flagCount = packet.ClampCount(packet.GetUInt16(), 8);
+
+        for (uint32_t i = 0; i < flagCount; i++) {
+            int32_t id = packet.GetInt32();
+            uint32_t flags = packet.GetUInt32();
+            auto group = config.m_groups.find(id);
+
+            if (group != config.m_groups.end()) {
+                group->second.m_flags = flags;
+            }
+        }
+
+        if (Truncated(packet)) {
+            return 1;
+        }
+    }
+
     if (s_config.m_loaded && s_config.m_version != config.m_version) {
         for (auto& [id, entry] : s_entries) {
             if (entry.m_received) {
@@ -496,6 +514,7 @@ static int32_t Script_GetItemRollConfig(lua_State* L) {
     for (const auto& [id, group] : s_config.m_groups) {
         lua_newtable(L);
         SetNumberField(L, "mask", group.m_mask);
+        SetNumberField(L, "flags", group.m_flags);
         SetNumberField(L, "trinketGroup", group.m_trinketGroup);
         SetNumberField(L, "stamina", group.m_staminaMod);
         SetListField(L, "armor", group.m_armorMods, 4, 1);

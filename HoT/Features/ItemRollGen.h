@@ -14,6 +14,7 @@ namespace HoT::ItemRolls {
 struct GenGroup {
     int32_t m_id;
     uint32_t m_mask;
+    uint32_t m_flags = 0;
     int32_t m_trinketGroup;
     float m_staminaMod;
     float m_armorMods[4];

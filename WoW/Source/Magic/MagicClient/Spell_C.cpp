@@ -1342,6 +1342,12 @@ bool Spell_C_CanCastWhileMoving(const SpellRec* spell) {
     return Spell_C_HasSpellModifier(spell, SPELLMOD_CAST_WHILE_MOVING);
 }
 
+bool Spell_C_HasNoGlobalCooldown(const SpellRec* spell) {
+    int32_t flat;
+    int32_t pct;
+    return Spell_C_GetSpellModifiers(spell, SPELLMOD_NO_GLOBAL_COOLDOWN, flat, pct) && flat > 0;
+}
+
 int32_t Spell_C_GetEffectivePowerType(const SpellRec* spell) {
     if (!s_spellModOpCount[SPELLMOD_POWER_TYPE]) {
         return spell->m_powerType;
@@ -1889,7 +1895,7 @@ int32_t Packet_SMSG_SPELL_COOLDOWN(void* param, NETMESSAGE msgId, uint32_t time,
         int32_t startRecoveryCategory;
         int32_t startRecoveryTime;
 
-        if (!startRecovery || onHold) {
+        if (!startRecovery || onHold || Spell_C_HasNoGlobalCooldown(&spell)) {
             startRecoveryCategory = 0;
             startRecoveryTime = 0;
         } else {
@@ -2656,7 +2662,7 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
             int32_t startRecoveryTime = 0;
             int32_t startRecoveryCategory = 0;
 
-            if (!(this->m_data.m_castFlags & PendingSpellCastData::CAST_SKIP_START_RECOVERY)) {
+            if (!(this->m_data.m_castFlags & PendingSpellCastData::CAST_SKIP_START_RECOVERY) && !Spell_C_HasNoGlobalCooldown(&spell)) {
                 startRecoveryTime = spell.m_startRecoveryTime;
                 startRecoveryCategory = spell.m_startRecoveryCategory;
 
@@ -6514,7 +6520,7 @@ void Spell_C_SetCooldownLeft(int32_t spellId, uint32_t itemId, uint32_t category
 // VERIFY: 8f7722c4 manual
 // OFFSET: 0x00805D70
 void Spell_C_StartSpellCooldown(const SpellRec* spell, CGUnit_C* unit) {
-    if (!spell->m_startRecoveryCategory && !spell->m_startRecoveryTime) {
+    if ((!spell->m_startRecoveryCategory && !spell->m_startRecoveryTime) || Spell_C_HasNoGlobalCooldown(spell)) {
         return;
     }
 

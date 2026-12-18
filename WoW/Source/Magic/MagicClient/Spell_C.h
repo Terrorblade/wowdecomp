@@ -237,6 +237,7 @@ bool Spell_C_GetSpellModifiers(const SpellRec* spell, int32_t modifier, int32_t&
 bool Spell_C_HasSpellModifier(const SpellRec* spell, int32_t op);
 uint32_t Spell_C_GetSpellModifierMask(const SpellRec* spell, int32_t op);
 bool Spell_C_CanCastWhileMoving(const SpellRec* spell);
+bool Spell_C_HasNoGlobalCooldown(const SpellRec* spell);
 int32_t Spell_C_GetEffectivePowerType(const SpellRec* spell);
 bool Spell_C_IsWeaponEquipped(CGPlayer_C* player, int32_t slot);
 bool Spell_C_CancelsAuraEffect(const CGUnit_C* unit, const SpellRec* spell, int32_t auraType, int32_t* reason);

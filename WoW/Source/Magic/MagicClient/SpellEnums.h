@@ -176,7 +176,8 @@ enum SPELL_MOD_OP : int32_t
     SPELLMOD_IGNORE_ARMOR_SUBCLASS     = 36,
     SPELLMOD_DAMAGE_ONLY               = 37,
     SPELLMOD_GUARANTEED_CRIT           = 38,
-    NUM_SPELL_MOD_OPS                  = 39,
+    SPELLMOD_NO_GLOBAL_COOLDOWN        = 39,
+    NUM_SPELL_MOD_OPS                  = 40,
 };
 
 enum SPELL_ATTR0 : int32_t

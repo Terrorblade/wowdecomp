@@ -95,10 +95,113 @@ int32_t CBLPFile::ValidateHeader(const BLPHeader& header) {
     return header.m_magic == BLP_MAGIC_BLP2 && header.m_formatVersion == 1;
 }
 
+// HoT: retail BC5 (two channel) BLPs, the format value the retail client gives them.
+static const uint8_t BLP_PREFERRED_FORMAT_BC5 = 11;
+
+static uint8_t QuantizeGreen6(uint32_t value) {
+    return static_cast<uint8_t>((value * 63 + 127) / 255);
+}
+
+static uint32_t ExpandGreen6(uint32_t value) {
+    return (value << 2) | (value >> 4);
+}
+
+// HoT: the red half becomes the DXT5 alpha block as is, green is fitted into the color block, so a shader reads x from .a and y from .g.
+static void TranscodeBc5BlockToDxt5(uint8_t* block) {
+    const uint8_t* green = block + 8;
+    uint32_t g0 = green[0];
+    uint32_t g1 = green[1];
+    uint32_t palette[8];
+    palette[0] = g0;
+    palette[1] = g1;
+
+    if (g0 > g1) {
+        for (uint32_t i = 1; i < 7; i++) {
+            palette[i + 1] = ((7 - i) * g0 + i * g1) / 7;
+        }
+    } else {
+        for (uint32_t i = 1; i < 5; i++) {
+            palette[i + 1] = ((5 - i) * g0 + i * g1) / 5;
+        }
+
+        palette[6] = 0;
+        palette[7] = 255;
+    }
+
+    uint64_t bits = 0;
+
+    for (uint32_t i = 0; i < 6; i++) {
+        bits |= static_cast<uint64_t>(green[2 + i]) << (8 * i);
+    }
+
+    uint32_t values[16];
+    uint32_t lo = 255;
+    uint32_t hi = 0;
+
+    for (uint32_t i = 0; i < 16; i++) {
+        values[i] = palette[(bits >> (3 * i)) & 7];
+        lo = values[i] < lo ? values[i] : lo;
+        hi = values[i] > hi ? values[i] : hi;
+    }
+
+    uint32_t q0 = QuantizeGreen6(hi);
+    uint32_t q1 = QuantizeGreen6(lo);
+    uint32_t indices = 0;
+
+    if (q0 != q1) {
+        uint32_t e0 = ExpandGreen6(q0);
+        uint32_t e1 = ExpandGreen6(q1);
+        uint32_t levels[4] = { e0, e1, (2 * e0 + e1) / 3, (e0 + 2 * e1) / 3 };
+
+        for (uint32_t i = 0; i < 16; i++) {
+            uint32_t best = 0;
+            uint32_t bestDiff = 0xFFFFFFFF;
+
+            for (uint32_t j = 0; j < 4; j++) {
+                uint32_t diff = values[i] > levels[j] ? values[i] - levels[j] : levels[j] - values[i];
+
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    best = j;
+                }
+            }
+
+            indices |= best << (2 * i);
+        }
+    }
+
+    uint16_t c0 = static_cast<uint16_t>(q0 << 5);
+    uint16_t c1 = static_cast<uint16_t>(q1 << 5);
+    memcpy(block + 8, &c0, 2);
+    memcpy(block + 10, &c1, 2);
+    memcpy(block + 12, &indices, 4);
+}
+
+static void TranscodeBc5ToDxt5(uint8_t* data) {
+    BLPHeader* header = reinterpret_cast<BLPHeader*>(data);
+
+    if (header->m_magic != BLP_MAGIC_BLP2 || header->m_colorEncoding != COLOR_DXT || header->m_preferredFormat != BLP_PREFERRED_FORMAT_BC5) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < BLP_MIP_SLOTS && header->m_mipSizes[i]; i++) {
+        uint8_t* blocks = data + header->m_mipOffsets[i];
+
+        for (uint32_t b = 0; b + 16 <= header->m_mipSizes[i]; b += 16) {
+            TranscodeBc5BlockToDxt5(blocks + b);
+        }
+    }
+
+    header->m_preferredFormat = PIXEL_DXT5;
+    header->m_alphaSize = 8;
+}
+
 // VERIFY: ec3a562c manual
 // OFFSET: 0x006AE900
 int32_t CBLPFile::Source(void* data) {
     this->Close();
+
+    TranscodeBc5ToDxt5(static_cast<uint8_t*>(data));
 
     this->m_inMemoryNeedsFree = 0;
     this->m_inMemoryImage = data;

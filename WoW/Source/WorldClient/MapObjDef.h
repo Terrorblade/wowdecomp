@@ -2,6 +2,7 @@
 #define WOW_SOURCE_WORLDCLIENT_MAPOBJDEF_H
 
 #include "Engine/Source/Model2/M2Model.h"
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include "WoW/Source/Object/WGUID.h"
@@ -97,6 +98,11 @@ class CMapObjDef : public CMapBaseObj, public TSHashObject<CMapObjDef, HASHKEY_N
     void RenderWithCallback(TSGrowableArray<uint32_t>* groups);
     void CullMapObjDefGroupFromExterior(CMapObjDefGroup* mapObjDefGroup, CRect* rect, uint32_t skipOcclusion);
     void SetSequence(uint32_t sequence, int32_t a3, uint16_t doodadSet);
+
+    // HoT: the placement scale baked into m_mat, used to turn WMO-local distances back into world units.
+    float GetScale() const {
+        return sqrtf(this->m_mat.a0 * this->m_mat.a0 + this->m_mat.a1 * this->m_mat.a1 + this->m_mat.a2 * this->m_mat.a2);
+    }
 };
 
 #endif

@@ -2178,6 +2178,8 @@ void CMap::PrepareMapObjDef(CMapObjDef* mapObjDef, CMapObj* mapObj) {
     mapObjDef->m_flags = static_cast<MapObjFlag>(mapObjDef->m_flags | MAPOBJ_FLAG_PREPARED);
     mapObj->GetBounds(mapObjDef->m_sphere);
     mapObjDef->m_sphere.c *= mapObjDef->m_mat;
+    // HoT: the radius is in WMO units, a scaled placement scales it.
+    mapObjDef->m_sphere.r *= mapObjDef->GetScale();
     mapObj->GetBounds(&bounds);
     CWorldMath::TransformAABox(mapObjDef->m_mat, bounds, mapObjDef->m_bbox);
     mapObjDef->m_argbColor = *reinterpret_cast<uint32_t*>(&mapObj->m_argbColor);
@@ -2651,6 +2653,7 @@ void CMap::CreateMapObjDefGroups(CMapObj* mapObj, CMapObjDef* mapObjDef) {
         CAaBox box;
         mapObj->GetGroupBounds(&group->m_sphere, i);
         group->m_sphere.c *= mapObjDef->m_mat;
+        group->m_sphere.r *= mapObjDef->GetScale();
         mapObj->GetGroupBounds(&box, i);
         CWorldMath::TransformAABox(mapObjDef->m_mat, box, group->m_bbox);
 
@@ -2789,6 +2792,10 @@ CMapDoodadDef* CMap::CreateDoodadDef(uint32_t doodadRef, SMODoodadDef* doodadDef
     mapDoodadDef->m_identity = mapDoodadDef->m_mat;
     mapDoodadDef->m_mat *= *mat;
 
+    // HoT: a scaled WMO scales its doodads too, so the scale is read back off the final matrix like UpdateDoodadDefTransform does.
+    const C44Matrix& doodadMat = mapDoodadDef->m_mat;
+    mapDoodadDef->m_scale = sqrtf(doodadMat.a2 * doodadMat.a2 + doodadMat.a1 * doodadMat.a1 + doodadMat.a0 * doodadMat.a0);
+
     CImVector limit;
     *reinterpret_cast<uint32_t*>(&limit) = MIN_DOODAD_DIRCOLOR;
     mapDoodadDef->AdjustLightmap(&doodadDef->m_color, &mapDoodadDef->m_m2DiffuseColor, limit, &mapDoodadDef->m_m2AmbientColor, MAX_AMBIENT);
@@ -2866,7 +2873,15 @@ CMapObjDef* CMap::CreateMapObjDef(char* fileName, SMMapObjDef* mapObjectDef, C3V
     mapObjDef->m_mat.RotateAroundZ(rotZ + 3.1415927f);
     mapObjDef->m_mat.RotateAroundY(rotY);
     mapObjDef->m_mat.RotateAroundX(rotX);
-    mapObjDef->m_invMat = mapObjDef->m_mat.AffineInverse();
+
+    // HoT: a scaled placement scales the whole WMO, everything downstream works off these two matrices.
+    float scale = mapObjectDef->GetScale();
+
+    if (scale != 1.0f) {
+        mapObjDef->m_mat.Scale(scale);
+    }
+
+    mapObjDef->m_invMat = mapObjDef->m_mat.AffineInverse(scale);
 
     mapObjDef->m_bbox.b.x = -mapObjectDef->m_extents.t.z;
     mapObjDef->m_bbox.b.y = -mapObjectDef->m_extents.t.x;
@@ -3117,7 +3132,15 @@ void CMap::LoadWdt() {
             mapObjDef->m_mat.RotateAroundZ(rotZ + 3.1415927f);
             mapObjDef->m_mat.RotateAroundY(rotY);
             mapObjDef->m_mat.RotateAroundX(rotX);
-            mapObjDef->m_invMat = mapObjDef->m_mat.AffineInverse();
+
+            // HoT: the global WMO honors the placement scale too.
+            float scale = def.GetScale();
+
+            if (scale != 1.0f) {
+                mapObjDef->m_mat.Scale(scale);
+            }
+
+            mapObjDef->m_invMat = mapObjDef->m_mat.AffineInverse(scale);
 
             mapObjDef->m_bbox.b.x = -def.m_extents.t.z;
             mapObjDef->m_bbox.b.y = -def.m_extents.t.x;
@@ -5145,7 +5168,8 @@ bool CMap::VectorIntersect(C3Vector* start, C3Vector* end, uint32_t flags, uint3
             float x = localStart.x >= box.b.x ? (box.t.x >= localStart.x ? localStart.x : box.t.x) : box.b.x;
             float y = localStart.y >= box.b.y ? (box.t.y >= localStart.y ? localStart.y : box.t.y) : box.b.y;
             float z = localStart.z >= box.b.z ? (box.t.z >= localStart.z ? localStart.z : box.t.z) : box.b.z;
-            candidate.t = sqrtf((localStart.x - x) * (localStart.x - x) + (localStart.z - z) * (localStart.z - z) + (localStart.y - y) * (localStart.y - y)) / length;
+            // HoT: the distance is in WMO units, scaled back to world units before it is compared with the world length.
+            candidate.t = sqrtf((localStart.x - x) * (localStart.x - x) + (localStart.z - z) * (localStart.z - z) + (localStart.y - y) * (localStart.y - y)) * def->GetScale() / length;
         }
     }
 

@@ -26,6 +26,7 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/CImVector.h"
 #include "Engine/Source/Os/OsMemory.h"
+#include "HoT/Models/EdgeFade.h"
 #include "HoT/Models/ModernM2.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 
@@ -494,7 +495,7 @@ int32_t CM2Shared::SetVertices(uint32_t texCoordIndex) {
 
 // VERIFY: 76031c3f manual
 // OFFSET: 0x00836600
-CShaderEffect* CM2Shared::GetEffect(uint32_t textureCount, uint16_t shader, uint16_t textureCoordComboIndex) {
+CShaderEffect* CM2Shared::GetEffect(uint32_t textureCount, uint16_t shader, uint16_t textureCoordComboIndex, int32_t edgeFade) {
     uint32_t ops[2];
     ops[0] = (shader >> 4) & M2COMBINER_OP_MASK;
     ops[1] = shader & M2COMBINER_OP_MASK;
@@ -606,6 +607,10 @@ CShaderEffect* CM2Shared::GetEffect(uint32_t textureCount, uint16_t shader, uint
         }
     }
 
+    if (edgeFade) {
+        vertexShader = HoT::Models::EdgeFadeVertexShader(vertexShader);
+    }
+
     char effectName[256];
     strcpy(effectName, vertexShader);
     strcat(effectName, pixelShader);
@@ -618,6 +623,11 @@ CShaderEffect* CM2Shared::GetEffect(uint32_t textureCount, uint16_t shader, uint
 
         EGxTexOp colorOps[2];
         EGxTexOp alphaOps[2];
+
+        // HoT: the fixed function pass only has two stages.
+        if (textureCount > 2) {
+            textureCount = 2;
+        }
 
         for (uint32_t i = 0; i < textureCount; i++) {
             colorOps[i] = s_colorOps[ops[i]];
@@ -748,7 +758,7 @@ CShaderEffect* CM2Shared::GetEffect(M2Batch* batch) {
     CShaderEffect* effect;
 
     if (!(batch->m_shader & M2Batch::SPECIAL)) {
-        effect = this->GetEffect(batch->m_textureCount, batch->m_shader, batch->m_textureCoordComboIndex);
+        effect = this->GetEffect(batch->m_textureCount, batch->m_shader, batch->m_textureCoordComboIndex, batch->m_flags & M2Batch::EDGE_FADE);
     } else {
         const char* vertexShader = nullptr;
         const char* pixelShader = nullptr;

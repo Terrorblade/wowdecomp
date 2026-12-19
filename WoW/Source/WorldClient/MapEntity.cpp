@@ -192,7 +192,8 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
 
         if (group && !(group->m_flags & CMapObjGroup::F_EXTERIOR_CLASSIFICATION_MASK)) {
             *found = 1;
-            float portalDistance = owner->DistFromClosestExtPortal(group, localPos, 1);
+            // HoT: the distance is in WMO units, a scaled placement scales it back to world units.
+            float portalDistance = owner->DistFromClosestExtPortal(group, localPos, 1) * CWorldScene::s_viewerMapObjDef->GetScale();
 
             if (portalDistance < *distance) {
                 *distance = portalDistance;

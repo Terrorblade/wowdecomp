@@ -48,6 +48,7 @@
 #include "HoT/HoT.h"
 #include "Controller/Controller.h"
 #include "HoT/Streaming/BackgroundDownloader.h"
+#include "HoT/Streaming/LooseFiles.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/Console/ConsoleClient.h"
 #include "WoW/Source/ConsoleDevice/ConsoleDevice.h"
@@ -1792,6 +1793,7 @@ int32_t CommonMain() {
 
     OsSystemEnableCpuLog();
     SetPaths();
+    HoT::Streaming::LooseFiles::Apply();
 
     uint32_t sendErrorLogs = 1;
 

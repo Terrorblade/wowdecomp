@@ -1335,18 +1335,18 @@ void ColorFloats(uint32_t color, float out[4]) {
 }
 
 // EGxBlend, in the old device's order (CGxDeviceMetal.cpp:42-44)
-const MTLBlendFactor kSrcBlend[12] = {
+const MTLBlendFactor kSrcBlend[GxBlends_Last] = {
     MTLBlendFactorOne, MTLBlendFactorOne, MTLBlendFactorSourceAlpha, MTLBlendFactorSourceAlpha,
     MTLBlendFactorDestinationColor, MTLBlendFactorDestinationColor, MTLBlendFactorDestinationColor,
     MTLBlendFactorOneMinusSourceAlpha, MTLBlendFactorOneMinusSourceAlpha, MTLBlendFactorSourceAlpha,
-    MTLBlendFactorOne, MTLBlendFactorBlendColor,
+    MTLBlendFactorOne, MTLBlendFactorBlendColor, MTLBlendFactorOneMinusDestinationColor, MTLBlendFactorOne,
 };
 
-const MTLBlendFactor kDstBlend[12] = {
+const MTLBlendFactor kDstBlend[GxBlends_Last] = {
     MTLBlendFactorZero, MTLBlendFactorZero, MTLBlendFactorOneMinusSourceAlpha, MTLBlendFactorOne,
     MTLBlendFactorZero, MTLBlendFactorSourceColor, MTLBlendFactorOne,
     MTLBlendFactorOne, MTLBlendFactorZero, MTLBlendFactorZero,
-    MTLBlendFactorOne, MTLBlendFactorOneMinusBlendColor,
+    MTLBlendFactorOne, MTLBlendFactorOneMinusBlendColor, MTLBlendFactorOne, MTLBlendFactorOneMinusSourceAlpha,
 };
 
 // GxRs_DepthFunc: LessEqual, Equal, GreaterEqual, Less
@@ -1436,7 +1436,7 @@ void CGxDeviceMetalNative::IRsSendToHw(EGxRenderState which) {
                 this->m_hw.m_srcBlend = MTLBlendFactorOne;
                 this->m_hw.m_dstBlend = MTLBlendFactorZero;
             } else {
-                int32_t index = mode < 12 ? mode : 11;
+                int32_t index = mode < GxBlends_Last ? mode : GxBlend_Alpha;
                 this->m_hw.m_blendEnable = true;
                 this->m_hw.m_srcBlend = kSrcBlend[index];
                 this->m_hw.m_dstBlend = kDstBlend[index];

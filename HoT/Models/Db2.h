@@ -7,7 +7,7 @@
 
 namespace HoT::Models {
 
-// A WDC1, WDC2 or WDC3 table decoded into rows of [id][fields in file order at native width][relationship id].
+// A WDC1 to WDC5 table decoded into rows of [id][fields in file order at native width][relationship id].
 class Db2Table {
     public:
     explicit Db2Table(uint32_t rowSize) : m_rowSize(rowSize) {}

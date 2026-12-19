@@ -13,6 +13,9 @@ static const uint32_t MAGIC_WDC1 = 0x31434457;
 static const uint32_t MAGIC_WDC2 = 0x32434457;
 static const uint32_t MAGIC_1SLC = 0x434C5331;
 static const uint32_t MAGIC_WDC3 = 0x33434457;
+static const uint32_t MAGIC_WDC4 = 0x34434457;
+static const uint32_t MAGIC_WDC5 = 0x35434457;
+static const uint32_t WDC5_SCHEMA_SIZE = 132;
 
 #pragma pack(push, 1)
 struct FieldStructure {
@@ -206,6 +209,16 @@ static void ReadRelationship(const uint8_t* p, Section& section) {
     }
 }
 
+static bool IsZeroed(const uint8_t* p, uint32_t size) {
+    for (uint32_t i = 0; i < size; i++) {
+        if (p[i]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool ParseWdc1(const uint8_t* d, uint32_t size, Parsed& out) {
     if (size < sizeof(Wdc1Header)) {
         return false;
@@ -281,12 +294,14 @@ static bool ParseWdc1(const uint8_t* d, uint32_t size, Parsed& out) {
     return cursor <= size;
 }
 
-static bool ParseWdc23(const uint8_t* d, uint32_t size, Parsed& out, uint32_t version) {
-    if (size < sizeof(Wdc23Header)) {
+static bool ParseWdc23(const uint8_t* d, uint32_t size, Parsed& out, uint32_t version, uint32_t schemaSize) {
+    if (size < sizeof(Wdc23Header) + schemaSize) {
         return false;
     }
 
-    const Wdc23Header& h = *reinterpret_cast<const Wdc23Header*>(d);
+    Wdc23Header h;
+    std::memcpy(&h, d, sizeof(uint32_t));
+    std::memcpy(reinterpret_cast<uint8_t*>(&h) + sizeof(uint32_t), d + sizeof(uint32_t) + schemaSize, sizeof(Wdc23Header) - sizeof(uint32_t));
     out.m_version = version;
     out.m_recordSize = h.m_recordSize;
     out.m_totalFieldCount = h.m_totalFieldCount;
@@ -294,9 +309,9 @@ static bool ParseWdc23(const uint8_t* d, uint32_t size, Parsed& out, uint32_t ve
     out.m_minId = static_cast<int32_t>(h.m_minId);
     out.m_maxId = static_cast<int32_t>(h.m_maxId);
 
-    uint32_t cursor = sizeof(Wdc23Header);
+    uint32_t cursor = sizeof(Wdc23Header) + schemaSize;
     const uint8_t* sectionHeaders = d + cursor;
-    cursor += h.m_sectionCount * (version == 3 ? sizeof(Wdc3Section) : sizeof(Wdc2Section));
+    cursor += h.m_sectionCount * (version >= 3 ? sizeof(Wdc3Section) : sizeof(Wdc2Section));
     out.m_fieldStruct = reinterpret_cast<const FieldStructure*>(d + cursor);
     cursor += h.m_totalFieldCount * sizeof(FieldStructure);
     out.m_fieldInfo = reinterpret_cast<const FieldStorageInfo*>(d + cursor);
@@ -316,9 +331,13 @@ static bool ParseWdc23(const uint8_t* d, uint32_t size, Parsed& out, uint32_t ve
     for (uint32_t s = 0; s < h.m_sectionCount; s++) {
         Section section;
 
-        if (version == 3) {
+        if (version >= 3) {
             const Wdc3Section& sh = reinterpret_cast<const Wdc3Section*>(sectionHeaders)[s];
             uint32_t p = sh.m_fileOffset;
+
+            if (sh.m_tactKeyHash && !offsetMap && IsZeroed(d + p, sh.m_recordCount * h.m_recordSize)) {
+                continue;
+            }
 
             if (!offsetMap) {
                 section.m_records = d + p;
@@ -626,9 +645,11 @@ static bool Decode(const uint8_t* data, uint32_t size, Decoded& out, const uint3
     if (magic == MAGIC_WDC1) {
         ok = ParseWdc1(data, size, p);
     } else if (magic == MAGIC_WDC2 || magic == MAGIC_1SLC) {
-        ok = ParseWdc23(data, size, p, 2);
-    } else if (magic == MAGIC_WDC3) {
-        ok = ParseWdc23(data, size, p, 3);
+        ok = ParseWdc23(data, size, p, 2, 0);
+    } else if (magic == MAGIC_WDC3 || magic == MAGIC_WDC4) {
+        ok = ParseWdc23(data, size, p, 3, 0);
+    } else if (magic == MAGIC_WDC5) {
+        ok = ParseWdc23(data, size, p, 3, WDC5_SCHEMA_SIZE);
     } else {
         return false;
     }
@@ -736,24 +757,26 @@ static bool Decode(const uint8_t* data, uint32_t size, Decoded& out, const uint3
                         continue;
                     }
 
-                    char* dst = row + meta[f].m_outOffset;
-                    uint32_t raw;
-                    memcpy(&raw, dst, 4);
+                    for (uint32_t e = 0; e < meta[f].m_elementCount; e++) {
+                        char* dst = row + meta[f].m_outOffset + e * 4;
+                        uint32_t raw;
+                        memcpy(&raw, dst, 4);
 
-                    if (!raw) {
-                        continue;
+                        if (!raw) {
+                            continue;
+                        }
+
+                        uint32_t fixed;
+
+                        if (p.m_version >= 2) {
+                            uint32_t fieldPos = section.m_recordsFileOffset + i * p.m_recordSize + meta[f].m_offsetBits / 8 + e * 4;
+                            fixed = raw + fieldPos - section.m_stringFileOffset + section.m_stringBase;
+                        } else {
+                            fixed = raw + section.m_stringBase;
+                        }
+
+                        memcpy(dst, &fixed, 4);
                     }
-
-                    uint32_t fixed;
-
-                    if (p.m_version >= 2) {
-                        uint32_t fieldPos = section.m_recordsFileOffset + i * p.m_recordSize + meta[f].m_offsetBits / 8;
-                        fixed = raw + fieldPos - section.m_stringFileOffset + section.m_stringBase;
-                    } else {
-                        fixed = raw + section.m_stringBase;
-                    }
-
-                    memcpy(dst, &fixed, 4);
                 }
             }
 

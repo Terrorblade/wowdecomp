@@ -37,13 +37,15 @@ static const uint32_t MAX_BATCHES = 0x4000;
 
 static const uint32_t SEQUENCE_KEYS_INLINE = 0x20;
 static const uint32_t PARTICLE_FLAG_COMPRESSED_GRAVITY = 0x800000;
-static const uint32_t PARTICLE_FLAG_MULTI_TEXTURE = 0x10000000;
 static const uint16_t MATERIAL_FLAG_MASK = 0x1F | 0x40 | 0x80;
 static const uint16_t MODERN_BLEND_MAX = 7;
 
 // Byte offsets inside the client particle, camera and track records.
 static const uint32_t PARTICLE_FLAGS = 0x04;
 static const uint32_t PARTICLE_TEXTURE_INDEX = 0x16;
+static const uint32_t PARTICLE_LAYER_SCALE = 0x2C;
+static const uint32_t PARTICLE_LAYER_SCROLL = 0x1DC;
+static const uint32_t EXP2_RECORD_SIZE = 0x1C;
 static const uint32_t PARTICLE_GRAVITY_TRACK = 0x84;
 static const uint32_t TRACK_LOOP_INDEX = 0x02;
 static const uint32_t TRACK_SEQUENCE_KEYS = 0x0C;
@@ -87,6 +89,8 @@ class ModernModel {
     std::vector<uint16_t> m_sourceSequenceIds;
     std::vector<void*> m_allocations;
     std::string m_path;
+    std::vector<uint8_t> m_exp2;
+    std::vector<ModernParticle> m_particles;
 };
 
 // M2Array offsets are self-relative 32-bit values, so anything a header array points at must sit near the model.
@@ -229,6 +233,9 @@ static bool ScanContainer(const uint8_t* buf, uint32_t size, Scan& scan, ModernM
                 break;
             case Tag("LDV1"):
                 model.m_skipMask |= SKIP_LDV1;
+                break;
+            case Tag("EXP2"):
+                model.m_exp2.assign(payload, payload + chunkSize);
                 break;
             default:
                 model.m_skipMask |= SKIP_OTHER;
@@ -404,7 +411,7 @@ static bool NormalizeParticle(uint8_t* base, uint32_t size, const M2Data* header
     uint16_t texture = Read16(dst + PARTICLE_TEXTURE_INDEX);
 
     // Only the first of the three packed layer ids has a home in a single texture emitter.
-    if (flags & PARTICLE_FLAG_MULTI_TEXTURE) {
+    if (flags & MODERN_PARTICLE_MULTI_TEXTURE) {
         texture &= 0x1F;
     }
 
@@ -419,6 +426,95 @@ static bool NormalizeParticle(uint8_t* base, uint32_t size, const M2Data* header
     }
 
     return true;
+}
+
+// Fixed point with a sign bit, 6 integer bits and 9 fraction bits.
+static float DecodeFixed69(uint16_t value) {
+    float magnitude = static_cast<float>(value & 0x7FFF) / 512.0f;
+    return (value & 0x8000) ? -magnitude : magnitude;
+}
+
+// Unsigned fixed point with 3 integer bits and 5 fraction bits.
+static float DecodeFixed35(uint8_t value) {
+    return static_cast<float>(value) / 32.0f;
+}
+
+// EXP2 offsets count from the start of the chunk payload.
+static void ReadExp2Track(const std::vector<uint8_t>& exp2, const uint8_t* track, ModernParticle& particle) {
+    uint32_t timeCount = Read32(track);
+    uint32_t timeOffset = Read32(track + 4);
+    uint32_t valueCount = Read32(track + 8);
+    uint32_t valueOffset = Read32(track + 12);
+    uint32_t size = static_cast<uint32_t>(exp2.size());
+
+    if (!timeCount || timeCount != valueCount || !Fits(size, timeOffset, timeCount, 2) || !Fits(size, valueOffset, valueCount, 2)) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < timeCount; i++) {
+        particle.m_cutoffTimes.push_back(static_cast<int16_t>(Read16(exp2.data() + timeOffset + i * 2)) / 32767.0f);
+        particle.m_cutoffValues.push_back(static_cast<int16_t>(Read16(exp2.data() + valueOffset + i * 2)) / 32767.0f);
+    }
+}
+
+// Runs on the source records before NormalizeParticle drops the layer ids and the scroll fields.
+static void CaptureParticles(const uint8_t* buf, uint32_t size, const M2Data* header, ModernModel& model) {
+    uint32_t count = header->m_particles.m_count;
+
+    if (!count || !Fits(size, header->m_particles.m_offset, count, PARTICLE_STRIDE_SOURCE)) {
+        return;
+    }
+
+    uint32_t exp2Count = 0;
+    uint32_t exp2Offset = 0;
+
+    if (model.m_exp2.size() >= 8) {
+        exp2Count = Read32(model.m_exp2.data());
+        exp2Offset = Read32(model.m_exp2.data() + 4);
+
+        if (!Fits(static_cast<uint32_t>(model.m_exp2.size()), exp2Offset, exp2Count, EXP2_RECORD_SIZE)) {
+            exp2Count = 0;
+        }
+    }
+
+    uint32_t textureCount = header->m_textures.m_count;
+    model.m_particles.resize(count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t* record = buf + header->m_particles.m_offset + i * PARTICLE_STRIDE_SOURCE;
+        ModernParticle& particle = model.m_particles[i];
+        particle.m_flags = Read32(record + PARTICLE_FLAGS);
+
+        if (particle.m_flags & MODERN_PARTICLE_MULTI_TEXTURE) {
+            uint16_t packed = Read16(record + PARTICLE_TEXTURE_INDEX);
+
+            for (uint32_t layer = 0; layer < 2; layer++) {
+                uint16_t texture = (packed >> (5 * (layer + 1))) & 0x1F;
+                particle.m_layerTextures[layer] = texture < textureCount ? texture : 0;
+                particle.m_layerScale[layer] = DecodeFixed35(record[PARTICLE_LAYER_SCALE + layer]);
+                particle.m_scrollMid[layer][0] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + layer * 4));
+                particle.m_scrollMid[layer][1] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + layer * 4 + 2));
+                particle.m_scrollRange[layer][0] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + 8 + layer * 4));
+                particle.m_scrollRange[layer][1] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + 8 + layer * 4 + 2));
+            }
+        }
+
+        if (i < exp2Count) {
+            const uint8_t* exp2 = model.m_exp2.data() + exp2Offset + i * EXP2_RECORD_SIZE;
+            memcpy(&particle.m_colorMult, exp2 + 4, sizeof(float));
+            memcpy(&particle.m_alphaMult, exp2 + 8, sizeof(float));
+
+            if (!std::isfinite(particle.m_colorMult) || !std::isfinite(particle.m_alphaMult)) {
+                particle.m_colorMult = 1.0f;
+                particle.m_alphaMult = 1.0f;
+            }
+
+            ReadExp2Track(model.m_exp2, exp2 + 12, particle);
+        }
+    }
+
+    model.m_exp2.clear();
+    model.m_exp2.shrink_to_fit();
 }
 
 // The source camera has no field of view float and an animated field of view track after the body.
@@ -539,6 +635,8 @@ ModernModel* PrepareModel(M2Data* data, uint32_t& size, const char* fileName) {
             header->m_numSkinProfiles = 1;
         }
 
+        CaptureParticles(buf, size, header, *model);
+
         if (!NormalizeArray(buf, size, header, header->m_particles, PARTICLE_STRIDE_SOURCE, NormalizeParticle) || !NormalizeArray(buf, size, header, header->m_cameras, CAMERA_STRIDE_SOURCE, NormalizeCamera)) {
             fail = "record normalization rejected a record";
         } else {
@@ -553,6 +651,23 @@ ModernModel* PrepareModel(M2Data* data, uint32_t& size, const char* fileName) {
     }
 
     return model;
+}
+
+// Billboarded cards are authored flat and turn to face the camera, so the thin authored box culled them while they were still on screen.
+static void GrowBillboardBounds(M2Bounds& bounds) {
+    CAaBox& box = bounds.m_extent;
+
+    if (box.IsInverted() || bounds.m_radius <= 0.0f) {
+        return;
+    }
+
+    C3Vector center((box.b.x + box.t.x) * 0.5f, (box.b.y + box.t.y) * 0.5f, (box.b.z + box.t.z) * 0.5f);
+    box.b.x = std::min(box.b.x, center.x - bounds.m_radius);
+    box.b.y = std::min(box.b.y, center.y - bounds.m_radius);
+    box.b.z = std::min(box.b.z, center.z - bounds.m_radius);
+    box.t.x = std::max(box.t.x, center.x + bounds.m_radius);
+    box.t.y = std::max(box.t.y, center.y + bounds.m_radius);
+    box.t.z = std::max(box.t.z, center.z + bounds.m_radius);
 }
 
 void FinishModel(ModernModel* model, M2Data* data) {
@@ -621,11 +736,33 @@ void FinishModel(ModernModel* model, M2Data* data) {
         }
     }
 
+    bool billboarded = false;
+
+    for (uint32_t i = 0; i < data->m_bones.m_count && !billboarded; i++) {
+        billboarded = (data->m_bones[i].m_flags & M2CompBone::BILLBOARD_MASK) != 0;
+    }
+
+    if (billboarded) {
+        GrowBillboardBounds(data->m_bounds);
+
+        for (uint32_t i = 0; i < data->m_sequences.m_count; i++) {
+            GrowBillboardBounds(data->m_sequences[i].m_bounds);
+        }
+    }
+
     LOG_INFO << "m2native: '" << model->m_name << "' read natively (v=" << model->m_version << " tex=" << resolved << "/" << (resolved + unresolved) << " skips=0x" << std::hex << model->m_skipMask << ")";
 }
 
 void Destroy(ModernModel* model) {
     delete model;
+}
+
+const ModernParticle* GetParticle(const ModernModel* model, uint32_t index) {
+    if (!model || index >= model->m_particles.size()) {
+        return nullptr;
+    }
+
+    return &model->m_particles[index];
 }
 
 const char* SkinFilePath(const ModernModel* model, uint32_t profile) {
@@ -1126,10 +1263,27 @@ static bool EnvSplit(uint16_t low, uint16_t shaderId, M2Batch primary, uint32_t 
 }
 
 // Decodes one modern batch shader id into the batch fields and coordinate lookup the client draws with.
-static void DecodeBatch(M2Batch b, uint32_t weightCount, uint32_t transformCount, std::vector<BatchPiece>& out, std::vector<uint16_t>& coords) {
+static void DecodeBatch(M2Batch b, uint32_t version, uint32_t weightCount, uint32_t transformCount, std::vector<BatchPiece>& out, std::vector<uint16_t>& coords) {
     uint16_t shaderId = b.m_shader;
     uint16_t textureCount = b.m_textureCount;
-    b.m_flags &= 0x10;
+    // Past version 273 the word the client reads as the geoset index holds more batch flags, 0x2 marks a projected decal.
+    bool projected = (b.m_flags & M2Batch::PROJECTED_TEXTURE) || (version > 273 && (b.m_geosetIndex & 0x2));
+    b.m_flags &= M2Batch::DOODAD_BATCHABLE;
+
+    // The client projects a decal batch from its first texture, retail masks three texture decals with the base UV third one.
+    if (projected) {
+        b.m_flags |= M2Batch::PROJECTED_TEXTURE;
+
+        if (textureCount >= 3) {
+            b.m_textureComboIndex = static_cast<uint16_t>(b.m_textureComboIndex + 2);
+        }
+
+        b.m_shader = 0;
+        b.m_textureCount = 1;
+        b.m_textureCoordComboIndex = LookupSingle(coords, 0);
+        out.push_back({ b, { 0, 0 }, false });
+        return;
+    }
 
     if (shaderId >= 0x8000) {
         uint16_t sourceIndex = shaderId & 0x7FFF;
@@ -1159,12 +1313,27 @@ static void DecodeBatch(M2Batch b, uint32_t weightCount, uint32_t transformCount
                 shaderId = 0;
                 textureCount = 1;
                 break;
+            case 19:
+            case 34:
+                shaderId = 0x0010;
+                textureCount = 1;
+                b.m_flags |= M2Batch::EDGE_FADE;
+                break;
+            case 25:
+                shaderId = 0x0090;
+                textureCount = 1;
+                b.m_flags |= M2Batch::EDGE_FADE;
+                break;
             case 21:
-            case 33:
             case 35:
-                // The DLL swapped in a Combiners_Mod_AddAlpha shader here, this is its fallback blend.
                 shaderId = 0x4011;
                 textureCount = 2;
+                b.m_flags |= M2Batch::EDGE_FADE;
+                break;
+            case 33:
+                shaderId = 0x4014;
+                textureCount = 2;
+                b.m_flags |= M2Batch::EDGE_FADE;
                 break;
             default:
                 shaderId = 0x0010;
@@ -1407,7 +1576,7 @@ M2SkinProfile* BuildSkin(ModernModel* model, M2Data* data, const M2SkinProfile* 
         }
 
         std::vector<BatchPiece> pieces;
-        DecodeBatch(source, weightCount, transformCount, pieces, coords);
+        DecodeBatch(source, model->m_version, weightCount, transformCount, pieces, coords);
 
         for (BatchPiece& piece : pieces) {
             piece.m_batch.m_shader = FinalShader(piece.m_batch, piece.m_hasPair ? piece.m_pair : nullptr, coords, MaterialBlend(data, piece.m_batch.m_materialIndex));

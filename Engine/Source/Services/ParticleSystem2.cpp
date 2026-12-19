@@ -28,6 +28,7 @@
 #include "Engine/Source/Tempest/CAaSphere.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CRange.h"
+#include "HoT/Models/ModernM2.h"
 
 const float CParticleEmitter2::VEL_UPDATE_TIME = 0.033333335f;
 const float CParticleEmitter2::MIN_ZSOURCE = 0.001f;
@@ -67,6 +68,10 @@ CGxBuf* CParticleEmitter2::s_cornerBuf;
 CGxPool* CParticleEmitter2::s_cornerPool;
 
 CGxShader* CParticleEmitter2::s_instancedShaders[60];
+
+CGxShader* CParticleEmitter2::s_modernShaders[20];
+
+CGxShader* CParticleEmitter2::s_modernPixelShaders[3];
 
 // STATIC: 0x00DCE68C
 thread_local float CParticleEmitter2::s_viewDist;
@@ -226,7 +231,7 @@ static uint32_t PopIndex(TSGrowableArray<uint32_t>& array) {
     return value;
 }
 
-static inline void AddInstance(CAaBox& bounds, CParticleEmitter2::ParticleVertex& vertex, const C3Vector& center, const C3Vector& axisU, const C3Vector& axisV, const CImVector& color, const C2Vector& texBase, const C2Vector& texCell) {
+static inline void AddInstance(CAaBox& bounds, CParticleEmitter2::ParticleVertex& vertex, const C3Vector& center, const C3Vector& axisU, const C3Vector& axisV, const CImVector& color, const C2Vector& texBase, const C2Vector& texCell, const C2Vector* layers, float alphaCutoff) {
     float extentX = fabs(axisU.x) + fabs(axisV.x);
     float extentY = fabs(axisU.y) + fabs(axisV.y);
     float extentZ = fabs(axisU.z) + fabs(axisV.z);
@@ -262,6 +267,48 @@ static inline void AddInstance(CAaBox& bounds, CParticleEmitter2::ParticleVertex
     instance.m_color = color;
     instance.m_texBase = texBase;
     instance.m_texCell = texCell;
+    instance.m_layer0 = layers[0];
+    instance.m_layer1 = layers[1];
+    instance.m_alphaCutoff = alphaCutoff;
+}
+
+// HoT: the EXP2 alpha cutoff track, linear between keys and clamped at both ends.
+static float SampleModernCutoff(const HoT::Models::ModernParticle* modern, float t) {
+    const std::vector<float>& times = modern->m_cutoffTimes;
+    const std::vector<float>& values = modern->m_cutoffValues;
+
+    if (times.empty()) {
+        return 0.0f;
+    }
+
+    if (t <= times[0]) {
+        return values[0];
+    }
+
+    for (size_t i = 1; i < times.size(); i++) {
+        if (t <= times[i]) {
+            float span = times[i] - times[i - 1];
+            float blend = span > 0.0f ? (t - times[i - 1]) / span : 0.0f;
+            return values[i - 1] + (values[i] - values[i - 1]) * blend;
+        }
+    }
+
+    return values.back();
+}
+
+// HoT: each layer starts at a random offset and scrolls at mid + range * [-1, 1], both drawn from the particle seed so no state is kept.
+static void ModernLayerOffsets(const HoT::Models::ModernParticle* modern, const CParticle2& particle, C2Vector* layers) {
+    CRndSeed seed(particle.m_randomSeed * 0x9E3779B1u + 0x7F4A7C15u);
+
+    for (uint32_t layer = 0; layer < 2; layer++) {
+        float startU = CRandom::ufloat_(seed);
+        float startV = CRandom::ufloat_(seed);
+        float vary = CRandom::sfloat_(seed);
+        float u = startU + (modern->m_scrollMid[layer][0] + modern->m_scrollRange[layer][0] * vary) * particle.m_age;
+        float v = startV + (modern->m_scrollMid[layer][1] + modern->m_scrollRange[layer][1] * vary) * particle.m_age;
+        layers[layer].x = u - floorf(u);
+        layers[layer].y = v - floorf(v);
+    }
 }
 
 // VERIFY: 645e971f auto
@@ -293,6 +340,59 @@ void CParticleEmitter2::SetMaterial(const CParticleMat& material, CTexture* text
     this->m_texture = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(texture)));
     this->m_params.m_materialBlend = material.m_blendMode;
     this->m_params.m_materialFlags = material.m_flags;
+}
+
+void CParticleEmitter2::SetModern(const HoT::Models::ModernParticle* modern, CTexture* layer0, CTexture* layer1) {
+    for (CTexture*& texture : this->m_layerTextures) {
+        if (texture) {
+            HandleClose(reinterpret_cast<HOBJECT>(texture));
+            texture = nullptr;
+        }
+    }
+
+    this->m_modern = modern;
+
+    if (!modern) {
+        return;
+    }
+
+    if (modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE) {
+        this->m_layerTextures[0] = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(layer0)));
+        this->m_layerTextures[1] = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(layer1)));
+    }
+
+    if (modern->m_flags & HoT::Models::MODERN_PARTICLE_LOD_IGNORE_DISTANCE) {
+        this->m_flags |= CParticleEmitter2::IGNORE_DISTANCE;
+    }
+}
+
+int32_t CParticleEmitter2::IsModernMultiTexture() const {
+    return this->m_modern && (this->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE) && this->m_layerTextures[0] && this->m_layerTextures[1];
+}
+
+int32_t CParticleEmitter2::UsesModernShader() const {
+    if (!this->m_modern) {
+        return 0;
+    }
+
+    return this->IsModernMultiTexture() || this->m_modern->m_colorMult != 1.0f || this->m_modern->m_alphaMult != 1.0f || !this->m_modern->m_cutoffTimes.empty();
+}
+
+// HoT: the modern shaders are vs_3_0 and ps_3_0 bytecode, the same rule as the retail liquids.
+int32_t CParticleEmitter2::ModernShadersAvailable() {
+    if (!CShaderEffect::s_enableShaders || !g_theGxDevicePtr || !CParticleEmitter2::s_modernShaders[0] || !CParticleEmitter2::s_modernPixelShaders[0]) {
+        return 0;
+    }
+
+    EGxApi api = g_theGxDevicePtr->DeviceApi();
+
+    if (api != GxApi_D3d9 && api != GxApi_D3d9Ex) {
+        return 0;
+    }
+
+    const CGxCaps& caps = g_theGxDevicePtr->Caps();
+
+    return caps.m_shaderTargets[GxSh_Vertex] >= GxShVS_vs_3_0 && caps.m_shaderTargets[GxSh_Pixel] >= GxShPS_ps_3_0;
 }
 
 // VERIFY: 9ef515a2 auto
@@ -413,6 +513,21 @@ void CParticleEmitter2::DecRef() {
     }
 }
 
+static CGxShader* CreateParticleShader(EGxShTarget target, const ParticleShaderCode::Variant& variant) {
+    CGxShader* shader = g_theGxDevicePtr->m_shaderList[target].Ptr(variant.m_name);
+
+    if (!shader) {
+        shader = g_theGxDevicePtr->m_shaderList[target].New(variant.m_name, 0, 0);
+        shader->m_target = target;
+        shader->m_code.SetCount(variant.m_size);
+        memcpy(shader->m_code.m_data, variant.m_code, variant.m_size);
+        shader->m_loaded = 0;
+    }
+
+    shader->m_refCount++;
+    return shader;
+}
+
 // VERIFY: c8cd89a9 manual
 // OFFSET: 0x00979170
 void CParticleEmitter2::Init() {
@@ -444,6 +559,18 @@ void CParticleEmitter2::Init() {
 
             shader->m_refCount++;
             CParticleEmitter2::s_instancedShaders[i] = shader;
+        }
+
+        EGxApi api = g_theGxDevicePtr->DeviceApi();
+
+        if (api == GxApi_D3d9 || api == GxApi_D3d9Ex) {
+            for (uint32_t i = 0; i < 20; i++) {
+                CParticleEmitter2::s_modernShaders[i] = CreateParticleShader(GxSh_Vertex, ParticleShaderCode::s_modernVariants[i]);
+            }
+
+            for (uint32_t i = 0; i < 3; i++) {
+                CParticleEmitter2::s_modernPixelShaders[i] = CreateParticleShader(GxSh_Pixel, ParticleShaderCode::s_modernPixel[i]);
+            }
         }
     }
 
@@ -482,6 +609,20 @@ void CParticleEmitter2::Destroy() {
     for (CGxShader*& shader : CParticleEmitter2::s_instancedShaders) {
         if (shader) {
             g_theGxDevicePtr->ShaderDestroy(shader);
+        }
+    }
+
+    for (CGxShader*& shader : CParticleEmitter2::s_modernShaders) {
+        if (shader) {
+            g_theGxDevicePtr->ShaderDestroy(shader);
+            shader = nullptr;
+        }
+    }
+
+    for (CGxShader*& shader : CParticleEmitter2::s_modernPixelShaders) {
+        if (shader) {
+            g_theGxDevicePtr->ShaderDestroy(shader);
+            shader = nullptr;
         }
     }
 }
@@ -848,6 +989,11 @@ void CParticleEmitter2::RenderParticlesPrep(const C44Matrix* frameOfReference, c
     s_particleNormal.y = view.c1;
     s_particleNormal.z = view.c2;
 
+    // HoT: modern lit emitters are lit from above, the camera facing normal made their brightness follow the view angle.
+    if (this->m_modern) {
+        s_particleNormal = C3Vector(0.0f, 0.0f, 1.0f);
+    }
+
     if (!(this->m_flags & CParticleEmitter2::USE_BILLBOARD_AXIS)) {
         return;
     }
@@ -874,7 +1020,7 @@ void CParticleEmitter2::RenderParticlesPrep(const C44Matrix* frameOfReference, c
 
 // VERIFY: d76443ea auto
 // OFFSET: 0x0097A580
-void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCount, int32_t lit) {
+void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCount, const CParticleEmitter2* emitter) {
     static const CGxVertexAttrib s_cornerAttribs[] = {
         { GxVA_Position, 3, 0, sizeof(C2Vector) },
     };
@@ -886,9 +1032,16 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
         { GxVA_Color0, 0, offsetof(ParticleInstance, m_color), sizeof(ParticleInstance) },
         { GxVA_TexCoord4, 3, offsetof(ParticleInstance, m_texBase), sizeof(ParticleInstance) },
         { GxVA_TexCoord5, 3, offsetof(ParticleInstance, m_texCell), sizeof(ParticleInstance) },
+        // HoT: always declared, the D3D9 stream stride is the sum of the declared attributes.
+        { GxVA_TexCoord6, 3, offsetof(ParticleInstance, m_layer0), sizeof(ParticleInstance) },
+        { GxVA_TexCoord7, 4, offsetof(ParticleInstance, m_layer1), sizeof(ParticleInstance) },
     };
 
-    static const uint32_t s_instanceMask = (1 << GxVA_TexCoord1) | (1 << GxVA_TexCoord2) | (1 << GxVA_TexCoord3) | (1 << GxVA_Color0) | (1 << GxVA_TexCoord4) | (1 << GxVA_TexCoord5);
+    static const uint32_t s_instanceMask = (1 << GxVA_TexCoord1) | (1 << GxVA_TexCoord2) | (1 << GxVA_TexCoord3) | (1 << GxVA_Color0) | (1 << GxVA_TexCoord4) | (1 << GxVA_TexCoord5) | (1 << GxVA_TexCoord6) | (1 << GxVA_TexCoord7);
+
+    static_assert(offsetof(ParticleInstance, m_alphaCutoff) == offsetof(ParticleInstance, m_layer1) + sizeof(C2Vector), "layer1 and the cutoff share one attribute");
+
+    int32_t lit = emitter->m_params.m_materialFlags & CParticleMat::LIT;
 
     if (!s_particleRenderEnable || !instanceCount) {
         return;
@@ -919,7 +1072,38 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
     uint32_t shadow = CShaderEffect::s_shadowValue > 2 ? 2 : CShaderEffect::s_shadowValue;
     uint32_t localLights = CShaderEffect::s_localLightCount > 4 ? 4 : CShaderEffect::s_localLightCount;
     uint32_t variant = (lit ? 30 : 0) + (CShaderEffect::s_lightEnabled ? 1 : 0) + 2 * localLights + 10 * shadow;
-    g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_instancedShaders[variant]);
+    int32_t modern = emitter->UsesModernShader() && CParticleEmitter2::ModernShadersAvailable();
+
+    if (modern) {
+        uint32_t combine = 0;
+        float layerScale[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+        if (emitter->IsModernMultiTexture()) {
+            combine = (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_THREE_COLOR) ? 2 : 1;
+            layerScale[0] = layerScale[1] = emitter->m_modern->m_layerScale[0];
+            layerScale[2] = layerScale[3] = emitter->m_modern->m_layerScale[1];
+            g_theGxDevicePtr->RsSet(GxRs_Texture1, TextureGetGxTex(emitter->m_layerTextures[0], 0, nullptr));
+            g_theGxDevicePtr->RsSet(GxRs_Texture2, TextureGetGxTex(emitter->m_layerTextures[1], 0, nullptr));
+        }
+
+        float alphaTest = 1.0f / 255.0f;
+
+        if (emitter->m_params.m_materialBlend == GxBlend_Opaque) {
+            alphaTest = -1.0f;
+        } else if (emitter->m_params.m_materialBlend == GxBlend_AlphaKey) {
+            alphaTest = 128.0f / 255.0f;
+        }
+
+        float fogAlphaTest[4] = { CShaderEffect::s_fogColorAlphaRef.x, CShaderEffect::s_fogColorAlphaRef.y, CShaderEffect::s_fogColorAlphaRef.z, alphaTest };
+        float multipliers[4] = { emitter->m_modern->m_colorMult, emitter->m_modern->m_alphaMult, 0.0f, 0.0f };
+        GxShaderConstantsSet(GxSh_Vertex, 36, layerScale, 1);
+        GxShaderConstantsSet(GxSh_Pixel, 32, fogAlphaTest, 1);
+        GxShaderConstantsSet(GxSh_Pixel, 33, multipliers, 1);
+        g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_modernShaders[(lit ? 10 : 0) + (CShaderEffect::s_lightEnabled ? 1 : 0) + 2 * localLights]);
+        g_theGxDevicePtr->RsSet(GxRs_PixelShader, CParticleEmitter2::s_modernPixelShaders[combine]);
+    } else {
+        g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_instancedShaders[variant]);
+    }
 
     float normal[4] = { s_particleNormal.x, s_particleNormal.y, s_particleNormal.z, 0.0f };
     GxShaderConstantsSet(GxSh_Vertex, 35, normal, 1);
@@ -933,6 +1117,11 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
     g_theGxDevicePtr->Draw(&batch, 1);
 
     g_theGxDevicePtr->PrimInstances(0, 0);
+
+    if (modern) {
+        GxRsSet(GxRs_Texture1, nullptr);
+        GxRsSet(GxRs_Texture2, nullptr);
+    }
 }
 
 // VERIFY: a9b4f93f manual
@@ -1552,6 +1741,8 @@ CParticleEmitter2::~CParticleEmitter2() {
         this->m_texture = nullptr;
     }
 
+    this->SetModern(nullptr, nullptr, nullptr);
+
     if (this->m_model) {
         this->m_model->Release();
         this->m_model = nullptr;
@@ -1615,6 +1806,13 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
         return 0;
     }
 
+    const HoT::Models::ModernParticle* modern = this->m_modern;
+
+    // HoT: refraction emitters only distort the scene behind them, with no scene copy to sample they draw nothing.
+    if (modern && (modern->m_flags & HoT::Models::MODERN_PARTICLE_REFRACTION) && !(modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE)) {
+        return 0;
+    }
+
     CImVector color;
     C2Vector scale;
     int32_t headCell;
@@ -1624,6 +1822,31 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
         this->InterpolateAllTracksSimple(particle, &color, &scale, &headCell, &tailCell);
     } else {
         this->InterpolateAllTracks(particle, &color, &scale, &headCell, &tailCell);
+    }
+
+    C2Vector layers[2] = { C2Vector(0.0f, 0.0f), C2Vector(0.0f, 0.0f) };
+    float alphaCutoff = 0.0f;
+
+    if (modern) {
+        if (modern->m_flags & HoT::Models::MODERN_PARTICLE_RANDOM_FLIPBOOK_START) {
+            uint32_t cells = this->m_textureRows * this->m_textureCols;
+
+            if (cells > 1) {
+                CRndSeed seed(particle.m_randomSeed * 0x85EBCA6Bu + 0xC2B2AE35u);
+                uint32_t start = CRandom::dice_(cells, seed);
+                headCell = static_cast<int32_t>((static_cast<uint32_t>(headCell) + start) % cells);
+                tailCell = static_cast<int32_t>((static_cast<uint32_t>(tailCell) + start) % cells);
+            }
+        }
+
+        if (modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE) {
+            ModernLayerOffsets(modern, particle, layers);
+        }
+
+        if (!modern->m_cutoffTimes.empty()) {
+            float life = particle.m_lifeSeed.m_value * this->m_params.m_lifeVariation * 0.000030518509f + this->m_params.m_life;
+            alphaCutoff = SampleModernCutoff(modern, particle.m_age / (life <= 0.001f ? 0.001f : life));
+        }
     }
 
     float spin;
@@ -1709,7 +1932,7 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
             }
         }
 
-        AddInstance(this->m_worldBounds, vertex, center, axisU, axisV, color, C2Vector(u, v), texCell);
+        AddInstance(this->m_worldBounds, vertex, center, axisU, axisV, color, C2Vector(u, v), texCell, layers, alphaCutoff);
     }
 
     if (!(this->m_flags & CParticleEmitter2::TAIL)) {
@@ -1740,7 +1963,7 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
     float flatSq = flat.y * flat.y + flat.x * flat.x;
 
     if (flatSq < 0.00077160494f) {
-        AddInstance(this->m_worldBounds, vertex, center, C3Vector(scale.x, 0.0f, 0.0f), C3Vector(0.0f, scale.y, 0.0f), color, C2Vector(u, v), texCell);
+        AddInstance(this->m_worldBounds, vertex, center, C3Vector(scale.x, 0.0f, 0.0f), C3Vector(0.0f, scale.y, 0.0f), color, C2Vector(u, v), texCell, layers, alphaCutoff);
 
         return 1;
     }
@@ -1750,7 +1973,7 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
     float perpY = flat.y * (inv * scale.y);
     C3Vector half(tail.x * 0.5f, tail.y * 0.5f, tail.z * 0.5f);
 
-    AddInstance(this->m_worldBounds, vertex, C3Vector(center.x + half.x, center.y + half.y, center.z + half.z), half, C3Vector(-perpY, perpX, 0.0f), color, C2Vector(u, v), texCell);
+    AddInstance(this->m_worldBounds, vertex, C3Vector(center.x + half.x, center.y + half.y, center.z + half.z), half, C3Vector(-perpY, perpX, 0.0f), color, C2Vector(u, v), texCell, layers, alphaCutoff);
 
     return 1;
 }
@@ -1909,7 +2132,9 @@ void CParticleEmitter2::EmitNewParticles(float deltaTime, const C44Matrix& trans
     }
 
     float rate = CRandom::sfloat_(this->m_random) * this->m_params.m_emissionRateVariation + this->m_params.m_emissionRate;
-    rate = ParticleSystemManager::GetScaler() * rate * distanceScale;
+    // HoT: modern emitters can opt out of the particle density setting.
+    float scaler = (this->m_modern && (this->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_NO_GLOBAL_SCALE)) ? 1.0f : ParticleSystemManager::GetScaler();
+    rate = scaler * rate * distanceScale;
 
     if ((this->m_flags & CParticleEmitter2::BURST_PENDING) && (this->m_flags & CParticleEmitter2::USER_ENABLED)) {
         int32_t burst = static_cast<int32_t>(rate);
@@ -2214,6 +2439,9 @@ CParticleEmitter2::CParticleEmitter2() : m_random(0) {
     this->m_worldBounds.t.z = -3.4028235e38f;
     this->m_updateQueued = 0;
     this->m_prebuiltSlot = 0;
+    this->m_modern = nullptr;
+    this->m_layerTextures[0] = nullptr;
+    this->m_layerTextures[1] = nullptr;
 
     this->m_random.SetSeed((rand() << 16) | static_cast<uint16_t>(rand()));
     this->m_childEmitterCount = 0;
@@ -2403,7 +2631,7 @@ void CParticleEmitter2::RenderParticles(const C44Matrix* frameOfReference, void*
         buf->m_hasData = 1;
 
         if (this->m_renderedParticles) {
-            CParticleEmitter2::RenderParticleInstances(buf, vertex.m_count, this->m_params.m_materialFlags & 0x1);
+            CParticleEmitter2::RenderParticleInstances(buf, vertex.m_count, this);
             g_theGxDevicePtr->XformSetView(view);
         }
     }
@@ -2645,6 +2873,10 @@ CParticleEmitter2::CParticleEmitter2(const CParticleEmitter2& source, int32_t co
     }
 
     this->m_texture = reinterpret_cast<CTexture*>(HandleDuplicate(reinterpret_cast<HOBJECT>(source.m_texture)));
+    this->m_modern = nullptr;
+    this->m_layerTextures[0] = nullptr;
+    this->m_layerTextures[1] = nullptr;
+    this->SetModern(source.m_modern, source.m_layerTextures[0], source.m_layerTextures[1]);
     this->m_flags &= ~CParticleEmitter2::UNKNOWN_00000080;
 
     if (!copyParticles || (!source.m_freeList.m_count && !source.m_liveList.m_count)) {

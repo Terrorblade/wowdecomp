@@ -2,6 +2,7 @@
 #define HOT_MODELS_MODERNM2_H
 
 #include <cstdint>
+#include <vector>
 
 class M2Data;
 class M2SkinProfile;
@@ -15,6 +16,28 @@ namespace HoT::Models {
 
 class ModernModel;
 
+enum ModernParticleFlags : uint32_t {
+    MODERN_PARTICLE_REFRACTION = 0x100000,
+    MODERN_PARTICLE_RANDOM_FLIPBOOK_START = 0x200000,
+    MODERN_PARTICLE_NO_GLOBAL_SCALE = 0x2000000,
+    MODERN_PARTICLE_LOD_IGNORE_DISTANCE = 0x4000000,
+    MODERN_PARTICLE_MULTI_TEXTURE = 0x10000000,
+    MODERN_PARTICLE_THREE_COLOR = 0x40000000,
+};
+
+// The modern emitter fields the 3.3.5 record has no room for, with EXP2 folded in.
+struct ModernParticle {
+    uint32_t m_flags = 0;
+    uint16_t m_layerTextures[2] = {};
+    float m_layerScale[2] = { 1.0f, 1.0f };
+    float m_scrollMid[2][2] = {};
+    float m_scrollRange[2][2] = {};
+    float m_colorMult = 1.0f;
+    float m_alphaMult = 1.0f;
+    std::vector<float> m_cutoffTimes;
+    std::vector<float> m_cutoffValues;
+};
+
 // True when the loaded model bytes are an MD21 container.
 bool IsModernContainer(const void* data, uint32_t size);
 
@@ -25,6 +48,9 @@ ModernModel* PrepareModel(M2Data* data, uint32_t& size, const char* fileName);
 void FinishModel(ModernModel* model, M2Data* data);
 
 void Destroy(ModernModel* model);
+
+// The modern extras for particle index, or null for a classic model.
+const ModernParticle* GetParticle(const ModernModel* model, uint32_t index);
 
 // Rebuilds a modern skin profile into a new runtime layout skin (SIMD::AllocA16), or null on failure. May replace model header arrays.
 M2SkinProfile* BuildSkin(ModernModel* model, M2Data* data, const M2SkinProfile* raw, uint32_t size, uint32_t maxBones);

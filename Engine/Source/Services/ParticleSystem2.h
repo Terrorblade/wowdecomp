@@ -26,6 +26,10 @@ class CTexture;
 struct CGxBuf;
 struct CGxPool;
 
+namespace HoT::Models {
+struct ModernParticle;
+}
+
 class CParticle2 {
     public:
     /* 0000 */ float m_age;
@@ -119,6 +123,10 @@ class CParticleEmitter2 {
         CImVector m_color;
         C2Vector m_texBase;
         C2Vector m_texCell;
+        // HoT: modern emitter layer offsets and the EXP2 alpha cutoff, read only by the modern shaders.
+        C2Vector m_layer0;
+        C2Vector m_layer1;
+        float m_alphaCutoff;
     };
 
     struct ParticleVertex {
@@ -178,6 +186,8 @@ class CParticleEmitter2 {
     static CGxBuf* s_cornerBuf;
     static CGxPool* s_cornerPool;
     static CGxShader* s_instancedShaders[60];
+    static CGxShader* s_modernShaders[20];
+    static CGxShader* s_modernPixelShaders[3];
     static uint32_t s_initCount;
     static uint8_t s_noIndexBuffer;
     // FIX: per thread so particle vertices can be built on the animation workers
@@ -192,7 +202,8 @@ class CParticleEmitter2 {
     static void PrebuildRun(uint32_t index);
     static void __stdcall RenderIndices(CGxBuf* buf);
     static void RenderCorners(CGxBuf* buf);
-    static void RenderParticleInstances(CGxBuf* buf, uint32_t instanceCount, int32_t lit);
+    static void RenderParticleInstances(CGxBuf* buf, uint32_t instanceCount, const CParticleEmitter2* emitter);
+    static int32_t ModernShadersAvailable();
 
     /* 0004 */ int32_t m_refCount;
     /* 0008 */ float m_emitAccumulator;
@@ -253,6 +264,9 @@ class CParticleEmitter2 {
     /* 020C */ C3Vector m_billboardAxis;
     /* 0218 */ CAaBox m_worldBounds;
     /* 0230 */ uint32_t m_updateQueued;
+    // HoT: the MD21 emitter extras and its two extra layer textures, null for classic emitters.
+    const HoT::Models::ModernParticle* m_modern;
+    CTexture* m_layerTextures[2];
 
     virtual void Sync();
     virtual void CreateParticle(CParticle2& particle, float time, const C44Matrix& transform);
@@ -301,6 +315,9 @@ class CParticleEmitter2 {
     void SetChooseRandomTexture(int32_t choose);
     void SetFollowParams(float speed1, float scale1, float speed2, float scale2);
     void SetMaterial(const CParticleMat& material, CTexture* texture);
+    void SetModern(const HoT::Models::ModernParticle* modern, CTexture* layer0, CTexture* layer1);
+    int32_t UsesModernShader() const;
+    int32_t IsModernMultiTexture() const;
     void SetModel(CM2Scene* scene, const char* name);
     void SetParticleColors(const CImVector& color0, const CImVector& color1, const CImVector& color2);
     void SetParticleStyle(int32_t head, int32_t tail, float tailLength, int32_t clampTail);

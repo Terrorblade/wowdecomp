@@ -87,6 +87,7 @@ struct SMMapObjDef {
 
     enum FLAGS : uint16_t {
         F_DESTROYABLE = 0x1,
+        F_USE_SCALE = 0x4,
         F_FILE_DATA_ID = 0x8,
     };
 
@@ -99,6 +100,11 @@ struct SMMapObjDef {
     /* 003A */ uint16_t m_doodadSet;
     /* 003C */ uint16_t m_nameSet;
     /* 003E */ uint16_t m_scale;
+
+    // HoT: newer placements scale the WMO by m_scale / 1024 when F_USE_SCALE is set, older files leave padding there.
+    float GetScale() const {
+        return (this->m_flags & F_USE_SCALE) && this->m_scale ? this->m_scale / 1024.0f : 1.0f;
+    }
 };
 
 struct SMODoodadDef {

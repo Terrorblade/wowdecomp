@@ -1,4 +1,4 @@
-"""Compiles ParticleInstanced.hlsl into ../ParticleShaderCode.h, run it again after editing the shader."""
+"""Compiles ParticleInstanced.hlsl and ParticleModernPixel.hlsl into ../ParticleShaderCode.h, run it again after editing either shader."""
 
 import os
 import subprocess
@@ -8,6 +8,7 @@ import tempfile
 FXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "ParticleInstanced.hlsl")
+PIXEL_SOURCE = os.path.join(HERE, "ParticleModernPixel.hlsl")
 OUTPUT = os.path.join(HERE, "..", "ParticleShaderCode.h")
 
 
@@ -18,14 +19,18 @@ def variant_name(lit, light_enabled, local_lights, shadow):
     return "s_particle%s_le%d_ll%d_sh%d" % ("Lit" if lit else "Unlit", light_enabled, local_lights, shadow)
 
 
-def compile_variant(lit, light_enabled, local_lights, shadow):
+def compile_shader(source, profile, defines):
     with tempfile.TemporaryDirectory() as temp:
         target = os.path.join(temp, "out.o")
-        defines = ["/DLIT=%d" % lit, "/DLIGHT_ENABLED=%d" % light_enabled, "/DLOCAL_LIGHTS=%d" % local_lights, "/DSHADOW=%d" % shadow]
-        subprocess.run([FXC, "/nologo", "/T", "vs_3_0", "/E", "main", "/O3", *defines, "/Fo", target, SOURCE], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([FXC, "/nologo", "/T", profile, "/E", "main", "/O3", *defines, "/Fo", target, source], check=True, stdout=subprocess.DEVNULL)
 
         with open(target, "rb") as f:
             return f.read()
+
+
+def compile_variant(lit, light_enabled, local_lights, shadow, modern=0):
+    defines = ["/DLIT=%d" % lit, "/DLIGHT_ENABLED=%d" % light_enabled, "/DLOCAL_LIGHTS=%d" % local_lights, "/DSHADOW=%d" % shadow, "/DMODERN=%d" % modern]
+    return compile_shader(SOURCE, "vs_3_0", defines)
 
 
 def main():
@@ -42,6 +47,26 @@ def main():
                         arrays[name] = compile_variant(lit, light_enabled, local_lights if lit and light_enabled else 0, shadow)
 
                     table.append(name)
+
+    modern_table = []
+
+    for lit in range(2):
+        for local_lights in range(5):
+            for light_enabled in range(2):
+                ll = local_lights if lit and light_enabled else 0
+                name = "s_particleModern%s_le%d_ll%d" % ("Lit" if lit else "Unlit", light_enabled, ll)
+
+                if name not in arrays:
+                    arrays[name] = compile_variant(lit, light_enabled, ll, 0, 1)
+
+                modern_table.append(name)
+
+    pixel_table = []
+
+    for combine, label in enumerate(("Mod", "TwoColor", "ThreeColor")):
+        name = "s_particleModernPixel%s" % label
+        arrays[name] = compile_shader(PIXEL_SOURCE, "ps_3_0", ["/DCOMBINE=%d" % combine])
+        pixel_table.append(name)
 
     lines = [
         "#ifndef PARTICLE_SHADER_CODE_H",
@@ -77,15 +102,31 @@ def main():
 
     lines.append("};")
     lines.append("")
+    lines.append("// HoT: modern emitters, indexed by lit * 10 + lightEnabled + 2 * localLights.")
+    lines.append("static const Variant s_modernVariants[20] = {")
+
+    for name in modern_table:
+        lines.append("    { \"HoT_%s\", %s, sizeof(%s) }," % (name[2:], name, name))
+
+    lines.append("};")
+    lines.append("")
+    lines.append("// HoT: modern emitter pixel shaders, indexed by Mod, 2ColorTex_3AlphaTex, 3ColorTex_3AlphaTex.")
+    lines.append("static const Variant s_modernPixel[3] = {")
+
+    for name in pixel_table:
+        lines.append("    { \"HoT_%s\", %s, sizeof(%s) }," % (name[2:], name, name))
+
+    lines.append("};")
+    lines.append("")
     lines.append("}")
     lines.append("")
     lines.append("#endif")
     lines.append("")
 
-    with open(OUTPUT, "w", newline="\n") as f:
+    with open(OUTPUT, "w", newline="\r\n") as f:
         f.write("\n".join(lines))
 
-    print("%d variants, %d distinct" % (len(table), len(arrays)))
+    print("%d variants, %d modern, %d pixel, %d distinct" % (len(table), len(modern_table), len(pixel_table), len(arrays)))
 
 
 if __name__ == "__main__":

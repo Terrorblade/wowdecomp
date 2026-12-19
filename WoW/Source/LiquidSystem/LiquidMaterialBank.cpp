@@ -4,6 +4,7 @@
 #include "WoW/Source/DB/WowClientDB.h"
 #include "WoW/Source/DB/Rec/LiquidTypeRec.h"
 #include "WoW/Source/DB/Rec/LiquidMaterialRec.h"
+#include "HoT/Liquid/ModernLiquid.h"
 
 // STATIC: 0x00D43B24
 TSGrowableArray<Liquid::IMaterial*> Liquid::CMaterialBank::s_materials;
@@ -30,6 +31,28 @@ void Liquid::ClearMaterials() {
     Liquid::s_waterFFPAllocator.Clear(".?AVCMaterialWaterFFP@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_magmaAllocator.Clear(".?AVCMaterialMagma@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_magmaFFPAllocator.Clear(".?AVCMaterialMagmaFFP@Liquid@@", SLOG_OBJECT, 1);
+    Liquid::s_felAllocator.Clear(".?AVCMaterialFel@Liquid@@", SLOG_OBJECT, 1);
+}
+
+// HoT: retail materials only run on the built in vs_3_0 and ps_3_0 shaders, other devices keep the classic material.
+const HoT::Liquid::ModernLiquidType* Liquid::GetModernType(uint32_t liquidType) {
+    if (!Liquid::s_shadersEnabled || !g_theGxDevicePtr) {
+        return nullptr;
+    }
+
+    EGxApi api = g_theGxDevicePtr->DeviceApi();
+
+    if (api != GxApi_D3d9 && api != GxApi_D3d9Ex) {
+        return nullptr;
+    }
+
+    const CGxCaps& caps = g_theGxDevicePtr->Caps();
+
+    if (caps.m_shaderTargets[GxSh_Vertex] < GxShVS_vs_3_0 || caps.m_shaderTargets[GxSh_Pixel] < GxShPS_ps_3_0) {
+        return nullptr;
+    }
+
+    return HoT::Liquid::FindType(liquidType);
 }
 
 // VERIFY: 85245160 auto
@@ -57,8 +80,11 @@ Liquid::IMaterial* Liquid::CMaterialBank::GetMaterial(uint32_t liquidType) {
     }
 
     uint32_t materialId = typeRec->m_materialID;
+    const HoT::Liquid::ModernLiquidType* modern = Liquid::GetModernType(liquidType);
 
-    if (materialId < 1 || materialId > 3) {
+    if (modern) {
+        materialId = modern->m_materialId;
+    } else if (materialId < 1 || materialId > 3) {
         materialId = 1;
     }
 
@@ -98,6 +124,10 @@ Liquid::IMaterial* Liquid::CMaterialBank::GetMaterial(uint32_t liquidType) {
             } else {
                 material = Liquid::CMaterialProcWaterFFP::Create();
             }
+            break;
+
+        case HoT::Liquid::MODERN_MATERIAL_FEL:
+            material = Liquid::CMaterialFel::Create();
             break;
     }
 

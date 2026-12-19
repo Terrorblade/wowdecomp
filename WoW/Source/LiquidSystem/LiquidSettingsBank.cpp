@@ -1,9 +1,11 @@
 #include "Liquid.h"
+#include <cstring>
 #include "Engine/Source/Services/SysMessage.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "WoW/Source/DB/WowClientDB.h"
 #include "WoW/Source/DB/Rec/LiquidTypeRec.h"
 #include "WoW/Source/DB/Rec/LiquidMaterialRec.h"
+#include "HoT/Liquid/ModernLiquid.h"
 
 // STATIC: 0x00D43B00
 CDataAllocator Liquid::s_settingsAllocator(sizeof(Liquid::CMaterialSettings), 0x20);
@@ -75,6 +77,28 @@ bool Liquid::CSettingsBank::UpdateRecord(Liquid::CMaterialSettings* settings, ui
     }
 
     settings->m_transparent = materialRec->m_flags & LIQUID_MATERIAL_FLAG_TRANSPARENT;
+
+    // HoT: a retail material takes its textures and parameters from LiquidType.db2 instead.
+    const HoT::Liquid::ModernLiquidType* modern = Liquid::GetModernType(liquidType);
+    settings->m_modernMaterial = modern ? modern->m_materialId : 0;
+
+    for (uint32_t i = 0; i < 6; i++) {
+        settings->m_frameCounts[i] = modern ? modern->m_frameCounts[i] : 0;
+    }
+
+    if (modern) {
+        for (uint32_t i = 0; i < 6; i++) {
+            SStrCopy(settings->m_textureNames[i], modern->m_textures[i] ? modern->m_textures[i] : "", sizeof(settings->m_textureNames[i]));
+        }
+
+        memcpy(&settings->m_colors[0], &modern->m_colors[0], sizeof(settings->m_colors[0]));
+        memcpy(&settings->m_colors[1], &modern->m_colors[1], sizeof(settings->m_colors[1]));
+        memcpy(settings->m_ints, modern->m_ints, sizeof(settings->m_ints));
+        memcpy(settings->m_floats, modern->m_floats, sizeof(settings->m_floats));
+        memcpy(settings->m_coefficients, modern->m_coefficients, sizeof(settings->m_coefficients));
+        settings->m_transparent = modern->m_transparent;
+    }
+
     settings->InitTexture();
 
     return true;
@@ -92,7 +116,16 @@ Liquid::CMaterialSettings* Liquid::CSettingsBank::GetSettings(uint32_t liquidTyp
                 Liquid::s_settingsAllocator.PutData(settings, nullptr, 0);
             }
 
-            return Liquid::CSettingsBank::s_settings.m_data[liquidType];
+            Liquid::CMaterialSettings* cached = Liquid::CSettingsBank::s_settings.m_data[liquidType];
+
+            // HoT: the shader switch on world load can move a type between its retail and classic material.
+            const HoT::Liquid::ModernLiquidType* modern = Liquid::GetModernType(liquidType);
+
+            if (cached->m_modernMaterial != (modern ? modern->m_materialId : 0)) {
+                Liquid::CSettingsBank::UpdateRecord(cached, liquidType);
+            }
+
+            return cached;
         }
 
         if (!settings) {

@@ -372,6 +372,8 @@ class M2Batch {
         NO_PROJECTED_TEXTURE_RECEIVE = 0x20,
         SURFACE_SORT_MASK = 3,
         MULTI_SAMPLE_VERTICES = 0x40,
+        // HoT: modern batches drawn with a Diffuse_EdgeFade vertex shader.
+        EDGE_FADE = 0x80,
     };
 
     enum SHADER_ID : uint16_t {

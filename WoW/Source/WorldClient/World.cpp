@@ -1928,7 +1928,8 @@ void CWorldScene::UpdateViewerLiquid() {
         CMapObjGroup* group = CWorldScene::s_viewerMapObjDef->m_owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[0], 0);
 
         if (group && group->QueryLiquid(local, &liquidType, &level)) {
-            s_viewerLiquidDepth = level - local.z;
+            // HoT: the depth is in WMO units, a scaled placement scales it back to world units.
+            s_viewerLiquidDepth = (level - local.z) * CWorldScene::s_viewerMapObjDef->GetScale();
         }
     }
 
@@ -3060,7 +3061,19 @@ void CWorldScene::RenderMapObjDefGroups() {
             }
 
             s_curGroupIsInterior = interior;
+
+            // HoT: a scaled placement scales the normals too, the fixed function path needs them renormalized for lighting.
+            bool renormalize = !CShaderEffect::s_enableShaders && mapObjDef->GetScale() != 1.0f;
+
+            if (renormalize) {
+                GxRsSet(GxRs_NormalizeNormals, 1);
+            }
+
             mapObj->RenderGroup(group->m_groupNum, mapObjDef->m_invMat, &group->m_frustumList);
+
+            if (renormalize) {
+                GxRsSet(GxRs_NormalizeNormals, 0);
+            }
         }
 
         CWFrustum* frustum = group->m_frustumList.Head();

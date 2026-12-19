@@ -16,6 +16,16 @@
 #define SHADOW 0
 #endif
 
+// HoT: modern (MD21) emitters, two scrolled layer coordinates and the EXP2 alpha cutoff for ParticleModernPixel.hlsl.
+#ifndef MODERN
+#define MODERN 0
+#endif
+
+#if MODERN
+#undef SHADOW
+#define SHADOW 0
+#endif
+
 float4 c_proj[4] : register(c2);
 float4 c_texMtx[2] : register(c6);
 float4 c_sunDiffuse : register(c10);
@@ -30,6 +40,7 @@ float4 c_emissive : register(c29);
 float4 c_fog : register(c30);
 float4 c_worldView[3] : register(c31);
 float4 c_particleNormal : register(c35);
+float4 c_layerScale : register(c36);
 float4 c_shadow[12] : register(c224);
 
 struct VsIn {
@@ -40,12 +51,20 @@ struct VsIn {
     float3 axisV : TEXCOORD3;
     float2 texBase : TEXCOORD4;
     float2 texCell : TEXCOORD5;
+#if MODERN
+    float2 layer0 : TEXCOORD6;
+    float3 layer1Cutoff : TEXCOORD7;
+#endif
 };
 
 struct VsOut {
     float4 position : POSITION;
     float4 color : COLOR0;
     float2 texCoord : TEXCOORD0;
+#if MODERN
+    float4 layers : TEXCOORD1;
+    float2 cutoffFog : TEXCOORD2;
+#endif
 #if SHADOW >= 1
     float3 shadowPosition : TEXCOORD1;
     float3 shadowNormal : TEXCOORD2;
@@ -57,7 +76,9 @@ struct VsOut {
     float4 shadow1 : TEXCOORD4;
     float4 shadow2 : TEXCOORD5;
 #endif
+#if !MODERN
     float fog : FOG;
+#endif
 };
 
 float AttenComponent(float4 v, int i) {
@@ -71,11 +92,19 @@ VsOut main(VsIn input) {
     float4 p = float4(dot(c_worldView[0], local), dot(c_worldView[1], local), dot(c_worldView[2], local), 1.0f);
 
     output.position = float4(dot(c_proj[0], p), dot(c_proj[1], p), dot(c_proj[2], p), dot(c_proj[3], p));
-    output.fog = min(pow(max(p.z * c_fog.x + c_fog.y, 0.0f), c_fog.z), 1.0f);
+    float fog = min(pow(max(p.z * c_fog.x + c_fog.y, 0.0f), c_fog.z), 1.0f);
 
-    float2 uv = input.texBase + float2(input.corner.x + 1.0f, 1.0f - input.corner.y) * 0.5f * input.texCell;
+    float2 corner01 = float2(input.corner.x + 1.0f, 1.0f - input.corner.y) * 0.5f;
+    float2 uv = input.texBase + corner01 * input.texCell;
     float3 uv1 = float3(uv, 1.0f);
     output.texCoord = float2(dot(c_texMtx[0].xyw, uv1), dot(c_texMtx[1].xyw, uv1));
+
+#if MODERN
+    output.layers = float4(corner01 * c_layerScale.xy + input.layer0, corner01 * c_layerScale.zw + input.layer1Cutoff.xy);
+    output.cutoffFog = float2(input.layer1Cutoff.z, fog);
+#else
+    output.fog = fog;
+#endif
 
 #if LIT
     float3 normal = normalize(float3(dot(c_worldView[0].xyz, c_particleNormal.xyz), dot(c_worldView[1].xyz, c_particleNormal.xyz), dot(c_worldView[2].xyz, c_particleNormal.xyz)));

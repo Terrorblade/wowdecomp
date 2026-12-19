@@ -5,6 +5,7 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Liquid/ModernLiquid.h"
 #include "Engine/Source/Tempest/CMath.h"
 
 enum LiquidTextureCounts : uint32_t {
@@ -117,6 +118,38 @@ CGxTex* Liquid::CMaterialSettings::GetTexture(uint32_t index, uint32_t period) {
 Liquid::CMaterialSettings::CMaterialSettings() {
 }
 
+// HoT: the current frame, the one after it and how far the period has moved between them, for materials that crossfade.
+CGxTex* Liquid::CMaterialSettings::GetTextureFrames(uint32_t index, uint32_t period, CGxTex** next, float* blend) {
+    CGxTex* current = this->GetTexture(index, period);
+    *next = current;
+    *blend = 0.0f;
+
+    uint32_t count = this->m_textures[index].Count();
+
+    if (!current || count < 2 || !this->m_texturesReady[index]) {
+        return current;
+    }
+
+    if (!period) {
+        period = 1;
+    }
+
+    float position = static_cast<float>(OsGetAsyncTimeMs() % period) / static_cast<float>(period) * static_cast<float>(count);
+    uint32_t frame = static_cast<uint32_t>(position) % count;
+    *blend = position - static_cast<float>(static_cast<uint32_t>(position));
+
+    CGxTex* first = TextureGetGxTex(this->m_textures[index].m_data[frame], 1, nullptr);
+    CGxTex* second = TextureGetGxTex(this->m_textures[index].m_data[(frame + 1) % count], 1, nullptr);
+
+    if (!first || !second) {
+        *blend = 0.0f;
+        return current;
+    }
+
+    *next = second;
+    return first;
+}
+
 // VERIFY: d19ea806 manual
 // OFFSET: 0x008A2450
 void Liquid::CMaterialSettings::InitTexture() {
@@ -130,15 +163,19 @@ void Liquid::CMaterialSettings::InitTexture() {
         }
 
         int32_t procedural = SStrStrI(name, "procedural") != nullptr;
-        CGxTexFlags flags(procedural ? GxTex_Linear : GxTex_LinearMipLinear, !procedural, !procedural, 0, 0, 0, 1, 0, 0, 0);
+        // HoT: the fel shore strip is looked up by depth in V, wrapping blended its transparent waterline row into the open liquid row.
+        bool clampV = this->m_modernMaterial == HoT::Liquid::MODERN_MATERIAL_FEL && i == 3;
+        CGxTexFlags flags(procedural ? GxTex_Linear : GxTex_LinearMipLinear, !procedural, !procedural && !clampV, 0, 0, 0, 1, 0, 0, 0);
         bool animated = SStrStrI(name, "%d") != nullptr;
         CStatus status;
+        // HoT: retail rows give each slot its own frame count.
+        uint32_t frameCount = this->m_frameCounts[i] ? this->m_frameCounts[i] : NUM_LIQUID_TEX_FRAMES;
 
         if (animated) {
             char fileName[128];
             int32_t hasBlob = 0;
 
-            for (uint32_t frame = 1; frame <= NUM_LIQUID_TEX_FRAMES; frame++) {
+            for (uint32_t frame = 1; frame <= frameCount; frame++) {
                 SStrPrintf(fileName, sizeof(fileName), name, frame);
                 CTexture* texture = TextureCreate(fileName, flags, &status, 0);
                 this->m_textures[i].New(texture);
@@ -149,7 +186,7 @@ void Liquid::CMaterialSettings::InitTexture() {
             }
 
             if (hasBlob) {
-                for (uint32_t frame = 1; frame <= NUM_LIQUID_TEX_FRAMES; frame++) {
+                for (uint32_t frame = 1; frame <= frameCount; frame++) {
                     SStrPrintf(fileName, sizeof(fileName), name, frame);
                     CTexture* texture = TextureCreateBlob(fileName, flags, &status, 1);
 

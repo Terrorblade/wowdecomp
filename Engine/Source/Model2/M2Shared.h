@@ -114,7 +114,7 @@ class CM2Shared {
     int32_t FinishLoadingSkinProfile(uint32_t size);
     uint32_t GetSkinProfileIndex(uint32_t maxBones);
     CShaderEffect* GetEffect(M2Batch* batch);
-    CShaderEffect* GetEffect(uint32_t textureCount, uint16_t shader, uint16_t textureCoordComboIndex);
+    CShaderEffect* GetEffect(uint32_t textureCount, uint16_t shader, uint16_t textureCoordComboIndex, int32_t edgeFade = 0);
     int32_t Initialize();
     int32_t InitializeSkinProfile();
     int32_t Load(SFileImpl* file, int32_t flags, CAaBox* boundingBox);

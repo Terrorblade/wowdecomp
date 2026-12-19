@@ -23,6 +23,10 @@ class CTexture;
 class LiquidMaterialRec;
 class LiquidTypeRec;
 
+namespace HoT::Liquid {
+    struct ModernLiquidType;
+}
+
 enum PROC_TEXTURE : int32_t {
     PROC_TEXTURE_UNKNOWN_0 = 0,
     PROC_TEXTURE_WMO_WATER = 1,
@@ -198,6 +202,22 @@ namespace Liquid {
         virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
     };
 
+    // HoT: the retail fel material (LiquidMaterial 13), shaders built in from Shaders/LiquidFel*.hlsl.
+    class CMaterialFel : public IMaterial {
+        public:
+        static int32_t s_refCount;
+        static CGxShader* s_vertexShader;
+        static CGxShader* s_pixelShader;
+
+        static CMaterialFel* Create();
+
+        virtual ~CMaterialFel();
+        virtual void Release();
+        virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
+
+        CMaterialFel();
+    };
+
     class IVertexData {
         public:
         /* 0004 */ uint32_t unused_0004;
@@ -272,6 +292,10 @@ namespace Liquid {
         /* 0364 */ int32_t m_texturesReady[TEXTURE_CNT];
         /* 037C */ TSGrowableArray<CTexture*> m_textures[TEXTURE_CNT];
         /* 03DC */ TSGrowableArray<CTexture*> m_pendingTextures[TEXTURE_CNT];
+        // HoT: set from LiquidType.db2 when a retail material renders this type.
+        uint32_t m_modernMaterial = 0;
+        uint32_t m_frameCounts[TEXTURE_CNT] = {};
+        float m_coefficients[4] = {};
 
         CMaterialSettings();
         ~CMaterialSettings();
@@ -279,6 +303,7 @@ namespace Liquid {
         float GetFloat(uint32_t index) const;
         int32_t GetInt(uint32_t index) const;
         CGxTex* GetTexture(uint32_t index, uint32_t period);
+        CGxTex* GetTextureFrames(uint32_t index, uint32_t period, CGxTex** next, float* blend);
         void InitTexture();
     };
 
@@ -347,6 +372,7 @@ namespace Liquid {
     extern CDataAllocator s_waterFFPAllocator;
     extern CDataAllocator s_magmaAllocator;
     extern CDataAllocator s_magmaFFPAllocator;
+    extern CDataAllocator s_felAllocator;
     extern float s_worldCoordScale;
     extern int32_t s_specularEnabled;
     extern IDatabase<LiquidMaterialRec>* s_liquidMaterialDB;
@@ -374,6 +400,7 @@ namespace Liquid {
     void DestroyProceduralTextures();
     void ExtWaterDepthTexCallback(EGxTexCommand command, uint32_t width, uint32_t height, uint32_t depth, uint32_t mipLevel, void* userArg, uint32_t& texelStrideInBytes, const void*& texels);
     const char* GetShaderSuffix();
+    const HoT::Liquid::ModernLiquidType* GetModernType(uint32_t liquidType);
     C44Matrix* GetTexScrollMtx(const C2Vector& speed);
     int32_t Initialize(int32_t a1, float a2, int32_t a3, const char* a4, IDatabase<LiquidTypeRec>* liquidTypeDB, IDatabase<LiquidMaterialRec>* liquidMaterialDB);
     void InvalidateProceduralTextures();

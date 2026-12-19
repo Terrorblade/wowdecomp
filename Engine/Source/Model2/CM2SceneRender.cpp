@@ -570,6 +570,11 @@ void CM2SceneRender::DrawBatchProj() {
     this->SetupLighting();
     this->SetupMaterial();
 
+    // HoT: a one texture decal must not inherit the previous draw's second texture as its depth fade.
+    if (this->m_curBatch->m_textureCount < 2) {
+        g_theGxDevicePtr->RsSet(GxRs_Texture1, nullptr);
+    }
+
     CShaderEffect* effect;
 
     if (g_theGxDevicePtr->m_appRenderStates[GxRs_BlendingMode].m_value.m_data.i[0] == GxBlend_Mod) {
@@ -734,7 +739,7 @@ void CM2SceneRender::RenderBatchedParticle(CParticleEmitter2* emitter, CGxBuf* b
     effect->SetCurrent();
     this->SetupLighting();
     this->SetupMaterial();
-    CParticleEmitter2::RenderParticleInstances(buf, instanceCount, emitter->m_params.m_materialFlags & 1);
+    CParticleEmitter2::RenderParticleInstances(buf, instanceCount, emitter);
 }
 
 // VERIFY: 1504273d manual
@@ -776,6 +781,11 @@ uint32_t CM2SceneRender::DrawBatchedParticle(uint32_t index, M2Element* elements
         uint32_t otherInstances = otherParticles * (otherEmitter->m_vertsPerParticle / 4);
 
         if (otherEmitter->m_params.m_materialBlend != materialBlend) {
+            break;
+        }
+
+        // HoT: modern emitters carry their own layers and multipliers, only the same source emitter shares a batch.
+        if ((emitter->UsesModernShader() || otherEmitter->UsesModernShader()) && otherEmitter->m_modern != emitter->m_modern) {
             break;
         }
 

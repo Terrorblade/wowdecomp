@@ -42,6 +42,7 @@
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "Engine/Source/Os/Processor.h"
+#include "HoT/Models/ModernM2.h"
 
 // STATIC: 0x00A45570
 // HoT: material blend 7 draws with the BlendAdd state.
@@ -7763,15 +7764,27 @@ int32_t CM2Model::InitializeLoaded() {
                     material.m_flags &= ~CParticleMat::DEPTH_WRITE;
                     break;
 
+                // HoT: modern emitters add blend 7, src * 1 + dst * (1 - srcAlpha).
+                case M2PARTICLEBLEND_BLEND_ADD:
+                    material.m_blendMode = GxBlend_BlendAdd;
+                    material.m_flags &= ~CParticleMat::DEPTH_WRITE;
+                    break;
+
                 default:
-                    // HoT: modern emitter blends past 6 draw with the Screen state and no alpha test.
-                    material.m_blendMode = 12;
-                    material.m_flags &= ~4u;
+                    material.m_blendMode = GxBlend_Alpha;
+                    material.m_flags &= ~CParticleMat::DEPTH_WRITE;
                     break;
             }
 
             material.m_flags = (material.m_flags & ~CParticleMat::LIT) | ((flags & M2Particle::UNLIT) ? CParticleMat::NONE : CParticleMat::LIT);
             material.m_flags = (material.m_flags & ~CParticleMat::FOGGED) | ((flags & M2Particle::UNFOGGED) ? CParticleMat::NONE : CParticleMat::FOGGED);
+
+            const HoT::Models::ModernParticle* modern = HoT::Models::GetParticle(this->m_shared->m_modern, i);
+
+            // HoT: multi-texture and refraction emitters are always unlit.
+            if (modern && (modern->m_flags & (HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE | HoT::Models::MODERN_PARTICLE_REFRACTION))) {
+                material.m_flags &= ~CParticleMat::LIT;
+            }
 
             if (flags & M2Particle::SORT_PARTICLES) {
                 emitter->m_flags |= CParticleEmitter2::SORT_PARTICLES;
@@ -7788,6 +7801,13 @@ int32_t CM2Model::InitializeLoaded() {
             }
 
             emitter->SetMaterial(material, this->m_shared->m_textures[particleData->m_textureIndex]);
+
+            if (modern) {
+                uint32_t textureCount = data->m_textures.m_count;
+                CTexture* layer0 = modern->m_layerTextures[0] < textureCount ? this->m_shared->m_textures[modern->m_layerTextures[0]] : nullptr;
+                CTexture* layer1 = modern->m_layerTextures[1] < textureCount ? this->m_shared->m_textures[modern->m_layerTextures[1]] : nullptr;
+                emitter->SetModern(modern, layer0, layer1);
+            }
             emitter->m_params.m_colorTrack = &particleData->m_colorTrack;
             emitter->m_params.m_scaleTrack = &particleData->m_scaleTrack;
             emitter->m_params.m_alphaTrack = &particleData->m_alphaTrack;

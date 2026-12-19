@@ -594,6 +594,12 @@ bool OnWorldKey(const char* key, uint32_t metaKeys, bool down) {
         return OnMiniKey(plain, hotkey, down);
     }
 
+    bool escape = hotkey == "ESCAPE";
+
+    if (down && escape && CallLuaBool("GameEditor_ClosePopup", nullptr)) {
+        return true;
+    }
+
     if (Handler* owner = ToolOwner()) {
         if (owner->OnKey(key, down)) {
             return true;
@@ -601,6 +607,12 @@ bool OnWorldKey(const char* key, uint32_t metaKeys, bool down) {
     }
 
     if (down && CallLuaBool("GameEditor_OnHotkey", hotkey.c_str())) {
+        return true;
+    }
+
+    // Escape with nothing left to cancel or close leaves the editor.
+    if (down && escape) {
+        SetActive(false);
         return true;
     }
 

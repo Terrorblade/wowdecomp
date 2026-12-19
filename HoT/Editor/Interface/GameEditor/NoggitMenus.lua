@@ -39,6 +39,10 @@ function NoggitMenu_CloseAll()
 	idleTime = 0;
 end
 
+function NoggitMenu_IsOpen()
+	return contextMenu ~= nil or openMenu ~= nil;
+end
+
 function NoggitMenuItem_Refresh(self, hover)
 	if ( hover ~= nil ) then
 		self.hover = hover;

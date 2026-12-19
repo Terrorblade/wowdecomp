@@ -2600,6 +2600,28 @@ function GameEditor_IsUIHidden()
 	return uiHidden;
 end
 
+-- Called from C++ on Escape before the tool sees it, so a dialog or popup closes first.
+function GameEditor_ClosePopup()
+	if ( not loaded ) then
+		return false;
+	end
+
+	if ( NoggitMessageBox_OnEscape() ) then
+		return true;
+	end
+
+	if ( NoggitComboBox_ClosePopup() ) then
+		return true;
+	end
+
+	if ( NoggitMenu_IsOpen() ) then
+		NoggitMenu_CloseAll();
+		return true;
+	end
+
+	return false;
+end
+
 -- Called from C++ for keys the active tool did not take, return true when handled.
 function GameEditor_OnHotkey(key)
 	if ( not loaded ) then

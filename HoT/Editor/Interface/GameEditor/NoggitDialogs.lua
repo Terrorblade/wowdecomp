@@ -233,6 +233,16 @@ local function CloseComboPopup()
 	end
 end
 
+-- Returns true when a popup was open.
+function NoggitComboBox_ClosePopup()
+	if ( comboPopup and comboPopup:IsShown() ) then
+		CloseComboPopup();
+		return true;
+	end
+
+	return false;
+end
+
 function NoggitComboBox_SetSelected(combo, index, quiet)
 	local item = combo.items[index];
 
@@ -386,6 +396,19 @@ function NoggitMessageBox_Hide()
 	end
 end
 
+-- Escape presses Cancel, or the only button; a box with neither still keeps the key.
+function NoggitMessageBox_OnEscape()
+	if ( not messageBox or not messageBox:IsShown() ) then
+		return false;
+	end
+
+	if ( messageBox.escapeButton ) then
+		messageBox.escapeButton:Click();
+	end
+
+	return true;
+end
+
 function NoggitMessageBox_Show(title, text, buttons)
 	if ( not messageBox ) then
 		messageBox = CreateFrame("Frame", "NoggitMessageBox", EditorParent);
@@ -430,6 +453,7 @@ function NoggitMessageBox_Show(title, text, buttons)
 
 	local previous;
 	buttons = buttons or { { text = "OK" } };
+	messageBox.escapeButton = nil;
 
 	for i = #buttons, 1, -1 do
 		local definition = buttons[i];
@@ -459,6 +483,10 @@ function NoggitMessageBox_Show(title, text, buttons)
 		end);
 		button:Show();
 		previous = button;
+
+		if ( definition.text == "Cancel" or #buttons == 1 ) then
+			messageBox.escapeButton = button;
+		end
 	end
 
 	box:SetWidth(width);

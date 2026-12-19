@@ -2,6 +2,7 @@
 #include "HoT/Core/Log.h"
 #include "HoT/Features/MapObjVariants.h"
 #include "HoT/Features/TerrainVariants.h"
+#include "HoT/Models/FileDataId.h"
 #include "HoT/Profiler/Profiler.h"
 #include "WoW/Source/WorldClient/WorldLightingConstants.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
@@ -2133,7 +2134,8 @@ void CMap::PreUpdateAreas(bool addToScene) {
         rect.maxX = 16 * area->m_index.x + 15;
         rect.maxY = 16 * area->m_index.y + 15;
 
-        if (rect.minX <= CWorld::chunkRect.maxX && rect.minY <= CWorld::chunkRect.maxY && rect.maxX >= CWorld::chunkRect.minX && rect.maxY >= CWorld::chunkRect.minY && waitForLoad && area->m_asyncObject) {
+        // HoT: a split tile moves m_asyncObject to its next outstanding file, so wait until none are left.
+        while (rect.minX <= CWorld::chunkRect.maxX && rect.minY <= CWorld::chunkRect.maxY && rect.maxX >= CWorld::chunkRect.minX && rect.maxY >= CWorld::chunkRect.minY && waitForLoad && area->m_asyncObject) {
             AsyncFileReadWait(area->m_asyncObject);
         }
 
@@ -2989,40 +2991,84 @@ void CMap::LoadWdt() {
         SErrDisplayAppFatal("CMap::LoadWdt() failed %s\n", CMap::wdtFilename);
     }
 
-    SIffChunk iffChunk;
-    iffChunk.m_token = 0;
-    iffChunk.m_size = 0;
+    // HoT: the WDT is read whole and walked by tag, so newer files with MAID and FDID placements load too.
+    uint32_t fileSize = SFileGetFileSize(file, nullptr);
+    std::vector<uint8_t> wdt(fileSize);
 
-    SFileReadFile(file, &iffChunk, offsetof(SIffChunk, m_data), nullptr, nullptr, 0);
-    SFileReadFile(file, &CMap::version, sizeof(CMap::version), nullptr, nullptr, 0);
-    SFileReadFile(file, &iffChunk, offsetof(SIffChunk, m_data), nullptr, nullptr, 0);
-    SFileReadFile(file, &CMap::header, sizeof(CMap::header), nullptr, nullptr, 0);
-    SFileReadFile(file, &iffChunk, offsetof(SIffChunk, m_data), nullptr, nullptr, 0);
-    SFileReadFile(file, CMap::m_areaInfo, sizeof(CMap::m_areaInfo), nullptr, nullptr, 0);
+    if (fileSize) {
+        SFileReadFile(file, wdt.data(), fileSize, nullptr, nullptr, 0);
+    }
 
-    if (CMap::header.m_flags & SMMapHeader::HAS_GLOBAL_WMO) {
-        char fileName[256];
-        SFileReadFile(file, &iffChunk, offsetof(SIffChunk, m_data), nullptr, nullptr, 0);
-        uint32_t nameSize = iffChunk.m_size < sizeof(fileName) - 1 ? iffChunk.m_size : sizeof(fileName) - 1;
-        fileName[0] = '\0';
-        SFileReadFile(file, fileName, nameSize, nullptr, nullptr, 0);
-        fileName[nameSize] = '\0';
+    char fileName[256];
+    fileName[0] = '\0';
+    SMMapObjDef def = {};
+    bool hasDef = false;
+    memset(&CMap::header, 0, sizeof(CMap::header));
+    memset(CMap::m_areaInfo, 0, sizeof(CMap::m_areaInfo));
 
-        for (uint32_t remaining = iffChunk.m_size - nameSize; remaining;) {
-            char skip[256];
-            uint32_t count = remaining < sizeof(skip) ? remaining : sizeof(skip);
+    for (size_t cursor = 0; cursor + 8 <= wdt.size();) {
+        uint32_t token;
+        uint32_t size;
+        memcpy(&token, &wdt[cursor], 4);
+        memcpy(&size, &wdt[cursor + 4], 4);
+        size_t data = cursor + 8;
 
-            if (!SFileReadFile(file, skip, count, nullptr, nullptr, 0)) {
+        if (size > wdt.size() - data) {
+            break;
+        }
+
+        switch (token) {
+            case SIffChunk::TOKEN_MVER:
+                memcpy(&CMap::version, &wdt[data], size < sizeof(CMap::version) ? size : sizeof(CMap::version));
+                break;
+
+            case SIffChunk::TOKEN_MPHD:
+                memcpy(&CMap::header, &wdt[data], size < sizeof(CMap::header) ? size : sizeof(CMap::header));
+                break;
+
+            case SIffChunk::TOKEN_MAIN:
+                memcpy(CMap::m_areaInfo, &wdt[data], size < sizeof(CMap::m_areaInfo) ? size : sizeof(CMap::m_areaInfo));
+                break;
+
+            case SIffChunk::TOKEN_MWMO: {
+                size_t nameSize = size < sizeof(fileName) - 1 ? size : sizeof(fileName) - 1;
+                memcpy(fileName, &wdt[data], nameSize);
+                fileName[nameSize] = '\0';
                 break;
             }
 
-            remaining -= count;
+            case SIffChunk::TOKEN_MODF:
+                if (size >= sizeof(def) && !hasDef) {
+                    memcpy(&def, &wdt[data], sizeof(def));
+                    hasDef = true;
+                }
+
+                break;
+
+            default:
+                break;
         }
 
-        SFileReadFile(file, &iffChunk, offsetof(SIffChunk, m_data), nullptr, nullptr, 0);
+        cursor = data + size;
+    }
 
-        SMMapObjDef def;
-        SFileReadFile(file, &def, sizeof(def), nullptr, nullptr, 0);
+    // HoT: maps built with height texturing always store 8 bit alpha even when the big alpha bit is clear.
+    if (CMap::header.m_flags & SMMapHeader::HEIGHT_TEXTURING) {
+        CMap::header.m_flags |= SMMapHeader::BIG_ALPHA;
+    }
+
+    // HoT: a newer WDT names its map object by FileDataID instead of carrying MWMO.
+    if (hasDef && !fileName[0] && (def.m_flags & SMMapObjDef::F_FILE_DATA_ID)) {
+        const char* resolved = HoT::Models::Fdid::ResolveModel(def.m_nameId);
+
+        if (resolved) {
+            SStrCopy(fileName, resolved, sizeof(fileName));
+        } else {
+            LOG_WARN << "wdt: " << CMap::wdtFilename << " map object FileDataID " << def.m_nameId << " unresolved";
+        }
+    }
+
+    if ((CMap::header.m_flags & SMMapHeader::HAS_GLOBAL_WMO) && hasDef && fileName[0]) {
         def.m_uniqueId = CMap::uniqueId--;
 
         CMapObjDef* mapObjDef = CMap::mapObjDefHash.Ptr(def.m_uniqueId, CMap::s_mapObjDefHashKey);

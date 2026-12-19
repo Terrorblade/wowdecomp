@@ -379,7 +379,7 @@ static bool BuildChunk(CMapArea* area, uint32_t index, const uint8_t* mcnk, uint
 }
 
 bool BuildTile(CMapArea* area, std::vector<uint8_t>& out, const ObjectChanges* changes) {
-    if (!area || area->m_asyncObject || !area->m_fileBuffer || !area->m_header) {
+    if (!area || area->m_asyncObject || !area->m_fileBuffer || !area->m_header || area->m_split) {
         return false;
     }
 
@@ -509,7 +509,7 @@ bool BuildTile(CMapArea* area, std::vector<uint8_t>& out, const ObjectChanges* c
 }
 
 bool ReloadArea(CMapArea* area, const std::vector<uint8_t>& data) {
-    if (!area || area->m_asyncObject || !area->m_fileBuffer || data.empty()) {
+    if (!area || area->m_asyncObject || !area->m_fileBuffer || area->m_split || data.empty()) {
         return false;
     }
 
@@ -629,7 +629,7 @@ static bool SaveArea(CMapArea* area) {
 }
 
 static void AddArea(std::vector<CMapArea*>& areas, CMapArea* area) {
-    if (area && !area->m_asyncObject && area->m_fileBuffer && std::find(areas.begin(), areas.end(), area) == areas.end()) {
+    if (area && !area->m_asyncObject && area->m_fileBuffer && !area->m_split && std::find(areas.begin(), areas.end(), area) == areas.end()) {
         areas.push_back(area);
     }
 }

@@ -20,6 +20,7 @@ class CMapArea;
 class CMapAreaChunkLink;
 class CMapBaseObjLink;
 class CMapAreaTexture;
+class CMapAreaSplit;
 class CMapChunk;
 struct SMAreaHeader;
 struct SMChunkInfo;
@@ -74,6 +75,7 @@ class CMapArea : public CMapBaseObj {
     /* 00B4 */ int32_t* m_textureFlags;
     /* 00B8 */ Liquid::CAreaData* m_liquid;
     /* 00BC */ CMapChunk* m_mapChunks [256];
+    CMapAreaSplit* m_split;
 
     CMapArea();
     ~CMapArea() override;

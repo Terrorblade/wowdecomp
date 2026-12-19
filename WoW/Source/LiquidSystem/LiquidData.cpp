@@ -82,7 +82,9 @@ const uint8_t* Liquid::CAreaData::GetExistsTable(const SMLiquidInstance* instanc
 // VERIFY: 0ecbc03f manual
 // OFFSET: 0x008A3130
 float Liquid::CInstanceVertexData::GetHeight(uint32_t index) {
-    if (this->m_instance->m_vertexFormat > LIQUID_VERTEX_HEIGHT_TEXCOORD) {
+    uint16_t format = this->m_instance->m_vertexFormat;
+
+    if (format != LIQUID_VERTEX_HEIGHT_DEPTH && format != LIQUID_VERTEX_HEIGHT_TEXCOORD && format != LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH) {
         return 0.0f;
     }
 
@@ -96,6 +98,10 @@ uint8_t Liquid::CInstanceVertexData::GetDepth(uint32_t index) {
 
     if (instance->m_vertexFormat == LIQUID_VERTEX_HEIGHT_DEPTH) {
         return (this->m_data + instance->m_offsetVertexData + 4 * this->m_vertexCount)[index];
+    }
+
+    if (instance->m_vertexFormat == LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH) {
+        return (this->m_data + instance->m_offsetVertexData + 8 * this->m_vertexCount)[index];
     }
 
     if (instance->m_vertexFormat != LIQUID_VERTEX_DEPTH_ONLY) {
@@ -112,7 +118,9 @@ uint8_t Liquid::CInstanceVertexData::GetDepth(uint32_t index) {
 // VERIFY: 5fa5f4f8 manual
 // OFFSET: 0x008A31B0
 const uint16_t* Liquid::CInstanceVertexData::GetTexCoord(uint32_t index) {
-    if (this->m_instance->m_vertexFormat == LIQUID_VERTEX_HEIGHT_TEXCOORD) {
+    uint16_t format = this->m_instance->m_vertexFormat;
+
+    if (format == LIQUID_VERTEX_HEIGHT_TEXCOORD || format == LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH) {
         return reinterpret_cast<const uint16_t*>(this->m_data + this->m_instance->m_offsetVertexData + 4 * (index + this->m_vertexCount));
     }
 

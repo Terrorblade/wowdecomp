@@ -1814,6 +1814,9 @@ void CMapObj::InitPtrs() {
     this->m_doodadDefCount = 0;
     this->m_fogsCount = 0;
     this->m_convexVolumePlaneCount = 0;
+    this->m_modern = false;
+    this->m_groupFileIds = nullptr;
+    this->m_groupFileIdCount = 0;
 }
 
 // VERIFY: 692709d1 manual
@@ -2667,6 +2670,11 @@ void CMapObj::CreateRef(CMapObj* mapObj, uint16_t doodadRef, CMapObjDef* mapObjD
     SMODoodadDef* doodadDef = HoT::Editor::Map::WmoDoodadEdit::Resolve(mapObj, doodadRef);
 
     if (!doodadDef) {
+        return;
+    }
+
+    // HoT: a doodad whose FileDataID did not resolve has an empty name and is skipped.
+    if (!mapObj->m_doodadNameList[doodadDef->m_flags & SMODoodadDef::NAME_INDEX_MASK]) {
         return;
     }
 

@@ -87,6 +87,7 @@ struct SMMapObjDef {
 
     enum FLAGS : uint16_t {
         F_DESTROYABLE = 0x1,
+        F_FILE_DATA_ID = 0x8,
     };
 
     /* 0000 */ uint32_t m_nameId;

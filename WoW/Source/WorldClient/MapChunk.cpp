@@ -35,6 +35,7 @@
 #include "WoW/Source/WorldClient/CWorldOcclusion.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapArea.h"
+#include "WoW/Source/WorldClient/MapAreaSplit.h"
 #include "WoW/Source/WorldClient/MapDoodadDef.h"
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/MapObjGroup.h"
@@ -1030,7 +1031,26 @@ void CMapChunk::CreateRefs(CMapArea* area, uint32_t* mcrfPtr, uint32_t doodadRef
 void CMapChunk::Create(SIffChunk* headerChunk, bool a3) {
     this->m_chunkInfoBeginPtr = reinterpret_cast<uint8_t*>(headerChunk);
     this->ProcessIffChunks(a3);
+    this->CreateFinish(a3);
+}
 
+// HoT: sub-chunks of a split tile were already located across its three files when the tile loaded.
+void CMapChunk::CreateSplit(const CMapChunkParts& parts, bool a3) {
+    this->m_chunkInfoBeginPtr = reinterpret_cast<uint8_t*>(parts.m_headerChunk);
+    this->m_header = reinterpret_cast<SMChunk*>(&parts.m_headerChunk->m_data);
+    this->m_height = parts.m_heights;
+    this->m_vertexShading = parts.m_vertexShading;
+    this->m_normals = parts.m_normals;
+    this->m_shadowMap = parts.m_shadowMap;
+    this->m_layers = parts.m_layers;
+    this->m_additionalShadowmap = parts.m_alpha;
+    this->m_mcrfPtr = reinterpret_cast<uint8_t*>(parts.m_refs);
+    this->m_liquid = nullptr;
+    this->m_soundEmitters = parts.m_soundEmitters;
+    this->CreateFinish(a3);
+}
+
+void CMapChunk::CreateFinish(bool a3) {
     this->m_areaId = this->m_header->m_areaid;
 
     // HoT: remap areas from the map whose ADTs this one reuses.

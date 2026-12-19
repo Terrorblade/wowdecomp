@@ -36,7 +36,7 @@ static CMapArea* LoadedArea(int32_t areaX, int32_t areaY) {
     }
 
     CMapArea* area = CMap::m_areaTable[64 * areaY + areaX];
-    return area && !area->m_asyncObject && area->m_fileBuffer && area->m_header ? area : nullptr;
+    return area && !area->m_asyncObject && area->m_fileBuffer && area->m_header && !area->m_split ? area : nullptr;
 }
 
 static CMapArea* AreaAt(float x, float y) {

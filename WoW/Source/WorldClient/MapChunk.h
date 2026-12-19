@@ -23,6 +23,7 @@ class CMapArea;
 class CiRect;
 namespace World { class FacetData; }
 struct SIffChunk;
+struct CMapChunkParts;
 
 class C3Ray;
 class CM2Lighting;
@@ -116,6 +117,8 @@ class CMapChunk : public CMapBaseObj {
     CMapChunk();
     ~CMapChunk() override;
     void Create(SIffChunk* headerChunk, bool a3);
+    void CreateSplit(const CMapChunkParts& parts, bool a3);
+    void CreateFinish(bool a3);
     void CreateRefs(CMapArea* mapChunk, uint32_t* mcrfPtr, uint32_t doodadRefs, uint32_t mapObjRefs);
     void ProcessIffChunks(bool a3);
     void CreateBounds();
@@ -171,6 +174,7 @@ struct SMChunk {
         LIQUID_MAGMA = 0x10,
         LIQUID_SLIME = 0x20,
         DO_NOT_FIX_ALPHA_MAP = 0x8000,
+        HIGH_RES_HOLES = 0x10000,
     };
 
     /* 0000 */ uint32_t m_flags;

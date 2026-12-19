@@ -199,6 +199,11 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
     /* 01F4 */ int32_t m_mapObjGroupCount;
     /* 01F8 */ CMapObjGroup* m_mapObjGroupArray [512];
 
+    // HoT: set per load for a root in the newer layout (no MOTX, or groups addressed by GFID).
+    bool m_modern;
+    uint32_t* m_groupFileIds;
+    uint32_t m_groupFileIdCount;
+
     CMapObj();
     ~CMapObj();
     void Clear();

@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "WoW/Source/WorldClient/CMapBaseObjLink.h"
 #include "WoW/Source/WorldClient/Map.h"
+#include "WoW/Source/WorldClient/MapAreaSplit.h"
 #include "WoW/Source/WorldClient/MapChunk.h"
 #include "WoW/Source/WorldClient/MapRenderChunk.h"
 #include "WoW/Source/WorldClient/Types.h"
@@ -44,7 +45,9 @@ void CMapArea::PurgeChunk(CMapChunk* chunk) {
 // VERIFY: 3489b6fa manual
 // OFFSET: 0x007C35F0
 void CMapArea::Purge() {
-    if (this->m_asyncObject) {
+    if (this->m_split) {
+        this->m_split->Cancel();
+    } else if (this->m_asyncObject) {
         if (!AsyncFile::Cancel(this->m_asyncObject, CMapArea::FreeAsyncObject)) {
             this->m_fileBuffer = nullptr;
         }
@@ -161,6 +164,17 @@ void CMapArea::BatchChunks(const C2iVector& pos) {
 void CMapArea::LoadTerrainTexture(CMapAreaTexture* areaTexture, int32_t textureId) {
     bool shaders = g_theGxDevicePtr->Caps().m_texTarget[1] && g_theGxDevicePtr->Caps().m_shaderTargets[GxSh_Vertex] && g_theGxDevicePtr->Caps().m_shaderTargets[GxSh_Pixel];
 
+    // HoT: a FileDataID that did not resolve leaves an empty name, drawn black instead of opening nothing.
+    if (!areaTexture->m_textureName[0]) {
+        CImVector color;
+        color.b = 0x00;
+        color.g = 0x00;
+        color.r = 0x00;
+        color.a = 0xFF;
+        areaTexture->m_texture = TextureCreateSolid(color);
+        return;
+    }
+
     uint8_t flags = 0;
 
     if (this->m_textureFlags) {
@@ -188,7 +202,13 @@ void CMapArea::LoadTerrainTexture(CMapAreaTexture* areaTexture, int32_t textureI
         }
 
         SStrCopy(ext, "_s.blp", sizeof(fileName) - (ext - fileName));
-        areaTexture->m_texture = CMap::LoadTexture(fileName);
+
+        // HoT: newer tilesets ship no _s variant, their base texture already carries specular in alpha.
+        if (this->m_split && !SFile::FileExists(fileName)) {
+            areaTexture->m_texture = CMap::LoadTexture(areaTexture->m_textureName);
+        } else {
+            areaTexture->m_texture = CMap::LoadTexture(fileName);
+        }
     }
 }
 
@@ -238,7 +258,12 @@ CMapChunk* CMapArea::PrepareChunk(int32_t chunkX, int32_t chunkY) {
     chunk->m_cOffset.y = chunkY + this->m_tileChunkIndex.y;
     chunk->m_sOffset.x = 8 * (chunkX + this->m_tileChunkIndex.x);
     chunk->m_sOffset.y = 8 * (chunkY + this->m_tileChunkIndex.y);
-    chunk->Create(reinterpret_cast<SIffChunk*>(static_cast<uint8_t*>(this->m_fileBuffer) + this->m_chunkInfo[index].m_offset), firstUse);
+
+    if (this->m_split) {
+        chunk->CreateSplit(this->m_split->m_chunks[index], firstUse);
+    } else {
+        chunk->Create(reinterpret_cast<SIffChunk*>(static_cast<uint8_t*>(this->m_fileBuffer) + this->m_chunkInfo[index].m_offset), firstUse);
+    }
 
     return chunk;
 }
@@ -381,6 +406,7 @@ CMapArea::CMapArea() {
     this->m_flyingBbox = nullptr;
     this->m_textureFlags = nullptr;
     this->m_liquid = nullptr;
+    this->m_split = nullptr;
 }
 
 // VERIFY: 09d8cf56 auto
@@ -395,7 +421,15 @@ void CMapArea::Load(const char* fileName) {
     this->m_asyncObject->m_size = this->m_fileSize;
     this->m_asyncObject->m_userArg = this;
     this->m_asyncObject->m_userPostloadCallback = reinterpret_cast<void*>(&CMapArea::AsyncCallback);
+
+    // HoT: a tile split into _tex0 and _obj0 siblings reads all three files before it is processed.
+    this->m_split = CMapAreaSplit::Open(this, fileName);
+
     AsyncFileReadObject(this->m_asyncObject, 0);
+
+    if (this->m_split) {
+        this->m_split->Queue();
+    }
 }
 
 namespace {
@@ -610,6 +644,12 @@ CMapArea::~CMapArea() {
 
     if (this->m_fileBuffer) {
         CMapArea::FreeAsyncLoadBuffer(this->m_fileBuffer, this->m_fileSize);
+    }
+
+    if (this->m_split) {
+        this->m_split->Release();
+        delete this->m_split;
+        this->m_split = nullptr;
     }
 
     this->unused_008C = 0;

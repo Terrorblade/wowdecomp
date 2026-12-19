@@ -36,6 +36,7 @@ struct SMOLTile;
 union SMOLiquidVert;
 struct SMOMaterial;
 struct SMOPoly;
+struct SMOGroupChunks;
 class VBBList;
 class VBBList_Block;
 
@@ -284,7 +285,7 @@ class CMapObjGroup {
     void InitPtrs();
     void Create();
     void CreateDataPointers(SIffChunk* dataChunk);
-    void CreateOptionalDataPointers(SIffChunk* dataChunk);
+    void CreateOptionalDataPointers(const SMOGroupChunks& chunks);
     void AllocVB();
     void AllocLiquidVB(EGxVertexBufferFormat format, uint32_t vertexCount, uint32_t indexCount, CGxBatch** batch);
     void FreeLiquidVB();

@@ -134,31 +134,63 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
     SFileReadFile(file, this->m_data, size, nullptr, nullptr, 0);
     SFileCloseFile(file);
 
-    uint32_t* chunk = reinterpret_cast<uint32_t*>(this->m_data + reinterpret_cast<uint32_t*>(this->m_data)[1] + 8);
-    char* data = this->m_data + reinterpret_cast<uint32_t*>(this->m_data)[1] + 16;
+    // HoT: walk by tag, newer files put their ML* chunks between MVER and MAOF.
+    char* mwmo = nullptr;
+    uint32_t* mwid = nullptr;
+    char* modf = nullptr;
+    uint32_t modfSize = 0;
+    char* maof = nullptr;
 
-    if (chunk[0] == 0x4D574D4F) {
-        this->m_mapObjNames = data;
-        uint32_t* mwid = reinterpret_cast<uint32_t*>(data + chunk[1]);
-        this->m_mapObjNameOffsets = mwid + 2;
-        uint32_t* modf = reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(mwid) + mwid[1] + 8);
-        this->m_mapObjDefs = reinterpret_cast<SMMapObjDef*>(modf + 2);
-        this->m_mapObjDefCount = modf[1] >> 6;
-        data = reinterpret_cast<char*>(modf + 2) + modf[1] + 8;
+    for (uint32_t offset = 0; size >= 8 && offset <= size - 8;) {
+        uint32_t token = *reinterpret_cast<uint32_t*>(this->m_data + offset);
+        uint32_t chunkSize = *reinterpret_cast<uint32_t*>(this->m_data + offset + 4);
+
+        if (chunkSize > size - offset - 8) {
+            break;
+        }
+
+        char* chunkData = this->m_data + offset + 8;
+
+        if (token == SIffChunk::TOKEN_MWMO) {
+            mwmo = chunkData;
+        } else if (token == SIffChunk::TOKEN_MWID) {
+            mwid = reinterpret_cast<uint32_t*>(chunkData);
+        } else if (token == SIffChunk::TOKEN_MODF) {
+            modf = chunkData;
+            modfSize = chunkSize;
+        } else if (token == SIffChunk::TOKEN_MAOF && chunkSize >= 4096 * sizeof(uint32_t)) {
+            maof = chunkData;
+        }
+
+        offset += 8 + chunkSize;
     }
 
-    this->m_areaOffsets = reinterpret_cast<uint32_t*>(data);
+    if (mwmo && mwid && modf) {
+        this->m_mapObjNames = mwmo;
+        this->m_mapObjNameOffsets = mwid;
+        this->m_mapObjDefs = reinterpret_cast<SMMapObjDef*>(modf);
+        this->m_mapObjDefCount = modfSize >> 6;
+    }
+
+    if (!maof) {
+        return;
+    }
+
+    this->m_areaOffsets = reinterpret_cast<uint32_t*>(maof);
 
     uint32_t index = 0;
+    const uint32_t mareSize = 8 + 545 * sizeof(int16_t);
 
     for (uint32_t y = 0; y < 1024; y += 16) {
         for (uint32_t x = 0; x < 1024; x += 16) {
-            if (this->m_areaOffsets[index]) {
+            if (this->m_areaOffsets[index] && this->m_areaOffsets[index] <= size - mareSize) {
                 char* mare = this->m_data + this->m_areaOffsets[index];
                 CMapAreaLow* area = CMap::AllocAreaLow();
                 this->m_areas[index] = area;
                 area->m_heights = reinterpret_cast<int16_t*>(mare + 8);
-                uint32_t* next = reinterpret_cast<uint32_t*>(mare + reinterpret_cast<uint32_t*>(mare)[1] + 8);
+                uint64_t nextOffset = static_cast<uint64_t>(this->m_areaOffsets[index]) + 8 + reinterpret_cast<uint32_t*>(mare)[1];
+                bool hasNext = nextOffset + 8 + 16 * sizeof(uint16_t) <= size;
+                uint32_t* next = reinterpret_cast<uint32_t*>(this->m_data + (hasNext ? nextOffset : 0));
 
                 int32_t minHeight = 100000;
                 int32_t maxHeight = -100000;
@@ -198,7 +230,7 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
                 float dx = area->m_bbox.t.x - area->m_sphere.c.x;
                 area->m_sphere.r = sqrtf(dx * dx + dy * dy + dz * dz);
 
-                if (next[0] == SIffChunk::TOKEN_MAHO) {
+                if (hasNext && next[0] == SIffChunk::TOKEN_MAHO) {
                     uint16_t* holes = reinterpret_cast<uint16_t*>(next + 2);
                     area->m_holes = holes;
                     area->m_indexCount = 0;

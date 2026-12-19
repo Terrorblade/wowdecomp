@@ -228,6 +228,7 @@ struct SMMapHeader {
         VERTEX_COLORS = 2,
         BIG_ALPHA = 0x4,
         UNKNOWN_8 = 0x8,
+        HEIGHT_TEXTURING = 0x80,
     };
 
     enum MAP_BITS : int32_t {

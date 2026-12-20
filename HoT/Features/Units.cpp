@@ -1,5 +1,6 @@
 #include "HoT/Features/Units.h"
 #include <cstdio>
+#include <initializer_list>
 #include <unordered_map>
 #include <vector>
 #include "Engine/Source/FrameScript/FrameScript.h"
@@ -56,7 +57,7 @@ WOWGUID GuidFromToken(const char* token) {
 
 namespace HoT::HealPrediction {
 
-void OnAuraValuesReceived(WOWGUID guid, uint32_t spellId);
+void OnAuraValuesReceived(WOWGUID guid, const AuraValues::Values& values);
 
 }
 
@@ -300,12 +301,19 @@ static int32_t Packet_SMSG_AURA_VALUES(void* param, NETMESSAGE msgId, uint32_t t
     }
 
     Entry& entry = s_entries[guid][slot];
+    bool sameAura = entry.m_haveData && entry.m_values.m_spellId == values.m_spellId;
+
+    for (uint32_t i = 0; i < NUM_AURA_EFFECTS; i++) {
+        bool grew = values.m_amounts[i] > entry.m_values.m_amounts[i];
+        values.m_peakAmounts[i] = sameAura && !grew ? entry.m_values.m_peakAmounts[i] : values.m_amounts[i];
+    }
+
     entry.m_values = values;
     entry.m_receivedMs = OsGetAsyncTimeMs();
     entry.m_unansweredRequests = 0;
     entry.m_haveData = true;
 
-    HealPrediction::OnAuraValuesReceived(guid, values.m_spellId);
+    HealPrediction::OnAuraValuesReceived(guid, values);
 
     const TooltipCall& shown = s_displayed;
 
@@ -349,91 +357,180 @@ Module* GetModule() {
 namespace HoT::HealPrediction {
 
 static const uint32_t INCOMING_HEAL_GRACE_MS = 1500;
+static const uint32_t ALL_SCHOOLS = 0x7F;
 
 struct IncomingHeal {
     WOWGUID m_caster;
     uint32_t m_spellId;
     uint32_t m_amount;
+    uint32_t m_castEndMs;
     uint32_t m_expiresMs;
 };
 
-struct AbsorbEffects {
+struct SpellEffects {
     uint8_t m_absorbMask;
     uint8_t m_healAbsorbMask;
+    uint8_t m_periodicHealMask;
+    uint8_t m_pctPeriodicHealMask;
+    int32_t m_schools[AuraValues::NUM_AURA_EFFECTS];
+};
+
+struct AbsorbAura {
+    uint32_t m_spellId;
+    WOWGUID m_caster;
+    uint32_t m_amount;
+    uint32_t m_maxAmount;
+    uint32_t m_schoolMask;
+    bool m_healAbsorb;
+    bool m_known;
 };
 
 static GuidMap<std::vector<IncomingHeal>> s_incomingHeals;
-static std::unordered_map<uint32_t, AbsorbEffects> s_spellEffects;
+static std::unordered_map<uint32_t, SpellEffects> s_spellEffects;
+static std::vector<uint32_t> s_absorbSpells;
+static std::vector<uint32_t> s_healAbsorbSpells;
+static bool s_absorbSpellsBuilt;
 
-static const AbsorbEffects& EffectsFor(uint32_t spellId) {
+static SpellEffects ReadEffects(int32_t spellId) {
+    SpellEffects effects = {};
+    SpellRec spell;
+    bool found = g_spellDB.GetRecordPrefix(spellId, &spell, offsetof(SpellRec, m_effectMiscValue) + sizeof(spell.m_effectMiscValue));
+
+    for (uint32_t i = 0; found && i < AuraValues::NUM_AURA_EFFECTS; i++) {
+        int32_t aura = spell.m_effectAura[i];
+        uint8_t bit = static_cast<uint8_t>(1u << i);
+        effects.m_schools[i] = spell.m_effectMiscValue[i];
+
+        if (aura == SPELL_AURA_SCHOOL_ABSORB || aura == SPELL_AURA_MANA_SHIELD) {
+            effects.m_absorbMask |= bit;
+        } else if (aura == SPELL_AURA_SCHOOL_HEAL_ABSORB) {
+            effects.m_healAbsorbMask |= bit;
+        } else if (aura == SPELL_AURA_PERIODIC_HEAL) {
+            effects.m_periodicHealMask |= bit;
+        } else if (aura == SPELL_AURA_OBS_MOD_HEALTH) {
+            effects.m_pctPeriodicHealMask |= bit;
+        }
+    }
+
+    return effects;
+}
+
+static const SpellEffects& EffectsFor(uint32_t spellId) {
     auto it = s_spellEffects.find(spellId);
 
     if (it != s_spellEffects.end()) {
         return it->second;
     }
 
-    AbsorbEffects effects = {};
-    SpellRec spell;
-
-    if (g_spellDB.GetRecordPrefix(static_cast<int32_t>(spellId), &spell, offsetof(SpellRec, m_effectAura) + sizeof(spell.m_effectAura))) {
-        for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
-            int32_t aura = spell.m_effectAura[i];
-
-            if (aura == SPELL_AURA_SCHOOL_ABSORB || aura == SPELL_AURA_MANA_SHIELD) {
-                effects.m_absorbMask |= static_cast<uint8_t>(1u << i);
-            } else if (aura == SPELL_AURA_SCHOOL_HEAL_ABSORB) {
-                effects.m_healAbsorbMask |= static_cast<uint8_t>(1u << i);
-            }
-        }
-    }
-
-    return s_spellEffects.emplace(spellId, effects).first->second;
+    return s_spellEffects.emplace(spellId, ReadEffects(static_cast<int32_t>(spellId))).first->second;
 }
 
-static uint32_t SumAbsorbs(WOWGUID guid, bool healAbsorb) {
-    CGUnit_C* unit = guid ? static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__)) : nullptr;
-
-    if (!unit) {
-        return 0;
+static void BuildAbsorbSpellLists() {
+    if (s_absorbSpellsBuilt || !g_spellDB.m_loaded) {
+        return;
     }
 
-    uint32_t count = unit->GetAuraCount();
-    count = count < NUM_AURA_SLOTS ? count : NUM_AURA_SLOTS;
-    uint32_t total = 0;
+    s_absorbSpellsBuilt = true;
 
-    for (uint32_t slot = 0; slot < count; slot++) {
+    for (int32_t id = g_spellDB.m_minID; id <= g_spellDB.m_maxID; id++) {
+        SpellEffects effects = ReadEffects(id);
+
+        if (effects.m_absorbMask) {
+            s_absorbSpells.push_back(static_cast<uint32_t>(id));
+        }
+
+        if (effects.m_healAbsorbMask) {
+            s_healAbsorbSpells.push_back(static_cast<uint32_t>(id));
+        }
+    }
+}
+
+static CGUnit_C* UnitFromGuid(WOWGUID guid) {
+    return guid ? static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__)) : nullptr;
+}
+
+static uint32_t AuraSlotCount(CGUnit_C* unit) {
+    uint32_t count = unit->GetAuraCount();
+    return count < NUM_AURA_SLOTS ? count : NUM_AURA_SLOTS;
+}
+
+static std::vector<AbsorbAura> CollectAbsorbAuras(WOWGUID guid, uint32_t schoolMask) {
+    std::vector<AbsorbAura> auras;
+    CGUnit_C* unit = UnitFromGuid(guid);
+
+    if (!unit) {
+        return auras;
+    }
+
+    for (uint32_t slot = 0, count = AuraSlotCount(unit); slot < count; slot++) {
         AuraData* aura = unit->GetAura(slot);
 
         if (!aura || !aura->m_spellId) {
             continue;
         }
 
-        const AbsorbEffects& effects = EffectsFor(aura->m_spellId);
-        uint8_t mask = healAbsorb ? effects.m_healAbsorbMask : effects.m_absorbMask;
-        AuraValues::Values values;
+        const SpellEffects& effects = EffectsFor(aura->m_spellId);
 
-        if (!mask || !AuraValues::GetSlotValues(guid, static_cast<uint8_t>(slot), aura->m_spellId, values)) {
+        if (!effects.m_absorbMask && !effects.m_healAbsorbMask) {
             continue;
         }
 
-        for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
-            uint8_t bit = static_cast<uint8_t>(1u << i);
+        AuraValues::Values values;
+        bool known = AuraValues::GetSlotValues(guid, static_cast<uint8_t>(slot), aura->m_spellId, values);
 
-            if ((mask & bit) && (values.m_effectMask & bit) && values.m_amounts[i] > 0) {
-                total += static_cast<uint32_t>(values.m_amounts[i]);
+        for (bool healAbsorb : { false, true }) {
+            uint8_t mask = healAbsorb ? effects.m_healAbsorbMask : effects.m_absorbMask;
+            AbsorbAura entry = { static_cast<uint32_t>(aura->m_spellId), aura->m_creator, 0, 0, 0, healAbsorb, known };
+
+            for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
+                uint8_t bit = static_cast<uint8_t>(1u << i);
+                uint32_t school = static_cast<uint32_t>(effects.m_schools[i]);
+
+                if (!(mask & bit) || !(school & schoolMask)) {
+                    continue;
+                }
+
+                entry.m_schoolMask |= school;
+
+                if (known && (values.m_effectMask & bit) && values.m_amounts[i] > 0) {
+                    entry.m_amount += static_cast<uint32_t>(values.m_amounts[i]);
+                    entry.m_maxAmount += static_cast<uint32_t>(values.m_peakAmounts[i] > values.m_amounts[i] ? values.m_peakAmounts[i] : values.m_amounts[i]);
+                }
+            }
+
+            if (entry.m_schoolMask) {
+                auras.push_back(entry);
             }
         }
+    }
+
+    return auras;
+}
+
+static uint32_t SumAbsorbs(WOWGUID guid, bool healAbsorb, uint32_t schoolMask) {
+    uint32_t total = 0;
+
+    for (const AbsorbAura& aura : CollectAbsorbAuras(guid, schoolMask)) {
+        total += aura.m_healAbsorb == healAbsorb ? aura.m_amount : 0;
     }
 
     return total;
 }
 
 uint32_t GetTotalAbsorbs(WOWGUID guid) {
-    return SumAbsorbs(guid, false);
+    return SumAbsorbs(guid, false, ALL_SCHOOLS);
 }
 
 uint32_t GetTotalHealAbsorbs(WOWGUID guid) {
-    return SumAbsorbs(guid, true);
+    return SumAbsorbs(guid, true, ALL_SCHOOLS);
+}
+
+static void ExpireIncomingHeals(std::vector<IncomingHeal>& heals) {
+    uint32_t now = OsGetAsyncTimeMs();
+
+    for (auto heal = heals.begin(); heal != heals.end();) {
+        heal = static_cast<int32_t>(now - heal->m_expiresMs) >= 0 ? heals.erase(heal) : std::next(heal);
+    }
 }
 
 uint32_t GetIncomingHeals(WOWGUID guid, WOWGUID healer) {
@@ -443,40 +540,106 @@ uint32_t GetIncomingHeals(WOWGUID guid, WOWGUID healer) {
         return 0;
     }
 
-    uint32_t now = OsGetAsyncTimeMs();
+    ExpireIncomingHeals(it->second);
     uint32_t total = 0;
-    std::vector<IncomingHeal>& heals = it->second;
 
-    for (auto heal = heals.begin(); heal != heals.end();) {
-        if (static_cast<int32_t>(now - heal->m_expiresMs) >= 0) {
-            heal = heals.erase(heal);
-            continue;
+    for (const IncomingHeal& heal : it->second) {
+        if (!healer || heal.m_caster == healer) {
+            total += heal.m_amount;
         }
-
-        if (!healer || heal->m_caster == healer) {
-            total += heal->m_amount;
-        }
-
-        ++heal;
     }
 
-    if (heals.empty()) {
+    if (it->second.empty()) {
         s_incomingHeals.erase(it);
     }
 
     return total;
 }
 
-void OnAuraValuesReceived(WOWGUID guid, uint32_t spellId) {
-    const AbsorbEffects& effects = EffectsFor(spellId);
+static uint32_t GetPeriodicHealRemaining(WOWGUID guid, WOWGUID caster) {
+    CGUnit_C* unit = UnitFromGuid(guid);
 
-    if (effects.m_absorbMask) {
-        SignalUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", guid);
+    if (!unit) {
+        return 0;
     }
 
-    if (effects.m_healAbsorbMask) {
-        SignalUnitEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", guid);
+    uint32_t now = OsGetAsyncTimeMs();
+    uint64_t total = 0;
+
+    for (uint32_t slot = 0, count = AuraSlotCount(unit); slot < count; slot++) {
+        AuraData* aura = unit->GetAura(slot);
+
+        if (!aura || !aura->m_spellId || !(aura->m_flags & AURA_FLAG_HAS_DURATION) || (caster && aura->m_creator != caster)) {
+            continue;
+        }
+
+        const SpellEffects& effects = EffectsFor(aura->m_spellId);
+        uint8_t mask = effects.m_periodicHealMask | effects.m_pctPeriodicHealMask;
+        int32_t remainingMs = static_cast<int32_t>(static_cast<uint32_t>(aura->m_endTime) - now);
+        AuraValues::Values values;
+
+        if (!mask || remainingMs <= 0 || !AuraValues::GetSlotValues(guid, static_cast<uint8_t>(slot), aura->m_spellId, values)) {
+            continue;
+        }
+
+        for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
+            uint8_t bit = static_cast<uint8_t>(1u << i);
+
+            if (!(mask & bit) || !(values.m_periodMask & bit) || !values.m_periodsMs[i] || values.m_amounts[i] <= 0) {
+                continue;
+            }
+
+            uint64_t perTick = static_cast<uint64_t>(values.m_amounts[i]);
+
+            if (effects.m_pctPeriodicHealMask & bit) {
+                perTick = perTick * unit->m_unit->m_unitFieldMaxhealth / 100;
+            }
+
+            uint64_t ticks = (static_cast<uint64_t>(remainingMs) + values.m_periodsMs[i] - 1) / values.m_periodsMs[i];
+            total += perTick * ticks;
+        }
     }
+
+    return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
+}
+
+static uint32_t SumAmounts(const SpellEffects& effects, uint8_t mask, const AuraValues::Values& values) {
+    uint32_t total = 0;
+
+    for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
+        uint8_t bit = static_cast<uint8_t>(1u << i);
+
+        if ((mask & bit) && (values.m_effectMask & bit) && values.m_amounts[i] > 0) {
+            total += static_cast<uint32_t>(values.m_amounts[i]);
+        }
+    }
+
+    return total;
+}
+
+void OnAuraValuesReceived(WOWGUID guid, const AuraValues::Values& values) {
+    const SpellEffects& effects = EffectsFor(values.m_spellId);
+    int32_t count = 0;
+    char** tokens = Script_GetTokenIDsFromGUID(guid, &count);
+
+    for (int32_t i = 0; tokens && i < count; i++) {
+        const char* token = tokens[i];
+        Lua::SignalEvent("HOT_UNIT_AURA_VALUES_CHANGED", "%s%u", token, values.m_spellId);
+
+        if (effects.m_absorbMask) {
+            Lua::SignalEvent("UNIT_ABSORB_AMOUNT_CHANGED", "%s", token);
+            Lua::SignalEvent("HOT_UNIT_ABSORB_AURA_CHANGED", "%s%u%u%b", token, values.m_spellId, SumAmounts(effects, effects.m_absorbMask, values), 0);
+        }
+
+        if (effects.m_healAbsorbMask) {
+            Lua::SignalEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "%s", token);
+            Lua::SignalEvent("HOT_UNIT_ABSORB_AURA_CHANGED", "%s%u%u%b", token, values.m_spellId, SumAmounts(effects, effects.m_healAbsorbMask, values), 1);
+        }
+    }
+}
+
+static void FormatGuid(WOWGUID guid, char* out, size_t size) {
+    snprintf(out, size, "0x%016llX", static_cast<unsigned long long>(guid.m_guid));
 }
 
 static int32_t Packet_SMSG_UNIT_HEAL_PREDICTION(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
@@ -492,14 +655,15 @@ static int32_t Packet_SMSG_UNIT_HEAL_PREDICTION(void* param, NETMESSAGE msgId, u
     }
 
     std::vector<IncomingHeal>& heals = s_incomingHeals[target];
+    ExpireIncomingHeals(heals);
 
     for (auto heal = heals.begin(); heal != heals.end();) {
-        bool expired = static_cast<int32_t>(OsGetAsyncTimeMs() - heal->m_expiresMs) >= 0;
-        heal = heal->m_caster == caster || expired ? heals.erase(heal) : std::next(heal);
+        heal = heal->m_caster == caster ? heals.erase(heal) : std::next(heal);
     }
 
     if (amount > 0) {
-        heals.push_back({ caster, spellId, static_cast<uint32_t>(amount), OsGetAsyncTimeMs() + remainingCastMs + INCOMING_HEAL_GRACE_MS });
+        uint32_t castEndMs = OsGetAsyncTimeMs() + remainingCastMs;
+        heals.push_back({ caster, spellId, static_cast<uint32_t>(amount), castEndMs, castEndMs + INCOMING_HEAL_GRACE_MS });
     }
 
     if (heals.empty()) {
@@ -510,16 +674,63 @@ static int32_t Packet_SMSG_UNIT_HEAL_PREDICTION(void* param, NETMESSAGE msgId, u
     return 1;
 }
 
+static int32_t Packet_SMSG_ABSORB_LOG(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
+    Net::Packet packet(msg);
+    WOWGUID attacker = { packet.GetUInt64() };
+    WOWGUID victim = { packet.GetUInt64() };
+    uint32_t spellId = packet.GetUInt32();
+    WOWGUID shieldCaster = { packet.GetUInt64() };
+    uint32_t shieldSpellId = packet.GetUInt32();
+    uint32_t amount = packet.GetUInt32();
+    int32_t remaining = packet.GetInt32();
+    uint8_t flags = packet.GetUInt8();
+
+    char attackerGuid[24];
+    char victimGuid[24];
+    char shieldCasterGuid[24];
+    FormatGuid(attacker, attackerGuid, sizeof(attackerGuid));
+    FormatGuid(victim, victimGuid, sizeof(victimGuid));
+    FormatGuid(shieldCaster, shieldCasterGuid, sizeof(shieldCasterGuid));
+
+    Lua::SignalEvent("HOT_ABSORB_LOG", "%s%s%u%s%u%u%d%b", attackerGuid, victimGuid, spellId, shieldCasterGuid, shieldSpellId, amount, remaining, (flags & 1) ? 1 : 0);
+    return 1;
+}
+
 static bool ResolveUnitArg(lua_State* L, int32_t index, WOWGUID& guid) {
     guid = lua_gettop(L) >= index ? GuidFromToken(lua_tolstring(L, index, nullptr)) : WOWGUID();
     return static_cast<bool>(guid);
+}
+
+static bool ResolveOptionalUnitArg(lua_State* L, int32_t index, WOWGUID& guid) {
+    guid = WOWGUID();
+    return lua_gettop(L) < index || lua_isnil(L, index) || ResolveUnitArg(L, index, guid);
+}
+
+static uint32_t OptionalSchoolMask(lua_State* L, int32_t index) {
+    return lua_gettop(L) >= index && lua_isnumber(L, index) ? static_cast<uint32_t>(lua_tonumber(L, index)) : ALL_SCHOOLS;
+}
+
+static void SetCasterFields(lua_State* L, WOWGUID caster) {
+    const char* token = Script_GetTokenFromGUID(&caster);
+
+    if (token && *token) {
+        lua_pushstring(L, token);
+        lua_setfield(L, -2, "caster");
+    }
+
+    if (caster) {
+        char guid[24];
+        FormatGuid(caster, guid, sizeof(guid));
+        lua_pushstring(L, guid);
+        lua_setfield(L, -2, "casterGUID");
+    }
 }
 
 static int32_t Script_UnitGetTotalAbsorbs(lua_State* L) {
     WOWGUID guid = WOWGUID();
 
     if (ResolveUnitArg(L, 1, guid)) {
-        lua_pushnumber(L, GetTotalAbsorbs(guid));
+        lua_pushnumber(L, SumAbsorbs(guid, false, OptionalSchoolMask(L, 2)));
     } else {
         lua_pushnil(L);
     }
@@ -531,7 +742,7 @@ static int32_t Script_UnitGetTotalHealAbsorbs(lua_State* L) {
     WOWGUID guid = WOWGUID();
 
     if (ResolveUnitArg(L, 1, guid)) {
-        lua_pushnumber(L, GetTotalHealAbsorbs(guid));
+        lua_pushnumber(L, SumAbsorbs(guid, true, OptionalSchoolMask(L, 2)));
     } else {
         lua_pushnil(L);
     }
@@ -554,8 +765,186 @@ static int32_t Script_UnitGetIncomingHeals(lua_State* L) {
     return 1;
 }
 
+static int32_t Script_UnitGetIncomingHealList(lua_State* L) {
+    WOWGUID guid = WOWGUID();
+
+    if (!ResolveUnitArg(L, 1, guid)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    GetIncomingHeals(guid, WOWGUID());
+    auto it = s_incomingHeals.find(guid);
+    int32_t count = it != s_incomingHeals.end() ? static_cast<int32_t>(it->second.size()) : 0;
+    lua_createtable(L, count, 0);
+
+    for (int32_t i = 0; i < count; i++) {
+        const IncomingHeal& heal = it->second[i];
+
+        lua_createtable(L, 0, 5);
+        lua_pushnumber(L, heal.m_spellId);
+        lua_setfield(L, -2, "spellId");
+        lua_pushnumber(L, heal.m_amount);
+        lua_setfield(L, -2, "amount");
+        lua_pushnumber(L, heal.m_castEndMs * 0.001);
+        lua_setfield(L, -2, "endTime");
+        SetCasterFields(L, heal.m_caster);
+        lua_rawseti(L, -2, i + 1);
+    }
+
+    return 1;
+}
+
+static int32_t Script_UnitGetPeriodicHealRemaining(lua_State* L) {
+    WOWGUID guid = WOWGUID();
+    WOWGUID caster = WOWGUID();
+
+    if (!ResolveUnitArg(L, 1, guid)) {
+        lua_pushnil(L);
+    } else if (!ResolveOptionalUnitArg(L, 2, caster)) {
+        lua_pushnumber(L, 0);
+    } else {
+        lua_pushnumber(L, GetPeriodicHealRemaining(guid, caster));
+    }
+
+    return 1;
+}
+
+static int32_t Script_UnitGetAbsorbAuras(lua_State* L) {
+    WOWGUID guid = WOWGUID();
+
+    if (!ResolveUnitArg(L, 1, guid)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    std::vector<AbsorbAura> auras = CollectAbsorbAuras(guid, ALL_SCHOOLS);
+    lua_createtable(L, static_cast<int32_t>(auras.size()), 0);
+
+    for (size_t i = 0; i < auras.size(); i++) {
+        const AbsorbAura& aura = auras[i];
+
+        lua_createtable(L, 0, 7);
+        lua_pushnumber(L, aura.m_spellId);
+        lua_setfield(L, -2, "spellId");
+        lua_pushnumber(L, aura.m_amount);
+        lua_setfield(L, -2, "amount");
+        lua_pushnumber(L, aura.m_maxAmount);
+        lua_setfield(L, -2, "maxAmount");
+        lua_pushnumber(L, aura.m_schoolMask);
+        lua_setfield(L, -2, "schoolMask");
+        lua_pushboolean(L, aura.m_healAbsorb ? 1 : 0);
+        lua_setfield(L, -2, "isHealAbsorb");
+        SetCasterFields(L, aura.m_caster);
+        lua_rawseti(L, -2, static_cast<int32_t>(i + 1));
+    }
+
+    return 1;
+}
+
+static int32_t Script_UnitGetAbsorbBySpell(lua_State* L) {
+    WOWGUID guid = WOWGUID();
+    WOWGUID caster = WOWGUID();
+
+    if (!ResolveUnitArg(L, 1, guid) || !lua_isnumber(L, 2) || !ResolveOptionalUnitArg(L, 3, caster)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    uint32_t spellId = static_cast<uint32_t>(lua_tonumber(L, 2));
+    uint32_t total = 0;
+    uint32_t max = 0;
+    bool found = false;
+
+    for (const AbsorbAura& aura : CollectAbsorbAuras(guid, ALL_SCHOOLS)) {
+        if (aura.m_spellId == spellId && (!caster || aura.m_caster == caster)) {
+            total += aura.m_amount;
+            max += aura.m_maxAmount;
+            found = true;
+        }
+    }
+
+    if (!found) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    lua_pushnumber(L, total);
+    lua_pushnumber(L, max);
+    return 2;
+}
+
+static int32_t Script_UnitAuraValues(lua_State* L) {
+    WOWGUID guid = WOWGUID();
+    WOWGUID caster = WOWGUID();
+    CGUnit_C* unit = ResolveUnitArg(L, 1, guid) && lua_isnumber(L, 2) && ResolveOptionalUnitArg(L, 3, caster) ? UnitFromGuid(guid) : nullptr;
+
+    if (!unit) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    int32_t spellId = static_cast<int32_t>(lua_tonumber(L, 2));
+
+    for (uint32_t slot = 0, count = AuraSlotCount(unit); slot < count; slot++) {
+        AuraData* aura = unit->GetAura(slot);
+
+        if (!aura || aura->m_spellId != spellId || (caster && aura->m_creator != caster)) {
+            continue;
+        }
+
+        AuraValues::Values values;
+
+        if (!AuraValues::GetSlotValues(guid, static_cast<uint8_t>(slot), aura->m_spellId, values)) {
+            break;
+        }
+
+        for (uint32_t i = 0; i < AuraValues::NUM_AURA_EFFECTS; i++) {
+            if (values.m_effectMask & (1u << i)) {
+                lua_pushnumber(L, values.m_amounts[i]);
+            } else {
+                lua_pushnil(L);
+            }
+        }
+
+        lua_pushnumber(L, values.m_stacks);
+        return 4;
+    }
+
+    lua_pushnil(L);
+    return 1;
+}
+
+static int32_t Script_IsAbsorbSpell(lua_State* L) {
+    if (!lua_isnumber(L, 1)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const SpellEffects& effects = EffectsFor(static_cast<uint32_t>(lua_tonumber(L, 1)));
+    lua_pushboolean(L, effects.m_absorbMask ? 1 : 0);
+    lua_pushboolean(L, effects.m_healAbsorbMask ? 1 : 0);
+    return 2;
+}
+
+static int32_t Script_GetAbsorbSpells(lua_State* L) {
+    BuildAbsorbSpellLists();
+    const std::vector<uint32_t>& spells = lua_toboolean(L, 1) ? s_healAbsorbSpells : s_absorbSpells;
+    lua_createtable(L, static_cast<int32_t>(spells.size()), 0);
+
+    for (size_t i = 0; i < spells.size(); i++) {
+        lua_pushnumber(L, spells[i]);
+        lua_rawseti(L, -2, static_cast<int32_t>(i + 1));
+    }
+
+    return 1;
+}
+
 static void OnSpellReloaded(const char* stem) {
     s_spellEffects.clear();
+    s_absorbSpells.clear();
+    s_healAbsorbSpells.clear();
+    s_absorbSpellsBuilt = false;
 }
 
 class HealPredictionModule : public Module {
@@ -566,11 +955,19 @@ class HealPredictionModule : public Module {
 
     void OnInitializeGlobal() override {
         Net::RegisterWorldHandler(Net::SMSG_UNIT_HEAL_PREDICTION, Packet_SMSG_UNIT_HEAL_PREDICTION);
+        Net::RegisterWorldHandler(Net::SMSG_ABSORB_LOG, Packet_SMSG_ABSORB_LOG);
         DB::OnTableReloaded("Spell", OnSpellReloaded);
 
         Lua::RegisterFunction("UnitGetTotalAbsorbs", Script_UnitGetTotalAbsorbs);
         Lua::RegisterFunction("UnitGetTotalHealAbsorbs", Script_UnitGetTotalHealAbsorbs);
         Lua::RegisterFunction("UnitGetIncomingHeals", Script_UnitGetIncomingHeals);
+        Lua::RegisterFunction("UnitGetIncomingHealList", Script_UnitGetIncomingHealList);
+        Lua::RegisterFunction("UnitGetPeriodicHealRemaining", Script_UnitGetPeriodicHealRemaining);
+        Lua::RegisterFunction("UnitGetAbsorbAuras", Script_UnitGetAbsorbAuras);
+        Lua::RegisterFunction("UnitGetAbsorbBySpell", Script_UnitGetAbsorbBySpell);
+        Lua::RegisterFunction("UnitAuraValues", Script_UnitAuraValues);
+        Lua::RegisterFunction("IsAbsorbSpell", Script_IsAbsorbSpell);
+        Lua::RegisterFunction("GetAbsorbSpells", Script_GetAbsorbSpells);
 
         // Read by the interface code that draws the bars.
         CVars::Register("healPredictionAbsorb", "Draw absorb shields on unit frame health bars.", "1");

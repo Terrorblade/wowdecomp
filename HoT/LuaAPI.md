@@ -144,19 +144,33 @@ Setting ids: `0` AoE loot, `1` auto item level, `2` pet auto loot. Ids of 3 or h
 
 ### Absorbs and incoming heals
 
-These functions share their names with the retail API, but the implementation is specific to HoT.
+These functions share their names with the retail API, but the implementation is specific to HoT. Every value comes from the aura amounts the server already sends for tooltips, so a unit that has just come into view can briefly report 0 or nil while the client requests them. The matching event fires when they arrive.
+
+`schoolMask` is the usual school bitmask (1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane) and defaults to all schools. An aura counts toward a school when its effect's misc value includes it, which is the same test the server uses when the shield absorbs.
 
 | Function | Returns | Description |
 |---|---|---|
-| `UnitGetTotalAbsorbs(unit)` | number or nil | Total damage absorb on the unit, including mana shields. nil if the unit token is invalid. May briefly return 0 while the client requests the values from the server. |
-| `UnitGetTotalHealAbsorbs(unit)` | number or nil | Total heal absorb on the unit. |
+| `UnitGetTotalAbsorbs(unit [, schoolMask])` | number or nil | Total damage absorb on the unit, including mana shields, optionally only shields that absorb one of the schools in `schoolMask`. nil if the unit token is invalid. |
+| `UnitGetTotalHealAbsorbs(unit [, schoolMask])` | number or nil | Total heal absorb on the unit, optionally only for heals of the schools in `schoolMask`. |
+| `UnitGetAbsorbAuras(unit)` | table or nil | One entry per absorb or heal absorb aura on the unit, in aura slot order. Fields: `spellId`, `amount` (remaining), `maxAmount`, `schoolMask`, `isHealAbsorb`, `casterGUID`, and `caster` (a unit token, absent when the caster has none). An aura whose values have not arrived yet is listed with amount 0. A spell with both kinds of effect gets one entry of each. |
+| `UnitGetAbsorbBySpell(unit, spellId [, caster])` | number, number or nil | Remaining and maximum absorb (or heal absorb) from `spellId` on the unit, summed over every copy of the aura, or only the ones cast by `caster`. nil if the unit has no absorb aura from that spell. Both are 0 while its values are still being requested. |
 | `UnitGetIncomingHeals(unit [, healer])` | number or nil | Predicted heals currently being cast on the unit, from all casters or only from `healer`. nil if `unit` is invalid, 0 if `healer` is invalid. |
+| `UnitGetIncomingHealList(unit)` | table or nil | One entry per heal being cast on the unit. Fields: `spellId`, `amount`, `endTime` (cast end, in `GetTime()` seconds), `casterGUID`, and `caster` when the caster has a unit token. |
+| `UnitGetPeriodicHealRemaining(unit [, caster])` | number or nil | Healing still to come from heal over time auras on the unit, the current tick amount times the ticks left before each aura expires, optionally only from `caster`. Percent-of-max-health ticks use the unit's current maximum health. Healing taken modifiers and crits are not included. Auras without a duration are skipped. |
+| `UnitAuraValues(unit, spellId [, caster])` | amount1, amount2, amount3, stacks or nil | Live effect amounts and stack count of the first aura from `spellId` on the unit (optionally only from `caster`). An amount is nil when that effect is not sent. Returns nil when there is no such aura or its values have not arrived, `HOT_UNIT_AURA_VALUES_CHANGED` fires when they do. |
+| `IsAbsorbSpell(spellId)` | boolean, boolean | Whether the spell has a damage absorb effect (school absorb or mana shield), and whether it has a heal absorb effect. |
+| `GetAbsorbSpells([healAbsorb])` | table | Every spell id in Spell.dbc with a damage absorb effect, or with a heal absorb effect when `healAbsorb` is true. Built on the first call and cached. |
+
+`maxAmount` is the largest amount seen since the shield was last applied or grew, tracked on the client. It resets whenever the server reports a bigger amount than before, so a refreshed shield starts a new maximum.
 
 | Event | Args | Description |
 |---|---|---|
 | `UNIT_ABSORB_AMOUNT_CHANGED` | unit | Absorb values received for the unit. Fires once per matching unit token, like stock `UNIT_` events. May fire without a change in value. |
 | `UNIT_HEAL_ABSORB_AMOUNT_CHANGED` | unit | Heal absorb values received for the unit. |
+| `HOT_UNIT_ABSORB_AURA_CHANGED` | unit, spellId, amount, isHealAbsorb | Same moment as the two events above, with the spell and its new remaining amount. Fires once per unit token. |
+| `HOT_UNIT_AURA_VALUES_CHANGED` | unit, spellId | Values received for any aura on the unit, the signal to re-read `UnitAuraValues`. |
 | `UNIT_HEAL_PREDICTION` | unit | Incoming heal prediction changed for the unit. |
+| `HOT_ABSORB_LOG` | attackerGUID, victimGUID, spellId, shieldCasterGUID, shieldSpellId, amount, remaining, isHealAbsorb | A shield absorbed part of a hit (or a heal absorb ate part of a heal). `spellId` is the damaging or healing spell, 0 for melee. `remaining` is what is left of the shield, -1 for shields without a fixed amount. Sent only to the shield's caster and the members of their party, so it is not a full combat log. |
 | `HOT_AURA_VALUES_UPDATED` | none | Live values received for the aura tooltip currently shown. Refresh the tooltip to display them. |
 
 Health bar display is controlled by the cvars `healPredictionAbsorb`, `healPredictionAbsorbFullHealth`, `healPredictionAbsorbText` and `healPredictionHealText`, and by the color cvars `healPredictionAbsorbColor`, `healPredictionHealAbsorbColor`, `healPredictionMyHealColor`, `healPredictionOtherHealColor`, `healPredictionAbsorbTextColor` and `healPredictionHealTextColor` (hex rrggbb).

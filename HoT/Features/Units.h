@@ -26,6 +26,7 @@ struct Values {
     uint8_t m_stacks;
     uint8_t m_periodMask;
     uint32_t m_periodsMs[NUM_AURA_EFFECTS];
+    int32_t m_peakAmounts[NUM_AURA_EFFECTS];
 };
 
 // effectIndex is 1 based to match $s1, false means fall back to base points.

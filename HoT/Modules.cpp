@@ -9,7 +9,6 @@
 #include "HoT/Features/GemSocket.h"
 #include "HoT/Game/Dev.h"
 #include "HoT/Game/Session.h"
-#include "HoT/Game/TestHarness.h"
 #include "HoT/Features/ItemRolls.h"
 #include "HoT/Features/Items.h"
 #include "HoT/Features/MapObjVariants.h"
@@ -51,7 +50,6 @@ std::vector<Module*>& Modules() {
         Models::GetModule(),
         Builtins::GetModule(),
         Dev::GetModule(),
-        TestHarness::GetModule(),
         Profiler::GetModule(),
         Feature::GetModule(),
         AuraValues::GetModule(),

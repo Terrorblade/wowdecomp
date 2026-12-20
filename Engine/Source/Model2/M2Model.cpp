@@ -7322,6 +7322,26 @@ void CModelBatchList::Optimize() {
     }
 }
 
+// HoT: modern models store a constant track as one sequence with one key, the MT animate pass skips that shape once m_uint90 is set, so a model that starts opaque never evaluates it.
+template <class T>
+static bool SeedConstantTrack(const M2Track<T>& track, M2ModelTrack<T>& modelTrack) {
+    if (track.m_sequenceTimes.m_count != 1 || !track.m_sequenceKeys.m_count || !track.m_sequenceKeys[0].m_count) {
+        return false;
+    }
+
+    modelTrack.m_currentValue = track.m_sequenceKeys[0][0];
+    return true;
+}
+
+static bool SeedConstantTrack(const M2Track<fixed16>& track, M2ModelTrack<float>& modelTrack) {
+    if (track.m_sequenceTimes.m_count != 1 || !track.m_sequenceKeys.m_count || !track.m_sequenceKeys[0].m_count) {
+        return false;
+    }
+
+    modelTrack.m_currentValue = track.m_sequenceKeys[0][0].m_value * 0.000030518509f;
+    return true;
+}
+
 // VERIFY: 0f5f3316 manual
 // OFFSET: 0x00832EA0
 int32_t CM2Model::InitializeLoaded() {
@@ -7590,6 +7610,26 @@ int32_t CM2Model::InitializeLoaded() {
             this->m_ribbonEmitters[i]->SetDataEnabled(0);
             this->m_ribbons[i].m_visibilityTrack.m_currentValue = 1;
             this->m_ribbons[i].m_alphaTrack.m_currentValue = 1.0f;
+
+            M2ModelRibbon* ribbon = &this->m_ribbons[i];
+            SeedConstantTrack(ribbonData->m_visibilityTrack, ribbon->m_visibilityTrack);
+            SeedConstantTrack(ribbonData->m_alphaTrack, ribbon->m_alphaTrack);
+
+            if (SeedConstantTrack(ribbonData->m_colorTrack, ribbon->m_colorTrack)) {
+                emitter->SetColor(ribbon->m_colorTrack.m_currentValue.x, ribbon->m_colorTrack.m_currentValue.y, ribbon->m_colorTrack.m_currentValue.z);
+            }
+
+            if (SeedConstantTrack(ribbonData->m_heightAboveTrack, ribbon->m_heightAboveTrack)) {
+                emitter->SetAbove(ribbon->m_heightAboveTrack.m_currentValue);
+            }
+
+            if (SeedConstantTrack(ribbonData->m_heightBelowTrack, ribbon->m_heightBelowTrack)) {
+                emitter->SetBelow(ribbon->m_heightBelowTrack.m_currentValue);
+            }
+
+            if (SeedConstantTrack(ribbonData->m_textureSlotTrack, ribbon->m_textureSlotTrack)) {
+                emitter->SetTexSlot(ribbon->m_textureSlotTrack.m_currentValue);
+            }
         }
     }
 
@@ -7862,6 +7902,18 @@ int32_t CM2Model::InitializeLoaded() {
 
             emitter->DetermineIfSimple();
             particle->m_visibilityTrack.m_currentValue = 1;
+
+            SeedConstantTrack(particleData->m_speedTrack, particle->m_speedTrack);
+            SeedConstantTrack(particleData->m_variationTrack, particle->m_variationTrack);
+            SeedConstantTrack(particleData->m_latitudeTrack, particle->m_latitudeTrack);
+            SeedConstantTrack(particleData->m_longitudeTrack, particle->m_longitudeTrack);
+            SeedConstantTrack(particleData->m_gravityTrack, particle->m_gravityTrack);
+            SeedConstantTrack(particleData->m_lifeTrack, particle->m_lifeTrack);
+            SeedConstantTrack(particleData->m_emissionRateTrack, particle->m_emissionRateTrack);
+            SeedConstantTrack(particleData->m_widthTrack, particle->m_widthTrack);
+            SeedConstantTrack(particleData->m_lengthTrack, particle->m_lengthTrack);
+            SeedConstantTrack(particleData->m_zsourceTrack, particle->m_zsourceTrack);
+            SeedConstantTrack(particleData->m_visibilityTrack, particle->m_visibilityTrack);
         }
     }
 

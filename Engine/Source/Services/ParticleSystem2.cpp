@@ -1096,6 +1096,11 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
 
         float fogAlphaTest[4] = { CShaderEffect::s_fogColorAlphaRef.x, CShaderEffect::s_fogColorAlphaRef.y, CShaderEffect::s_fogColorAlphaRef.z, alphaTest };
         float multipliers[4] = { emitter->m_modern->m_colorMult, emitter->m_modern->m_alphaMult, 0.0f, 0.0f };
+
+        // HoT: multi-texture emitters combine their layers as Modx2, or Modx4 with flag 0x20000000, the layer art is authored around mid gray.
+        if (combine) {
+            multipliers[0] *= (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MODX4) ? 4.0f : 2.0f;
+        }
         GxShaderConstantsSet(GxSh_Vertex, 36, layerScale, 1);
         GxShaderConstantsSet(GxSh_Pixel, 32, fogAlphaTest, 1);
         GxShaderConstantsSet(GxSh_Pixel, 33, multipliers, 1);

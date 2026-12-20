@@ -47,6 +47,7 @@ static const uint32_t PARTICLE_LAYER_SCALE = 0x2C;
 static const uint32_t PARTICLE_LAYER_SCROLL = 0x1DC;
 static const uint32_t EXP2_RECORD_SIZE = 0x1C;
 static const uint32_t PARTICLE_GRAVITY_TRACK = 0x84;
+static const uint32_t PARTICLE_ZSOURCE_TRACK = 0xF0;
 static const uint32_t TRACK_LOOP_INDEX = 0x02;
 static const uint32_t TRACK_SEQUENCE_KEYS = 0x0C;
 static const uint32_t CAMERA_TYPE = 0x00;
@@ -403,6 +404,44 @@ static bool ExpandGravityKeys(uint8_t* base, uint32_t size, const M2Data* header
     return true;
 }
 
+// HoT: version 274 emitters (the compressed gravity ones) store 255 as "no z source", the client reads it as a point 255 yards up and fires every particle down local -Z.
+static bool ClearZsourceSentinel(uint8_t* base, uint32_t size, uint8_t* record) {
+    uint8_t* track = record + PARTICLE_ZSOURCE_TRACK;
+    uint32_t slots = Read32(track + TRACK_SEQUENCE_KEYS);
+    uint32_t offset = Read32(track + TRACK_SEQUENCE_KEYS + 4);
+
+    if (!slots || !offset) {
+        return true;
+    }
+
+    if (!Fits(size, offset, slots, sizeof(M2Array<float>))) {
+        return false;
+    }
+
+    for (uint32_t s = 0; s < slots; s++) {
+        const uint8_t* slot = base + offset + s * sizeof(M2Array<float>);
+        uint32_t keyCount = Read32(slot);
+        uint32_t keyOffset = Read32(slot + 4);
+
+        if (!keyCount || !keyOffset || !Fits(size, keyOffset, keyCount, sizeof(float))) {
+            continue;
+        }
+
+        for (uint32_t k = 0; k < keyCount; k++) {
+            uint8_t* key = base + keyOffset + k * sizeof(float);
+            float value;
+            memcpy(&value, key, sizeof(value));
+
+            if (value == 255.0f) {
+                value = 0.0f;
+                memcpy(key, &value, sizeof(value));
+            }
+        }
+    }
+
+    return true;
+}
+
 // The source emitter is the client emitter with the multi-texture scroll fields appended.
 static bool NormalizeParticle(uint8_t* base, uint32_t size, const M2Data* header, const uint8_t* src, uint8_t* dst) {
     memmove(dst, src, sizeof(M2Particle));
@@ -420,6 +459,10 @@ static bool NormalizeParticle(uint8_t* base, uint32_t size, const M2Data* header
     }
 
     Write16(dst + PARTICLE_TEXTURE_INDEX, texture);
+
+    if ((flags & PARTICLE_FLAG_COMPRESSED_GRAVITY) && !ClearZsourceSentinel(base, size, dst)) {
+        return false;
+    }
 
     if ((flags & PARTICLE_FLAG_COMPRESSED_GRAVITY) && !ExpandGravityKeys(base, size, header, dst, flags)) {
         return false;
@@ -1203,10 +1246,52 @@ struct BatchPiece {
     M2Batch m_batch;
     uint16_t m_pair[2];
     bool m_hasPair;
+    bool m_addLayer = false;
 };
 
 static uint16_t MaterialBlend(const M2Data* data, uint16_t materialIndex) {
     return materialIndex < data->m_materials.m_count ? data->m_materials[materialIndex].m_blendMode : 0;
+}
+
+// HoT: the client reads a layered batch's base material one index below its own, so an Add layer needs a copy of the base material right before it.
+static bool AddLayerMaterials(ModernModel* model, M2Data* data, uint16_t baseIndex, uint16_t& outIndex) {
+    uint32_t count = data->m_materials.m_count;
+
+    if (baseIndex >= count || count + 2 > 0xFFFF) {
+        return false;
+    }
+
+    M2Material base = data->m_materials[baseIndex];
+    M2Material layer = base;
+    layer.m_flags = static_cast<uint16_t>(base.m_flags | M2Material::UNLIT);
+    layer.m_blendMode = M2BLEND_ADD;
+
+    for (uint32_t i = 0; i + 1 < count; i++) {
+        const M2Material& a = data->m_materials[i];
+        const M2Material& b = data->m_materials[i + 1];
+
+        if (a.m_flags == base.m_flags && a.m_blendMode == base.m_blendMode && b.m_flags == layer.m_flags && b.m_blendMode == layer.m_blendMode) {
+            outIndex = static_cast<uint16_t>(i);
+            return true;
+        }
+    }
+
+    M2Material* materials = static_cast<M2Material*>(model->Alloc(&data->m_materials, sizeof(M2Material) * (count + 2)));
+
+    if (!materials) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        materials[i] = data->m_materials[i];
+    }
+
+    materials[count] = base;
+    materials[count + 1] = layer;
+    data->m_materials.Set(materials);
+    data->m_materials.m_count = count + 2;
+    outIndex = static_cast<uint16_t>(count);
+    return true;
 }
 
 // Splits one source env batch into a primary plus a follower second pass over the same geometry.
@@ -1294,6 +1379,32 @@ static void DecodeBatch(M2Batch b, uint32_t version, uint32_t weightCount, uint3
             b.m_textureCount = 2;
             b.m_textureCoordComboIndex = LookupPair(coords, 0, 0xFFFF);
             out.push_back({ b, { 0, 0 }, false });
+            return;
+        }
+
+        // HoT: source effect 3 is effect 0 plus its third texture added on the first UV after lighting, an unlit Add layer.
+        if (sourceIndex == 3 && textureCount >= 3) {
+            M2Batch glow = b;
+            b.m_shader = 0x8001;
+            b.m_textureCount = 2;
+            b.m_textureCoordComboIndex = LookupPair(coords, 0, 0xFFFF);
+
+            glow.m_shader = 0;
+            glow.m_textureCount = 1;
+            glow.m_materialLayer = 1;
+            glow.m_textureComboIndex = static_cast<uint16_t>(b.m_textureComboIndex + 2);
+            glow.m_textureCoordComboIndex = LookupSingle(coords, 0);
+
+            if (static_cast<uint32_t>(b.m_textureWeightComboIndex) + 2 < weightCount) {
+                glow.m_textureWeightComboIndex = static_cast<uint16_t>(b.m_textureWeightComboIndex + 2);
+            }
+
+            if (b.m_textureTransformComboIndex != 0xFFFF && static_cast<uint32_t>(b.m_textureTransformComboIndex) + 2 < transformCount) {
+                glow.m_textureTransformComboIndex = static_cast<uint16_t>(b.m_textureTransformComboIndex + 2);
+            }
+
+            out.push_back({ b, { 0, 0 }, false });
+            out.push_back({ glow, { 0, 0 }, false, true });
             return;
         }
 
@@ -1577,6 +1688,22 @@ M2SkinProfile* BuildSkin(ModernModel* model, M2Data* data, const M2SkinProfile* 
 
         std::vector<BatchPiece> pieces;
         DecodeBatch(source, model->m_version, weightCount, transformCount, pieces, coords);
+
+        for (size_t p = 1; p < pieces.size(); p++) {
+            if (!pieces[p].m_addLayer) {
+                continue;
+            }
+
+            uint16_t baseIndex;
+
+            if (AddLayerMaterials(model, data, pieces[p - 1].m_batch.m_materialIndex, baseIndex)) {
+                pieces[p - 1].m_batch.m_materialIndex = baseIndex;
+                pieces[p].m_batch.m_materialIndex = static_cast<uint16_t>(baseIndex + 1);
+            } else {
+                pieces.erase(pieces.begin() + static_cast<ptrdiff_t>(p));
+                p--;
+            }
+        }
 
         for (BatchPiece& piece : pieces) {
             piece.m_batch.m_shader = FinalShader(piece.m_batch, piece.m_hasPair ? piece.m_pair : nullptr, coords, MaterialBlend(data, piece.m_batch.m_materialIndex));

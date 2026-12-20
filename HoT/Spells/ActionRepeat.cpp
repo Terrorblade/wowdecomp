@@ -6,10 +6,12 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "HoT/Core/CVars.h"
 #include "HoT/Core/Modules.h"
+#include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/ActionBarFrame.h"
+#include "WoW/Source/Ui/GameUI.h"
 #include "WoW/Source/Ui/UIBindings.h"
 #include "WoW/Source/Ui/WorldFrame.h"
 
@@ -58,10 +60,24 @@ static bool IsTargeting() {
     return s_targetingSpell != nullptr;
 }
 
-// A repeat sent mid cast only errors, and mid channel the server lets it clip the channel.
+// The cast and channel bars, m_castSpellId is only a prediction that a mismatched reply can leave set for good.
 static bool IsPlayerCasting() {
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
-    return player && (player->m_castSpellId || player->m_channelSpellId);
+
+    if (!player) {
+        return false;
+    }
+
+    uint32_t now = OsGetAsyncTimeMs();
+    return (player->m_castingSpellId && static_cast<int32_t>(now - player->m_castEndTime) < 0) || (player->m_channelSpellId && static_cast<int32_t>(now - player->m_channelEndTime) < 0);
+}
+
+// An on next swing spell stays pending until the swing lands, using it again only plays the error sound.
+static bool IsNextSwingQueued(int32_t slot) {
+    int32_t petSpell;
+    int32_t spellId = CGActionBar::GetSpell(slot, petSpell);
+    SpellRec spell;
+    return spellId && g_spellDB.GetRecord(spellId, &spell) && (spell.m_attributes & (SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE | SPELL_ATTR0_ON_NEXT_SWING)) && Spell_C_IsCurrentSpell(spellId);
 }
 
 // The binding key string lives in the world frame's per key state, which tells us the physical key behind it.
@@ -224,12 +240,12 @@ static void Update() {
             continue;
         }
 
-        if (s_mode == MODE_UNTIL_CAST && (ReadCooldownStart(held.m_actionSlot) > held.m_cooldownStartAtPress || IsTargeting() || (held.m_fired && IsPlayerCasting()))) {
+        if (s_mode == MODE_UNTIL_CAST && (ReadCooldownStart(held.m_actionSlot) > held.m_cooldownStartAtPress || IsTargeting() || (held.m_fired && (IsPlayerCasting() || IsNextSwingQueued(held.m_actionSlot))))) {
             held.m_done = true;
             continue;
         }
 
-        if (IsTargeting() || IsPlayerCasting()) {
+        if (IsTargeting() || IsPlayerCasting() || IsNextSwingQueued(held.m_actionSlot)) {
             held.m_readySinceMs = 0;
             continue;
         }
@@ -252,7 +268,9 @@ static void Update() {
             continue;
         }
 
-        CGActionBar::UseAction(held.m_actionSlot, WOWGUID(), "");
+        // Same target and button as the binding's own release, macro [button] conditions read it.
+        WOWGUID target = CGGameUI::m_lockedTarget;
+        CGActionBar::UseAction(held.m_actionSlot, target, "LeftButton");
         held.m_lastRepeatMs = now;
         held.m_fired = true;
     }

@@ -760,6 +760,7 @@ Fields.item_generator_legendary_template = {
     statGroupOverride = {label = "Stat Group Override", tooltip = "-1 keeps the rolled group", type = "int", ref = "itemgen_statgroup"},
     itemLimitCatagory = {label = "Limit Category", type = "int"},
     essenceItemId = {label = "Essence Item", type = "int", ref = "item"},
+    catalystItemId = {label = "Catalyst Item", type = "int", ref = "item"},
     legendarySpellTemplateId = {label = "Spell Set", tooltip = "legendaryIndex of item_generator_legendary_spell_entry, several legendaries can share one set", type = "int"},
     displayOverride = {label = "Display Override", type = "int"},
     legendaryFlags = {label = "Flags", type = "int", flags = "ItemGenLegendaryFlags"},
@@ -888,7 +889,7 @@ GameEditorData.Groups.item_generator_unique = {
 }
 
 GameEditorData.Groups.item_generator_legendary_template = {
-    {title = "Legendary", columns = {"Id", "Comment", "nameOverride", "loreOverride", "legendaryFlags", "uniqueId", "essenceItemId", "legendarySpellTemplateId"}},
+    {title = "Legendary", columns = {"Id", "Comment", "nameOverride", "loreOverride", "legendaryFlags", "uniqueId", "essenceItemId", "catalystItemId", "legendarySpellTemplateId"}},
     {title = "Rolls On", columns = {"minItemLevel", "maxItemLevel", "itemClass", "itemSubClass", "itemInventoryType", "itemStatGroup", "statGroupMask"}},
     {title = "Effect", columns = {"primaryStatModifier", "secondaryStatModifier", "primaryStatCountMod", "secondaryStatCountMod", "socketMod", "prismaticSocket", "statGroupOverride", "itemLimitCatagory", "displayOverride"}},
 }

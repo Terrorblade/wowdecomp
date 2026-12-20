@@ -45,6 +45,7 @@ enum ErrorCode : uint8_t {
     CRAFT_ERR_ITEM_LOCKED = 5,
     CRAFT_ERR_BUSY = 6,
     CRAFT_ERR_CATALYST_CONFLICT = 7,
+    CRAFT_ERR_CATALYST_STAT_GROUP = 8,
 };
 
 enum CatalystType : uint8_t {
@@ -52,6 +53,7 @@ enum CatalystType : uint8_t {
     CATALYST_STAT_GROUP = 2,
     CATALYST_LEVEL_BOOST = 3,
     CATALYST_TALENT_NOTABLE = 4,
+    CATALYST_LEGENDARY = 5,
 };
 
 struct PatternInfo {
@@ -251,15 +253,19 @@ static bool IsCatalystEntry(uint32_t entry) {
     return s_catalystLookup.find(entry) != s_catalystLookup.end();
 }
 
-static bool StacksWithOtherCatalysts(uint32_t entry, int32_t ignoreSlot) {
+static bool LegendaryAllowsStatCatalyst(const CatalystInfo& legendary, const CatalystInfo& statGroup) {
+    if (statGroup.m_value1 < 0 || statGroup.m_value1 >= 32) {
+        return true;
+    }
+
+    return ((static_cast<uint32_t>(legendary.m_value2) >> statGroup.m_value1) & 1) != 0;
+}
+
+static ErrorCode CheckOtherCatalysts(uint32_t entry, int32_t ignoreSlot) {
     const CatalystInfo* info = FindCatalyst(entry);
 
     if (!info) {
-        return false;
-    }
-
-    if (info->m_type == CATALYST_LEVEL_BOOST) {
-        return true;
+        return CRAFT_ERR_NOT_A_CATALYST;
     }
 
     for (uint32_t i = 0; i < MAX_CATALYSTS; i++) {
@@ -275,12 +281,24 @@ static bool StacksWithOtherCatalysts(uint32_t entry, int32_t ignoreSlot) {
 
         const CatalystInfo* otherInfo = FindCatalyst(other.m_entry);
 
-        if (otherInfo && otherInfo->m_type == info->m_type) {
-            return false;
+        if (!otherInfo) {
+            continue;
+        }
+
+        if (otherInfo->m_type == info->m_type && info->m_type != CATALYST_LEVEL_BOOST) {
+            return CRAFT_ERR_CATALYST_CONFLICT;
+        }
+
+        if (info->m_type == CATALYST_LEGENDARY && otherInfo->m_type == CATALYST_STAT_GROUP && !LegendaryAllowsStatCatalyst(*info, *otherInfo)) {
+            return CRAFT_ERR_CATALYST_STAT_GROUP;
+        }
+
+        if (info->m_type == CATALYST_STAT_GROUP && otherInfo->m_type == CATALYST_LEGENDARY && !LegendaryAllowsStatCatalyst(*otherInfo, *info)) {
+            return CRAFT_ERR_CATALYST_STAT_GROUP;
         }
     }
 
-    return true;
+    return static_cast<ErrorCode>(0);
 }
 
 static bool HasCatalyst(uint64_t guid) {
@@ -342,8 +360,8 @@ static bool PlaceCatalyst(uint64_t guid, uint32_t entry, int32_t preferredSlot) 
         return false;
     }
 
-    if (!StacksWithOtherCatalysts(entry, slot)) {
-        SignalError(CRAFT_ERR_CATALYST_CONFLICT);
+    if (ErrorCode error = CheckOtherCatalysts(entry, slot)) {
+        SignalError(error);
         return false;
     }
 
@@ -672,6 +690,21 @@ static int32_t Packet_SMSG_CRAFTING_DATA(void* param, NETMESSAGE msgId, uint32_t
         info.m_value2 = packet.GetInt32();
         s_catalystList.push_back(info);
         s_catalystLookup[info.m_entry] = info;
+    }
+
+    if (packet.CanRead(2)) {
+        uint16_t legendaryCount = packet.GetUInt16();
+        s_catalystList.reserve(s_catalystList.size() + packet.ClampCount(legendaryCount, 13));
+
+        for (uint32_t i = 0; i < legendaryCount && packet.CanRead(13); i++) {
+            CatalystInfo info;
+            info.m_entry = packet.GetUInt32();
+            info.m_type = packet.GetUInt8();
+            info.m_value1 = packet.GetInt32();
+            info.m_value2 = packet.GetInt32();
+            s_catalystList.push_back(info);
+            s_catalystLookup[info.m_entry] = info;
+        }
     }
 
     Lua::SignalEvent("HOT_CRAFTING_DATA_UPDATE", "%d", static_cast<int32_t>(s_dataVersion));

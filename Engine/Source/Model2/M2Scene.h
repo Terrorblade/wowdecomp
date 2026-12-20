@@ -35,6 +35,8 @@ class M2Element {
         DEPTH_ONLY = 0x1,
         LIQUID_CLIP = 0x2,
         OPTIMIZED = 0x4,
+        // HoT: a flat transparent decal lying on a liquid surface, drawn with a depth bias so the surface under it cannot hide it.
+        LIQUID_DECAL = 0x8,
     };
 
     /* 0000 */ int32_t m_type;

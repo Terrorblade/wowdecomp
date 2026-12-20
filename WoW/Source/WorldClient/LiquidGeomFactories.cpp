@@ -272,11 +272,10 @@ void Liquid::CChunkGeomFactory::GetBuffers(EGxVertexBufferFormat format, CGxBuf*
         CChunkLiquid* liquid = this->m_chunks.m_data[i];
         uint16_t cols = liquid->m_tileEnd.y - liquid->m_tileBegin.y;
         uint16_t rows = liquid->m_tileEnd.x - liquid->m_tileBegin.x;
-        bool centers = liquid->UsesTerrainCenters();
-        uint16_t count = (cols + 1) * (rows + 1) + (centers ? cols * rows : 0);
+        uint16_t count = (cols + 1) * (rows + 1);
         s_vertexCounts.New(count);
         vertexCount += count;
-        indexCount += (centers ? 12 : 6) * cols * rows;
+        indexCount += 6 * cols * rows;
     }
 
     if (!this->m_buf) {
@@ -354,12 +353,6 @@ void Liquid::CChunkGeomFactory::GetBuffers(EGxVertexBufferFormat format, CGxBuf*
 
         g_theGxDevicePtr->BufUnlock(ib, 0);
         ib->m_hasData = 1;
-
-        // HoT: retail liquids index a triangle list instead of strips.
-        if (this->m_chunks.m_count && this->m_chunks.m_data[0]->UsesTerrainCenters()) {
-            batch->m_primType = GxPrim_Triangles;
-        }
-
         this->m_batch = *batch;
     } else {
         *batch = this->m_batch;

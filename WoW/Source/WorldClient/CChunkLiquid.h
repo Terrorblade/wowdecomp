@@ -64,7 +64,6 @@ class CChunkLiquid {
     void Purge();
     void RenderPrep();
     bool TileExists(uint32_t x, uint32_t y) const;
-    bool UsesTerrainCenters() const;
     bool GetTris(World::TriData* triData, const CAaBox& box, const CiRect& rect);
     bool GetTris(World::TriData* triData, uint8_t* codes, const C2iVector& start, const C2iVector& size) const;
     bool GetTris(World::TriData* triData, const CFrustum& frustum, const CiRect& rect) const;

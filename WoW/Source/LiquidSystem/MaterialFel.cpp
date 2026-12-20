@@ -22,7 +22,6 @@ enum FelTextureSlot : uint32_t {
 struct FelVSConstants {
     C44Matrix m_modelViewProj;
     C44Matrix m_worldFromCamera;
-    C4Vector m_fog;
     C4Vector m_uvTransforms[5];
 };
 
@@ -35,7 +34,7 @@ struct FelPSConstants {
     C4Vector m_params0;
     C4Vector m_params1;
     C4Vector m_depthCurve;
-    C4Vector m_shore;
+    C4Vector m_fog;
 };
 
 CDataAllocator Liquid::s_felAllocator(sizeof(Liquid::CMaterialFel), 8);
@@ -139,7 +138,6 @@ void Liquid::CMaterialFel::Render(Liquid::IEnvironment* environment, Liquid::IGe
     vs.m_worldFromCamera.d0 -= cameraPos.x;
     vs.m_worldFromCamera.d1 -= cameraPos.y;
     vs.m_worldFromCamera.d2 -= cameraPos.z;
-    vs.m_fog = Liquid::s_vsConstants.m_fog;
 
     // Retail scrolls the layers by the LiquidObject flow speed, the ADT loader does not keep that id, so they hold still like the flowless fel pits.
     float detailScale = settings->GetFloat(9);
@@ -157,16 +155,14 @@ void Liquid::CMaterialFel::Render(Liquid::IEnvironment* environment, Liquid::IGe
     ps.m_diffuse = Vec4(lighting.m_sunDiffuse.x, lighting.m_sunDiffuse.y, lighting.m_sunDiffuse.z, 1.0f);
     ps.m_specular = Vec4(lighting.m_sunSpecular.x, lighting.m_sunSpecular.y, lighting.m_sunSpecular.z, 1.0f);
     ps.m_fogColor = Liquid::s_psConstants.m_fogColor;
+    ps.m_fog = Liquid::s_vsConstants.m_fog;
     ps.m_params0 = Vec4(settings->GetFloat(13), 0.0f, settings->GetFloat(14), settings->GetFloat(15));
     ps.m_params1 = Vec4(frameBlend, settings->GetFloat(16), settings->GetFloat(17), settings->GetInt(1) ? 1.0f : 0.0f);
     ps.m_depthCurve = Vec4(settings->m_coefficients[0], settings->m_coefficients[1], settings->m_coefficients[2], settings->m_coefficients[3]);
-    float shoreYards = settings->GetFloat(11);
-    ps.m_shore = Vec4(1.0f / (shoreYards > 0.0f ? shoreYards : 1.0f), 0.0f, 0.0f, 0.0f);
 
     g_theGxDevicePtr->RsSet(GxRs_Texture0, deep);
     g_theGxDevicePtr->RsSet(GxRs_Texture1, shallow);
     g_theGxDevicePtr->RsSet(GxRs_Texture2, settings->GetTexture(FEL_TEX_SPECULAR, 0));
-    g_theGxDevicePtr->RsSet(GxRs_Texture3, settings->GetTexture(FEL_TEX_SHORE, 0));
     g_theGxDevicePtr->RsSet(GxRs_Texture4, settings->GetTexture(FEL_TEX_EMISSIVE, 0));
     g_theGxDevicePtr->RsSet(GxRs_Texture5, normal);
     g_theGxDevicePtr->RsSet(GxRs_Texture6, normalNext);

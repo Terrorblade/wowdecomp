@@ -102,7 +102,8 @@ static std::unordered_map<uint32_t, ModernLiquidType>& Types() {
         memcpy(type.m_floats, row->m_floats, sizeof(type.m_floats));
         memcpy(type.m_ints, row->m_ints, sizeof(type.m_ints));
         memcpy(type.m_coefficients, row->m_coefficients, sizeof(type.m_coefficients));
-        type.m_transparent = material && (material->m_flags & 1);
+        // Fel writes alpha 1, so it draws in the opaque liquid pass like magma, ahead of transparent doodads such as oil slicks lying on its surface.
+        type.m_transparent = material && (material->m_flags & 1) && type.m_materialId != MODERN_MATERIAL_FEL;
 
         if (!HasRequiredTextures(type)) {
             s_types->erase(row->m_id);

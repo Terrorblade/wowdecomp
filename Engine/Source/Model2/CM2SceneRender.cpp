@@ -469,6 +469,13 @@ void CM2SceneRender::DrawBatch() {
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
 
+    // HoT: pulls a decal lying on liquid toward the camera by a hair of depth, so the surface under it cannot win the depth test.
+    bool liquidDecal = (this->m_curElement->m_flags & M2Element::LIQUID_DECAL) != 0;
+
+    if (liquidDecal) {
+        GxRsSet(GxRs_PolygonOffset, 0.00001f);
+    }
+
     CGxBatch batch;
     batch.m_primType = GxPrim_Triangles;
     batch.m_start = this->m_curSkinSection->m_indexStart;
@@ -496,6 +503,10 @@ void CM2SceneRender::DrawBatch() {
         batch.m_minIndex = 0;
         batch.m_maxIndex = this->m_curSkinSection->m_vertexCount - 1;
         g_theGxDevicePtr->Draw(&batch, 1);
+    }
+
+    if (liquidDecal) {
+        GxRsSet(GxRs_PolygonOffset, 0.0f);
     }
 }
 

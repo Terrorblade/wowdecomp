@@ -1956,6 +1956,7 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
         M2Data* data = model->m_shared->m_data;
         int32_t above = lighting->m_flags & CM2Lighting::ABOVE_LIQUID;
         int32_t below = lighting->m_flags & CM2Lighting::BELOW_LIQUID;
+        int32_t liquidDecal = 0;
 
         if (above && below) {
             C3Vector center((data->m_bounds.m_extent.b.x + data->m_bounds.m_extent.t.x) * 0.5f, (data->m_bounds.m_extent.t.y + data->m_bounds.m_extent.b.y) * 0.5f, 0.5f * (data->m_bounds.m_extent.t.z + data->m_bounds.m_extent.b.z));
@@ -1973,7 +1974,29 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
 
             below = radius >= dist;
 
-            if (!(this->m_cache->m_flags & CM2Cache::CACHE_CLIP_PLANES) && above && radius >= dist) {
+            // HoT: the sphere cannot tell a flat decal lying on the surface from a model crossing it, the box corners can.
+            if (above && below) {
+                const CAaBox& extent = data->m_bounds.m_extent;
+                float lowest = 3.4028235e38f;
+                float highest = -3.4028235e38f;
+
+                for (uint32_t corner = 0; corner < 8; corner++) {
+                    C3Vector point((corner & 1) ? extent.t.x : extent.b.x, (corner & 2) ? extent.t.y : extent.b.y, (corner & 4) ? extent.t.z : extent.b.z);
+                    point = point * matrix;
+                    float side = plane.n.x * point.x + plane.n.y * point.y + plane.n.z * point.z + plane.d;
+                    lowest = side < lowest ? side : lowest;
+                    highest = side > highest ? side : highest;
+                }
+
+                if (lowest >= -0.05f) {
+                    below = 0;
+                    liquidDecal = highest <= 0.25f;
+                } else if (highest <= 0.05f) {
+                    above = 0;
+                }
+            }
+
+            if (!(this->m_cache->m_flags & CM2Cache::CACHE_CLIP_PLANES) && above && below) {
                 below = this->m_liquidTypeId != 0;
                 above = this->m_liquidTypeId == 0;
             }
@@ -2052,6 +2075,10 @@ int32_t CM2Scene::Animate(const C3Vector& cameraPos) {
 
             if (optimized) {
                 element->m_flags |= M2Element::OPTIMIZED;
+            }
+
+            if (liquidDecal && transparent == 1 && !projected) {
+                element->m_flags |= M2Element::LIQUID_DECAL;
             }
 
             element->m_alpha = alpha;

@@ -165,35 +165,6 @@ bool CChunkLiquid::TileExists(uint32_t x, uint32_t y) const {
 void CChunkLiquid::BuildIndices(uint16_t* indices, uint16_t baseVertex, CGxBatch* batch) const {
     uint16_t* out = indices;
 
-    // HoT: retail liquids are a triangle list, four triangles per cell around the terrain center vertex.
-    if (this->UsesTerrainCenters()) {
-        int32_t cols = this->m_tileEnd.y - this->m_tileBegin.y;
-        int32_t rows = this->m_tileEnd.x - this->m_tileBegin.x;
-        uint16_t centers = static_cast<uint16_t>(baseVertex + (cols + 1) * (rows + 1));
-
-        for (int32_t row = 0; row < rows; row++) {
-            for (int32_t col = 0; col < cols; col++) {
-                if (!this->TileExists(col + this->m_tileBegin.y, row + this->m_tileBegin.x)) {
-                    continue;
-                }
-
-                uint16_t v00 = static_cast<uint16_t>(baseVertex + row * (cols + 1) + col);
-                uint16_t v01 = static_cast<uint16_t>(v00 + 1);
-                uint16_t v10 = static_cast<uint16_t>(v00 + cols + 1);
-                uint16_t v11 = static_cast<uint16_t>(v10 + 1);
-                uint16_t center = static_cast<uint16_t>(centers + row * cols + col);
-                const uint16_t tris[12] = { v00, v01, center, v01, v11, center, v11, v10, center, v10, v00, center };
-
-                for (uint16_t index : tris) {
-                    *out++ = index;
-                }
-            }
-        }
-
-        batch->m_count += static_cast<uint32_t>(out - indices);
-        return;
-    }
-
     uint16_t vertex = baseVertex;
     uint16_t below = baseVertex + this->m_tileEnd.y - this->m_tileBegin.y + 1;
     uint16_t last = 0;
@@ -243,9 +214,6 @@ void CChunkLiquid::BuildVertices(const C44Matrix* transform, uint32_t stride, C3
     // HoT: retail materials map terrain liquid by position like retail does and read the raw depth byte from texCoord1.x.
     bool modern = Liquid::GetModernType(this->m_type) != nullptr;
     bool customTexCoords = !modern && (this->m_vertexFormat == LIQUID_VERTEX_HEIGHT_TEXCOORD || this->m_vertexFormat == LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH);
-    // HoT: texCoord1.y carries the height above the terrain, which the fel shore fade uses as its scene depth.
-    bool terrainCenters = this->UsesTerrainCenters();
-    const float* terrain = terrainCenters && this->m_owner ? this->m_owner->m_height : nullptr;
     uint32_t index = 0;
     int32_t rows = this->m_tileEnd.x - this->m_tileBegin.x + 1;
     const C3Vector* vert = this->m_verts;
@@ -275,7 +243,7 @@ void CChunkLiquid::BuildVertices(const C44Matrix* transform, uint32_t stride, C3
             if (*texCoord1) {
                 if (modern) {
                     (*texCoord1)->x = static_cast<float>(this->m_vertexData->GetDepth(index)) * (1.0f / 255.0f);
-                    (*texCoord1)->y = terrain ? vert->z - terrain[(row + this->m_tileBegin.x) * 17 + col + this->m_tileBegin.y] : (*texCoord1)->x * 30.0f;
+                    (*texCoord1)->y = 0.0f;
                 } else if (depthCoords) {
                     uint8_t depth = this->m_vertexData->GetDepth(index);
                     (*texCoord1)->x = 0.0f;
@@ -305,56 +273,6 @@ void CChunkLiquid::BuildVertices(const C44Matrix* transform, uint32_t stride, C3
             index++;
         }
     }
-
-    if (!terrainCenters) {
-        return;
-    }
-
-    // Cell centers follow the terrain's inner vertices, so the height above the ground interpolates exactly.
-    for (int32_t row = 0; row + 1 < rows; row++) {
-        for (int32_t col = 0; col + 1 < cols; col++) {
-            const C3Vector& a = this->m_verts[row * cols + col];
-            const C3Vector& b = this->m_verts[row * cols + col + 1];
-            const C3Vector& c = this->m_verts[(row + 1) * cols + col];
-            const C3Vector& d = this->m_verts[(row + 1) * cols + col + 1];
-            C3Vector local((a.x + b.x + c.x + d.x) * 0.25f, (a.y + b.y + c.y + d.y) * 0.25f, (a.z + b.z + c.z + d.z) * 0.25f);
-            C3Vector pos = local * *transform;
-            uint32_t corner = row * cols + col;
-            float depth = (this->m_vertexData->GetDepth(corner) + this->m_vertexData->GetDepth(corner + 1) + this->m_vertexData->GetDepth(corner + cols) + this->m_vertexData->GetDepth(corner + cols + 1)) * (0.25f / 255.0f);
-
-            if (*position) {
-                **position = pos;
-                *position = reinterpret_cast<C3Vector*>(reinterpret_cast<uint8_t*>(*position) + stride);
-            }
-
-            if (*normal) {
-                **normal = C3Vector(0.0f, 0.0f, 1.0f);
-                *normal = reinterpret_cast<C3Vector*>(reinterpret_cast<uint8_t*>(*normal) + stride);
-            }
-
-            if (*color) {
-                **color = 0xFFFFFFFF;
-                *color = reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(*color) + stride);
-            }
-
-            if (*texCoord1) {
-                (*texCoord1)->x = depth;
-                (*texCoord1)->y = terrain ? local.z - terrain[(row + this->m_tileBegin.x) * 17 + 9 + col + this->m_tileBegin.y] : depth * 30.0f;
-                *texCoord1 = reinterpret_cast<C2Vector*>(reinterpret_cast<uint8_t*>(*texCoord1) + stride);
-            }
-
-            if (*texCoord0) {
-                (*texCoord0)->x = 0.060000002f * pos.x;
-                (*texCoord0)->y = pos.y * 0.060000002f;
-                *texCoord0 = reinterpret_cast<C2Vector*>(reinterpret_cast<uint8_t*>(*texCoord0) + stride);
-            }
-        }
-    }
-}
-
-// INLINED
-bool CChunkLiquid::UsesTerrainCenters() const {
-    return Liquid::GetModernType(this->m_type) != nullptr;
 }
 
 // VERIFY: ef77a0e3 manual

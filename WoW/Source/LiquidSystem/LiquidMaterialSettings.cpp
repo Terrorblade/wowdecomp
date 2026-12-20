@@ -5,7 +5,6 @@
 #include "Engine/Source/Os/TimeManager.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/Storm/H/storm.h"
-#include "HoT/Liquid/ModernLiquid.h"
 #include "Engine/Source/Tempest/CMath.h"
 
 enum LiquidTextureCounts : uint32_t {
@@ -163,9 +162,7 @@ void Liquid::CMaterialSettings::InitTexture() {
         }
 
         int32_t procedural = SStrStrI(name, "procedural") != nullptr;
-        // HoT: the fel shore strip is looked up by depth in V, wrapping blended its transparent waterline row into the open liquid row.
-        bool clampV = this->m_modernMaterial == HoT::Liquid::MODERN_MATERIAL_FEL && i == 3;
-        CGxTexFlags flags(procedural ? GxTex_Linear : GxTex_LinearMipLinear, !procedural, !procedural && !clampV, 0, 0, 0, 1, 0, 0, 0);
+        CGxTexFlags flags(procedural ? GxTex_Linear : GxTex_LinearMipLinear, !procedural, !procedural, 0, 0, 0, 1, 0, 0, 0);
         bool animated = SStrStrI(name, "%d") != nullptr;
         CStatus status;
         // HoT: retail rows give each slot its own frame count.

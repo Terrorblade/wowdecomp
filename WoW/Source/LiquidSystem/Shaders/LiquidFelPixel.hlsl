@@ -3,7 +3,6 @@
 sampler2D s_deep : register(s0);
 sampler2D s_shallow : register(s1);
 sampler2D s_specular : register(s2);
-sampler2D s_shore : register(s3);
 sampler2D s_emissive : register(s4);
 sampler2D s_normalA : register(s5);
 sampler2D s_normalB : register(s6);
@@ -16,15 +15,13 @@ float4 c_fogColor : register(c4);
 float4 c_params0 : register(c5);
 float4 c_params1 : register(c6);
 float4 c_depthCurve : register(c7);
-float4 c_shore : register(c8);
+float4 c_fog : register(c8);
 
 struct PsIn {
     float4 uv01 : TEXCOORD0;
     float4 uv23 : TEXCOORD1;
     float4 uv4Raw : TEXCOORD2;
     float4 eyeDepth : TEXCOORD3;
-    float fog : TEXCOORD4;
-    float shore : TEXCOORD5;
 };
 
 float3 UnpackNormal(float4 texel) {
@@ -41,7 +38,8 @@ float4 main(PsIn IN) : COLOR {
     float emissiveDepth = c_params1.z;
     float clampBlend = c_params1.w;
 
-    float d = IN.eyeDepth.w;
+    // Shallow tar shades like the deep pools, the 4 yard per vertex depth byte left hard dark patches in shallow pools.
+    float d = 1.0f;
     float depth = saturate(c_depthCurve.x + c_depthCurve.y * d + c_depthCurve.z * d * d + c_depthCurve.w * d * d * d);
 
     float3 normal = lerp(UnpackNormal(tex2D(s_normalA, IN.uv23.xy)), UnpackNormal(tex2D(s_normalB, IN.uv23.xy)), frameBlend);
@@ -68,14 +66,10 @@ float4 main(PsIn IN) : COLOR {
     float4 emissiveB = tex2D(s_emissive, IN.uv4Raw.xy + offset);
     color += (emissiveA.rgb + emissiveB.rgb) * emissiveA.a * emissiveB.a * depth * emissiveDepth;
 
-    // Retail fades into the shore strip over 1 / Float[11] yards of scene depth, the height above the terrain stretched along the view ray stands in for it.
-    float rayYards = IN.shore / max(abs(normalize(IN.eyeDepth.xyz).z), 0.05f);
-    float shoreFade = saturate(c_shore.x * rayYards);
-    float4 shore = tex2D(s_shore, float2(IN.uv01.z, 1.0f - shoreFade));
-    color = lerp(shore.rgb, color, shoreFade * shore.a);
+    // The classic liquid fog line taken per pixel, clamping it per vertex snapped whole triangles to the fog color.
+    float fog = saturate(length(IN.eyeDepth.xyz) * c_fog.x + c_fog.y);
+    color = lerp(c_fogColor.rgb, color, fog);
 
-    color = lerp(c_fogColor.rgb, color, IN.fog);
-
-    // Retail computes an alpha from the strip but writes 1, the tar is opaque and the waterline is where it meets the terrain.
+    // The shore strip fade is left out, shallow tar draws like the deep pools and meets the terrain at the waterline.
     return float4(color, 1.0f);
 }

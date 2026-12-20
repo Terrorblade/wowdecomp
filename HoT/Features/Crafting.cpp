@@ -31,6 +31,7 @@ static constexpr uint8_t SCRAP_ITEM_SKIPPED = 3;
 static constexpr float RANGE_TOLERANCE = 1.5f;
 static constexpr uint8_t OPEN_FLAG_CAN_CRAFT = 0x01;
 static constexpr uint8_t RESULT_TIMED_OUT = 255;
+static constexpr uint32_t ITEM_FLAG2_SCRAPPABLE = 0x00040000;
 
 enum Mode : uint8_t {
     MODE_CRAFTING = 0,
@@ -218,30 +219,8 @@ static bool ResolveItem(uint64_t guid, ItemRef& out) {
 }
 
 static bool IsScrapCandidate(uint32_t entry) {
-    int32_t itemClass;
-
-    if (ItemRec* record = g_itemDB.GetRecord(static_cast<int32_t>(entry))) {
-        itemClass = record->m_classID;
-    } else {
-        return true;
-    }
-
-    switch (itemClass) {
-        case 0:
-        case 1:
-        case 6:
-        case 9:
-        case 10:
-        case 11:
-        case 12:
-        case 13:
-        case 14:
-        case 16:
-            return false;
-
-        default:
-            return true;
-    }
+    const ItemStats_C* stats = g_itemDBCache.GetRecord(static_cast<int32_t>(entry), WOWGUID(), nullptr, nullptr, false);
+    return stats && (stats->m_flags[1] & ITEM_FLAG2_SCRAPPABLE) != 0;
 }
 
 static const CatalystInfo* FindCatalyst(uint32_t entry) {
@@ -1081,6 +1060,12 @@ static int32_t Script_CraftingGetNumScrapItems(lua_State* L) {
     return 1;
 }
 
+static int32_t Script_CraftingIsScrappable(lua_State* L) {
+    bool scrappable = lua_gettop(L) >= 1 && lua_isnumber(L, 1) && IsScrapCandidate(static_cast<uint32_t>(lua_tonumber(L, 1)));
+    lua_pushboolean(L, scrappable ? 1 : 0);
+    return 1;
+}
+
 static int32_t Script_CraftingAddCursorScrapItem(lua_State* L) {
     int32_t slot = OptionalSlotArg(L, 1, MAX_SCRAP_ITEMS);
     lua_pushboolean(L, AddCursorItem(MODE_SCRAPPING, slot) ? 1 : 0);
@@ -1242,6 +1227,7 @@ class CraftingModule : public Module {
         Lua::RegisterFunction("CraftingRemoveCatalyst", Script_CraftingRemoveCatalyst);
         Lua::RegisterFunction("CraftingGetScrapItem", Script_CraftingGetScrapItem);
         Lua::RegisterFunction("CraftingGetNumScrapItems", Script_CraftingGetNumScrapItems);
+        Lua::RegisterFunction("CraftingIsScrappable", Script_CraftingIsScrappable);
         Lua::RegisterFunction("CraftingAddCursorScrapItem", Script_CraftingAddCursorScrapItem);
         Lua::RegisterFunction("CraftingRemoveScrapItem", Script_CraftingRemoveScrapItem);
         Lua::RegisterFunction("CraftingClearSlots", Script_CraftingClearSlots);

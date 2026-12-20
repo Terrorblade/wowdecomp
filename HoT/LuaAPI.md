@@ -380,6 +380,7 @@ Pattern, material and recipe data remains available while the window is closed.
 | `CraftingRemoveCatalyst(slot)` | nothing | Clears a catalyst slot. |
 | `CraftingGetScrapItem(slot)` | itemEntry, count, bag, bagSlot | Scrap slot 1 to 9. Same return values as `CraftingGetCatalyst`. |
 | `CraftingGetNumScrapItems()` | number | Number of filled scrap slots. |
+| `CraftingIsScrappable(itemID)` | boolean | True when the server marks the item as scrappable. The server sets item flags2 bit `0x00040000` on the item query when the item has a DisenchantID and no `0x00100000` (no scrap) flag. |
 | `CraftingAddCursorScrapItem([slot])` | boolean | Places the cursor item in a scrap slot. |
 | `CraftingRemoveScrapItem(slot)` | nothing | Clears a scrap slot. |
 | `CraftingClearSlots([mode])` | nothing | Clears both slot groups by default, or only `0` catalysts or `1` scrap. A group with a pending request is skipped. |

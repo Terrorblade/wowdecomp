@@ -3757,6 +3757,8 @@ void CCharacterComponent::RemoveItem(ITEM_SLOT itemSlot) {
 
     switch (itemSlot) {
         case ITEMSLOT_HEAD: {
+            // HoT: HD components map the restored hair and facial geosets through the manifest, stock bald is 1 and that is a hair cap on HD.
+            HoT::HD::CustomizationScope hdScope(this);
             this->m_data.m_geosets[CHARGEOSET_HAIR] = GetConditionalGeoset(&this->m_data.m_preferences);
             CCharacterComponent::RemoveLinkpt(this->m_data.m_model, ATTACH_HELM);
             CharacterFacialHairStylesRec* styleRec = GetConditionalFacialHairStyle(&this->m_data.m_preferences);

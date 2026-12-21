@@ -21,6 +21,7 @@
 #include "Engine/Source/Tempest/C4Vector.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CImVector.h"
+#include "HoT/Models/ModernM2.h"
 
 // STATIC: 0x00A45390
 // HoT: the modern BlendAdd and Screen blends fog like the additive blends.
@@ -731,7 +732,20 @@ void CM2SceneRender::DrawRibbon() {
     this->SetupMaterial();
     this->SetupBillboardView(C3Vector(0.0f, 0.0f, 0.0f));
     CShaderEffect::SetTexMtx_Identity(0);
-    this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index]->Render(static_cast<const C44Matrix*>(this->m_curModel->m_frameOfReference));
+
+    CRibbonEmitter* emitter = this->m_curModel->m_ribbonEmitters[this->m_curElement->m_index];
+
+    // HoT: each layer of a modern ribbon takes its own texture transform.
+    const HoT::Models::ModernRibbon* modern = emitter->m_layerCount > 1 ? HoT::Models::GetRibbon(this->m_curModel->m_shared->m_modern, this->m_curElement->m_index) : nullptr;
+
+    if (modern) {
+        for (uint32_t layer = 0; layer < emitter->m_layerCount; layer++) {
+            uint16_t transform = modern->m_layerTransforms[layer];
+            emitter->SetLayerTransform(layer, transform < this->m_data->m_textureTransforms.m_count ? &this->m_curModel->m_textureMatrices[transform] : nullptr);
+        }
+    }
+
+    emitter->Render(static_cast<const C44Matrix*>(this->m_curModel->m_frameOfReference));
     g_theGxDevicePtr->XformSetView(s_identity);
 
     CGxMatrixStack& world = g_theGxDevicePtr->m_xforms[GxXform_World];

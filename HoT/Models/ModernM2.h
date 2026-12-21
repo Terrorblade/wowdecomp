@@ -39,6 +39,11 @@ struct ModernParticle {
     std::vector<float> m_cutoffValues;
 };
 
+// Texture transform index of each ribbon texture layer, resolved at load because skin setup can rebuild the combo table.
+struct ModernRibbon {
+    uint16_t m_layerTransforms[3] = { 0xFFFF, 0xFFFF, 0xFFFF };
+};
+
 // True when the loaded model bytes are an MD21 container.
 bool IsModernContainer(const void* data, uint32_t size);
 
@@ -52,6 +57,9 @@ void Destroy(ModernModel* model);
 
 // The modern extras for particle index, or null for a classic model.
 const ModernParticle* GetParticle(const ModernModel* model, uint32_t index);
+
+// The modern extras for ribbon index, or null for a classic model.
+const ModernRibbon* GetRibbon(const ModernModel* model, uint32_t index);
 
 // Rebuilds a modern skin profile into a new runtime layout skin (SIMD::AllocA16), or null on failure. May replace model header arrays.
 M2SkinProfile* BuildSkin(ModernModel* model, M2Data* data, const M2SkinProfile* raw, uint32_t size, uint32_t maxBones);

@@ -1,10 +1,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include "Engine/Source/Services/RibbonEmitter.h"
 #include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Services/ParticleSystem2.h"
 #include "Engine/Source/Services/Texture.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -400,6 +402,11 @@ CRibbonEmitter::CRibbonEmitter() {
     this->m_texCoords.maxX = 0.0f;
     this->m_texCoords.maxY = 0.0f;
     this->m_flags &= ~CRibbonEmitter::CONSTRUCTOR_RESET_MASK;
+    this->m_layerCount = 1;
+
+    for (uint32_t i = 0; i < 3; i++) {
+        this->SetLayerTransform(i, nullptr);
+    }
 }
 
 // VERIFY: 85ed808e manual
@@ -435,6 +442,8 @@ void CRibbonEmitter::Initialize(float edgesPerSecond, float edgeLifetime, const 
     this->m_edgeLifetime = edgeLifetime;
     this->m_color = color;
     this->m_materials = materials;
+    // HoT: only modern files list fewer materials than textures, the rest are layers of the first material's pass.
+    this->m_layerCount = materials.m_count == 1 && textures.m_count > 1 ? (textures.m_count < 3 ? textures.m_count : 3) : 1;
     DuplicateTextures(textures, this->m_textures);
     this->m_textureTypes = textureTypes;
     this->m_texCoords = texCoords;
@@ -497,6 +506,11 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
     batch.m_minIndex = 0;
     batch.m_maxIndex = this->m_vertices.Count() - 1;
 
+    if (this->m_layerCount > 1 && this->RenderLayered(&batch)) {
+        GxXformPop(GxXform_World);
+        return 1;
+    }
+
     for (uint32_t i = 0; i < this->m_materials.Count(); i++) {
         g_theGxDevicePtr->RsPush();
 
@@ -538,6 +552,103 @@ int32_t CRibbonEmitter::Render(const C44Matrix* frameOfReference) {
     }
 
     GxXformPop(GxXform_World);
+
+    return 1;
+}
+
+// HoT: null resets the layer to the identity matrix.
+void CRibbonEmitter::SetLayerTransform(uint32_t layer, const C44Matrix* matrix) {
+    float* rows = this->m_layerTexMtx[layer];
+
+    if (!matrix) {
+        static const float s_identity[8] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+        memcpy(rows, s_identity, sizeof(s_identity));
+        return;
+    }
+
+    rows[0] = matrix->a0;
+    rows[1] = matrix->b0;
+    rows[2] = matrix->c0;
+    rows[3] = matrix->d0;
+    rows[4] = matrix->a1;
+    rows[5] = matrix->b1;
+    rows[6] = matrix->c1;
+    rows[7] = matrix->d1;
+}
+
+// HoT: draws the layers as one pass of the first material, the texture product scaled x2 for two layers and x4 for three.
+int32_t CRibbonEmitter::RenderLayered(CGxBatch* batch) {
+    CGxShader* pixelShader = CParticleEmitter2::s_modernRibbonShaders[this->m_layerCount - 1];
+
+    if (!CParticleEmitter2::ModernShadersAvailable() || !CParticleEmitter2::s_modernRibbonShaders[0] || !pixelShader) {
+        return 0;
+    }
+
+    CGxTex* layers[3] = { nullptr, nullptr, nullptr };
+
+    for (uint32_t i = 0; i < this->m_layerCount; i++) {
+        layers[i] = TextureGetGxTex(this->m_textures.m_data[i], 0, nullptr);
+
+        if (!layers[i]) {
+            return 0;
+        }
+    }
+
+    const CRibbonMat& material = this->m_materials.m_data[0];
+
+    g_theGxDevicePtr->RsPush();
+
+    C4Vector emissive;
+    emissive.x = 1.0f;
+    emissive.y = 1.0f;
+    emissive.z = 1.0f;
+    emissive.w = 0.0f;
+
+    CShaderEffect::SetEmissive(emissive);
+    CShaderEffect::SetFogEnabled(material.m_fogged);
+    CShaderEffect::SetLightingEnabled(0);
+    g_theGxDevicePtr->RsSet(GxRs_DepthTest, static_cast<int32_t>(material.m_depthTest));
+    g_theGxDevicePtr->RsSet(GxRs_DepthWrite, static_cast<int32_t>(material.m_depthWrite));
+    g_theGxDevicePtr->RsSet(GxRs_Culling, static_cast<int32_t>(material.m_cull));
+    g_theGxDevicePtr->RsSet(GxRs_BlendingMode, static_cast<int32_t>(material.m_blendMode));
+    CShaderEffect::SetAlphaRefDefault();
+
+    g_theGxDevicePtr->RsSet(GxRs_Texture0, layers[0]);
+    GxTexSetWrap(layers[0], GxTex_Clamp, GxTex_Clamp);
+    g_theGxDevicePtr->RsSet(GxRs_Texture1, layers[1]);
+    GxTexSetWrap(layers[1], GxTex_Wrap, GxTex_Wrap);
+
+    if (layers[2]) {
+        g_theGxDevicePtr->RsSet(GxRs_Texture2, layers[2]);
+        GxTexSetWrap(layers[2], GxTex_Wrap, GxTex_Wrap);
+    }
+
+    CShaderEffect::SetDefaultShaders(0);
+    CShaderEffect::UpdateWorldViewMatrix();
+
+    float alphaTest = 1.0f / 255.0f;
+
+    if (material.m_blendMode == GxBlend_Opaque) {
+        alphaTest = -1.0f;
+    } else if (material.m_blendMode == GxBlend_AlphaKey) {
+        alphaTest = 128.0f / 255.0f;
+    }
+
+    float scale = this->m_layerCount > 2 ? 4.0f : 2.0f;
+    float fogAlphaTest[4] = { CShaderEffect::s_fogColorAlphaRef.x, CShaderEffect::s_fogColorAlphaRef.y, CShaderEffect::s_fogColorAlphaRef.z, alphaTest };
+    float multipliers[4] = { scale, scale, 0.0f, 0.0f };
+
+    GxShaderConstantsSet(GxSh_Vertex, 6, this->m_layerTexMtx[0], 2);
+    GxShaderConstantsSet(GxSh_Vertex, 36, this->m_layerTexMtx[1], 4);
+    GxShaderConstantsSet(GxSh_Pixel, 32, fogAlphaTest, 1);
+    GxShaderConstantsSet(GxSh_Pixel, 33, multipliers, 1);
+    g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_modernRibbonShaders[0]);
+    g_theGxDevicePtr->RsSet(GxRs_PixelShader, pixelShader);
+    g_theGxDevicePtr->Draw(batch, 1);
+
+    GxRsSet(GxRs_Texture1, nullptr);
+    GxRsSet(GxRs_Texture2, nullptr);
+    g_theGxDevicePtr->RsPop();
 
     return 1;
 }

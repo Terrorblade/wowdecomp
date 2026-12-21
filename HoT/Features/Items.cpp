@@ -10,6 +10,7 @@
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/Ui/GameUI.h"
 
 namespace HoT::Items {
 
@@ -95,6 +96,8 @@ static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
         return 1;
     }
 
+    bool hands = false;
+
     for (int32_t slot = 0; slot < NUM_VISIBLE_SLOTS; slot++) {
         VisibleItem_C* item = &player->m_player->m_playerVisibleItems[slot];
 
@@ -102,12 +105,27 @@ static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
             continue;
         }
 
-        if (slot < 15 || slot > 17) {
-            player->m_characterComponent->RemoveItemBySlot(static_cast<INVENTORY_SLOTS>(slot));
+        if (slot >= INVSLOT_MAINHAND && slot <= INVSLOT_RANGED) {
+            hands = true;
+            continue;
         }
 
+        player->m_characterComponent->RemoveItemBySlot(static_cast<INVENTORY_SLOTS>(slot));
         player->EquipVisibleItem(item, slot);
     }
+
+    if (hands) {
+        for (int32_t sheath = SHEATHE_NONE; sheath <= SHEATHE_SHIELD; sheath++) {
+            CCharacterComponent::RemoveHandItem(player->m_worldModel, INVSLOT_MAINHAND, static_cast<SHEATHE_TYPE>(sheath), false);
+            CCharacterComponent::RemoveHandItem(player->m_worldModel, INVSLOT_OFFHAND, static_cast<SHEATHE_TYPE>(sheath), false);
+        }
+
+        for (int32_t slot = INVSLOT_MAINHAND; slot <= INVSLOT_RANGED; slot++) {
+            player->EquipVisibleItem(&player->m_player->m_playerVisibleItems[slot], slot);
+        }
+    }
+
+    CGGameUI::UnitModelUpdate(guid, UI_MODEL_UPDATE_ALL);
 
     return 1;
 }

@@ -1,4 +1,4 @@
-"""Compiles ParticleInstanced.hlsl and ParticleModernPixel.hlsl into ../ParticleShaderCode.h, run it again after editing either shader."""
+"""Compiles ParticleInstanced.hlsl, ParticleModernPixel.hlsl and RibbonModern.hlsl into ../ParticleShaderCode.h, run it again after editing any of them."""
 
 import os
 import subprocess
@@ -9,6 +9,7 @@ FXC = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe"
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "ParticleInstanced.hlsl")
 PIXEL_SOURCE = os.path.join(HERE, "ParticleModernPixel.hlsl")
+RIBBON_SOURCE = os.path.join(HERE, "RibbonModern.hlsl")
 OUTPUT = os.path.join(HERE, "..", "ParticleShaderCode.h")
 
 
@@ -19,10 +20,10 @@ def variant_name(lit, light_enabled, local_lights, shadow):
     return "s_particle%s_le%d_ll%d_sh%d" % ("Lit" if lit else "Unlit", light_enabled, local_lights, shadow)
 
 
-def compile_shader(source, profile, defines):
+def compile_shader(source, profile, defines, entry="main"):
     with tempfile.TemporaryDirectory() as temp:
         target = os.path.join(temp, "out.o")
-        subprocess.run([FXC, "/nologo", "/T", profile, "/E", "main", "/O3", *defines, "/Fo", target, source], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([FXC, "/nologo", "/T", profile, "/E", entry, "/O3", *defines, "/Fo", target, source], check=True, stdout=subprocess.DEVNULL)
 
         with open(target, "rb") as f:
             return f.read()
@@ -67,6 +68,11 @@ def main():
         name = "s_particleModernPixel%s" % label
         arrays[name] = compile_shader(PIXEL_SOURCE, "ps_3_0", ["/DCOMBINE=%d" % combine])
         pixel_table.append(name)
+
+    arrays["s_ribbonModernVertex"] = compile_shader(RIBBON_SOURCE, "vs_3_0", [], "vs_main")
+    arrays["s_ribbonModernPixelTwo"] = compile_shader(RIBBON_SOURCE, "ps_3_0", ["/DLAYERS=2"], "ps_main")
+    arrays["s_ribbonModernPixelThree"] = compile_shader(RIBBON_SOURCE, "ps_3_0", ["/DLAYERS=3"], "ps_main")
+    ribbon_table = ["s_ribbonModernVertex", "s_ribbonModernPixelTwo", "s_ribbonModernPixelThree"]
 
     lines = [
         "#ifndef PARTICLE_SHADER_CODE_H",
@@ -114,6 +120,14 @@ def main():
     lines.append("static const Variant s_modernPixel[3] = {")
 
     for name in pixel_table:
+        lines.append("    { \"HoT_%s\", %s, sizeof(%s) }," % (name[2:], name, name))
+
+    lines.append("};")
+    lines.append("")
+    lines.append("// HoT: layered modern ribbons, the vertex shader then the 2 and 3 layer pixel shaders.")
+    lines.append("static const Variant s_ribbonModern[3] = {")
+
+    for name in ribbon_table:
         lines.append("    { \"HoT_%s\", %s, sizeof(%s) }," % (name[2:], name, name))
 
     lines.append("};")

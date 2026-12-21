@@ -272,7 +272,9 @@ class M2Ribbon {
     /* 0084 */ M2Track<uint16_t> m_textureSlotTrack;
     /* 0098 */ M2Track<uint8_t> m_visibilityTrack;
     /* 00AC */ int16_t m_priorityPlane;
-    /* 00AE */ uint16_t unused_00AE;
+    // HoT: modern files only, the first layer's slot in m_textureTransformCombos when the model has M2Data::RIBBON_TEXTURE_TRANSFORMS.
+    /* 00AE */ uint8_t m_colorIndex;
+    /* 00AF */ int8_t m_textureTransformLookup;
 };
 
 class M2Particle {
@@ -447,6 +449,8 @@ class M2Data {
         SORT_BY_DISTANCE = 0x10,
         OWNS_TEXTURE_COMBOS = 0x20,
         OWNS_TEXTURE_TRANSFORM_COMBOS = 0x40,
+        // HoT: modern files, ribbons read M2Ribbon::m_textureTransformLookup.
+        RIBBON_TEXTURE_TRANSFORMS = 0x20000,
         UP_ALIGNMENT_MASK = 3,
         RUNTIME_ALLOCATION_MASK = 0x60,
     };

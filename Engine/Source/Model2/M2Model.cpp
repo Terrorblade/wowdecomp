@@ -7574,14 +7574,21 @@ int32_t CM2Model::InitializeLoaded() {
             static TSGrowableArray<CRibbonMat> s_ribbonMaterials;
             static TSGrowableArray<uint32_t> s_ribbonTextureTypes;
 
+            // HoT: modern ribbons list one material for up to three texture layers, stop at the shorter list instead of reading past it.
+            uint32_t materialCount = ribbonData->m_materialIndices.m_count < ribbonData->m_textureIndices.m_count ? ribbonData->m_materialIndices.m_count : ribbonData->m_textureIndices.m_count;
+
             s_ribbonTextures.SetCount(ribbonData->m_textureIndices.m_count);
-            s_ribbonMaterials.SetCount(ribbonData->m_textureIndices.m_count);
+            s_ribbonMaterials.SetCount(materialCount);
             s_ribbonTextureTypes.SetCount(ribbonData->m_textureIndices.m_count);
 
             for (uint32_t j = 0; j < ribbonData->m_textureIndices.m_count; j++) {
                 uint16_t textureIndex = ribbonData->m_textureIndices[j];
                 s_ribbonTextures.m_data[j] = this->m_shared->m_textures[textureIndex];
                 s_ribbonTextureTypes.m_data[j] = this->m_shared->m_data->m_textures[textureIndex].m_type;
+
+                if (j >= materialCount) {
+                    continue;
+                }
 
                 M2Material* material = &this->m_shared->m_data->m_materials[ribbonData->m_materialIndices[j]];
                 CRibbonMat* ribbonMaterial = &s_ribbonMaterials.m_data[j];

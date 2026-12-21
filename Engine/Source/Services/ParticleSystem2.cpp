@@ -73,6 +73,8 @@ CGxShader* CParticleEmitter2::s_modernShaders[20];
 
 CGxShader* CParticleEmitter2::s_modernPixelShaders[3];
 
+CGxShader* CParticleEmitter2::s_modernRibbonShaders[3];
+
 // STATIC: 0x00DCE68C
 thread_local float CParticleEmitter2::s_viewDist;
 
@@ -571,6 +573,10 @@ void CParticleEmitter2::Init() {
             for (uint32_t i = 0; i < 3; i++) {
                 CParticleEmitter2::s_modernPixelShaders[i] = CreateParticleShader(GxSh_Pixel, ParticleShaderCode::s_modernPixel[i]);
             }
+
+            for (uint32_t i = 0; i < 3; i++) {
+                CParticleEmitter2::s_modernRibbonShaders[i] = CreateParticleShader(i ? GxSh_Pixel : GxSh_Vertex, ParticleShaderCode::s_ribbonModern[i]);
+            }
         }
     }
 
@@ -620,6 +626,13 @@ void CParticleEmitter2::Destroy() {
     }
 
     for (CGxShader*& shader : CParticleEmitter2::s_modernPixelShaders) {
+        if (shader) {
+            g_theGxDevicePtr->ShaderDestroy(shader);
+            shader = nullptr;
+        }
+    }
+
+    for (CGxShader*& shader : CParticleEmitter2::s_modernRibbonShaders) {
         if (shader) {
             g_theGxDevicePtr->ShaderDestroy(shader);
             shader = nullptr;

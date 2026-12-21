@@ -92,6 +92,7 @@ class ModernModel {
     std::string m_path;
     std::vector<uint8_t> m_exp2;
     std::vector<ModernParticle> m_particles;
+    std::vector<ModernRibbon> m_ribbons;
 };
 
 // M2Array offsets are self-relative 32-bit values, so anything a header array points at must sit near the model.
@@ -771,6 +772,22 @@ void FinishModel(ModernModel* model, M2Data* data) {
         }
     }
 
+    model->m_ribbons.assign(data->m_ribbons.m_count, ModernRibbon());
+
+    if (data->m_flags & M2Data::RIBBON_TEXTURE_TRANSFORMS) {
+        for (uint32_t i = 0; i < data->m_ribbons.m_count; i++) {
+            int32_t lookup = data->m_ribbons[i].m_textureTransformLookup;
+
+            for (uint32_t layer = 0; lookup >= 0 && layer < 3; layer++) {
+                uint32_t slot = static_cast<uint32_t>(lookup) + layer;
+
+                if (slot < data->m_textureTransformCombos.m_count && data->m_textureTransformCombos[slot] < data->m_textureTransforms.m_count) {
+                    model->m_ribbons[i].m_layerTransforms[layer] = data->m_textureTransformCombos[slot];
+                }
+            }
+        }
+    }
+
     for (uint32_t i = 0; i < data->m_cameraIndicesById.m_count; i++) {
         uint16_t& camera = data->m_cameraIndicesById[i];
 
@@ -806,6 +823,14 @@ const ModernParticle* GetParticle(const ModernModel* model, uint32_t index) {
     }
 
     return &model->m_particles[index];
+}
+
+const ModernRibbon* GetRibbon(const ModernModel* model, uint32_t index) {
+    if (!model || index >= model->m_ribbons.size()) {
+        return nullptr;
+    }
+
+    return &model->m_ribbons[index];
 }
 
 const char* SkinFilePath(const ModernModel* model, uint32_t profile) {

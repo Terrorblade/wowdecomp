@@ -188,6 +188,8 @@ class CParticleEmitter2 {
     static CGxShader* s_instancedShaders[60];
     static CGxShader* s_modernShaders[20];
     static CGxShader* s_modernPixelShaders[3];
+    // HoT: layered modern ribbons, the vertex shader then the 2 and 3 layer pixel shaders.
+    static CGxShader* s_modernRibbonShaders[3];
     static uint32_t s_initCount;
     static uint8_t s_noIndexBuffer;
     // FIX: per thread so particle vertices can be built on the animation workers

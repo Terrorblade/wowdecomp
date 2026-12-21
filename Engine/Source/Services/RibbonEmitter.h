@@ -11,6 +11,7 @@
 #include "Engine/Source/Tempest/CImVector.h"
 
 class C44Matrix;
+class CGxBatch;
 class CTexture;
 
 class CRibbonMat {
@@ -80,6 +81,10 @@ class CRibbonEmitter {
     /* 0174 */ float m_above;
     /* 0178 */ float m_below;
     /* 017C */ float m_gravity;
+    // HoT: a modern ribbon with more textures than materials draws up to three of them as layers of one pass.
+    uint32_t m_layerCount;
+    // HoT: texture matrices of layers 0 to 2, two rows each, packed like CShaderEffect::SetTexMtx.
+    float m_layerTexMtx[3][8];
 
     CRibbonEmitter();
     ~CRibbonEmitter();
@@ -101,6 +106,8 @@ class CRibbonEmitter {
     void SetColor(float r, float g, float b);
     void SetDataEnabled(int32_t enabled);
     void SetGravity(float gravity);
+    void SetLayerTransform(uint32_t layer, const C44Matrix* matrix);
+    int32_t RenderLayered(CGxBatch* batch);
     void SetPos(const C44Matrix& transform, const C3Vector& position, const C44Matrix* frameOfReference);
     void SetTexSlot(uint32_t slot);
     void SetUserEnabled(uint32_t enabled);

@@ -88,20 +88,15 @@ ItemRec* Resolve(int32_t id, ItemRec* dbcRecord) {
     return dbcRecord;
 }
 
-static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
-    int32_t itemId = *static_cast<int32_t*>(param);
-    CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(guid, TYPE_PLAYER, __FILE__, __LINE__));
-
-    if (!player || !player->m_characterComponent) {
-        return 1;
+static void RedrawVisibleSlots(CGPlayer_C* player, uint32_t slotMask) {
+    if (!player || !player->m_characterComponent || !slotMask) {
+        return;
     }
 
     bool hands = false;
 
     for (int32_t slot = 0; slot < NUM_VISIBLE_SLOTS; slot++) {
-        VisibleItem_C* item = &player->m_player->m_playerVisibleItems[slot];
-
-        if (item->m_itemId != itemId) {
+        if (!(slotMask & (1u << slot))) {
             continue;
         }
 
@@ -111,7 +106,7 @@ static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
         }
 
         player->m_characterComponent->RemoveItemBySlot(static_cast<INVENTORY_SLOTS>(slot));
-        player->EquipVisibleItem(item, slot);
+        player->EquipVisibleItem(&player->m_player->m_playerVisibleItems[slot], slot);
     }
 
     if (hands) {
@@ -125,8 +120,26 @@ static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
         }
     }
 
-    CGGameUI::UnitModelUpdate(guid, UI_MODEL_UPDATE_ALL);
+    CGGameUI::UnitModelUpdate(player->m_obj->m_guid, UI_MODEL_UPDATE_ALL);
+}
 
+static int32_t RefreshVisibleItems(WOWGUID guid, void* param) {
+    int32_t itemId = *static_cast<int32_t*>(param);
+    CGPlayer_C* player = static_cast<CGPlayer_C*>(ClntObjMgrObjectPtr(guid, TYPE_PLAYER, __FILE__, __LINE__));
+
+    if (!player) {
+        return 1;
+    }
+
+    uint32_t slotMask = 0;
+
+    for (int32_t slot = 0; slot < NUM_VISIBLE_SLOTS; slot++) {
+        if (player->m_player->m_playerVisibleItems[slot].m_itemId == itemId) {
+            slotMask |= 1u << slot;
+        }
+    }
+
+    RedrawVisibleSlots(player, slotMask);
     return 1;
 }
 

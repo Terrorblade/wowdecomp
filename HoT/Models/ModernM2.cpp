@@ -326,6 +326,55 @@ static void FixSequences(uint8_t* base, uint32_t size, M2Data* header, ModernMod
     }
 }
 
+static bool TrackHasKeys(uint8_t* base, uint32_t size, const M2TrackBase& track, uint32_t index) {
+    uint32_t count = track.m_sequenceTimes.m_count;
+    uint32_t offset = track.m_sequenceTimes.m_offset;
+
+    if (index >= count || !Fits(size, offset, count, sizeof(M2Array<uint32_t>))) {
+        return false;
+    }
+
+    return Read32(base + offset + index * sizeof(M2Array<uint32_t>)) != 0;
+}
+
+static_assert(sizeof(M2CompBone) == 88, "M2CompBone must keep its file layout");
+
+// HoT: the undead male _hd model lists 35 in-file sequences (MountWide, MountMedium, ChannelCastOmniUp and more) with no
+// keys on any bone, so playing one drew the bind pose. Renaming them out of the id hash lets the AnimationData fallback
+// pick a sequence that is really there. Character models only, a doodad or spell model may be keyless on purpose.
+static void DropKeylessSequences(uint8_t* base, uint32_t size, M2Data* header) {
+    const uint16_t standId = 0;
+    const uint16_t droppedId = 0xFFFE;
+    uint32_t count = header->m_sequences.m_count;
+    uint32_t bones = header->m_bones.m_count;
+
+    if (!count || !bones || !Fits(size, header->m_sequences.m_offset, count, sizeof(M2Sequence)) || !Fits(size, header->m_bones.m_offset, bones, sizeof(M2CompBone))) {
+        return;
+    }
+
+    M2Sequence* sequences = reinterpret_cast<M2Sequence*>(base + header->m_sequences.m_offset);
+    const M2CompBone* boneList = reinterpret_cast<const M2CompBone*>(base + header->m_bones.m_offset);
+
+    for (uint32_t i = 1; i < count; i++) {
+        M2Sequence& sequence = sequences[i];
+
+        if (sequence.m_id == standId || (sequence.m_flags & M2Sequence::ALIAS) || !(sequence.m_flags & M2Sequence::LOADED)) {
+            continue;
+        }
+
+        bool keyed = false;
+
+        for (uint32_t b = 0; b < bones && !keyed; b++) {
+            const M2CompBone& bone = boneList[b];
+            keyed = TrackHasKeys(base, size, bone.m_rotationTrack, i) || TrackHasKeys(base, size, bone.m_translationTrack, i) || TrackHasKeys(base, size, bone.m_scaleTrack, i);
+        }
+
+        if (!keyed) {
+            sequence.m_id = droppedId;
+        }
+    }
+}
+
 // HoT: blend mode 7 is kept for the new Gx blend state and the shadow flags 0x40 and 0x80 survive the mask.
 static void FixMaterials(uint8_t* base, uint32_t size, M2Data* header) {
     uint32_t count = header->m_materials.m_count;
@@ -671,6 +720,11 @@ ModernModel* PrepareModel(M2Data* data, uint32_t& size, const char* fileName) {
         M2Data* header = data;
         header->m_flags &= ~0x60u;
         FixSequences(buf, size, header, *model);
+
+        if (StartsWithPath(model->m_name.c_str(), "character\\") || StartsWithPath(model->m_name.c_str(), "characterhd\\")) {
+            DropKeylessSequences(buf, size, header);
+        }
+
         FixMaterials(buf, size, header);
 
         // The skin chooser indexes a 4 entry threshold table with 4 - numSkinProfiles, profile 0 is full detail.

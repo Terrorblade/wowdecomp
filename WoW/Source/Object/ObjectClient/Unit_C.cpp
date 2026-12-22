@@ -4598,6 +4598,7 @@ void CGUnit_C::PlayBaseAnimation(uint32_t animId, int32_t flags) {
         if (IsFullBodyAnim(anim)) {
             mountSlot = newSlot;
             mountSlot.m_sequenceId = this->ResolveAnimForModel(anim, this->m_mountModel);
+            mountSlot.m_speed = HoT::Animation::MountSequenceSpeed(this, anim, mountSlot.m_sequenceId, mountSlot.m_speed);
         }
 
         // HoT: a unit that stays mounted in combat stops into its ready animation, which is not full body, so its mount

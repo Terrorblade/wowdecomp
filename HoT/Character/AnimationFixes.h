@@ -32,6 +32,8 @@ uint32_t UnarmedReadyAnim(const CGUnit_C* unit);
 // Called first in CGUnit_C::ResolveAnimForModel, may remap animId and returns 0xFFFFFFFF to let the stock lookup run.
 uint32_t ResolveAnimForModel(CGUnit_C* unit, uint32_t& animId, CM2Model* model);
 
+float MountSequenceSpeed(CGUnit_C* unit, uint32_t requestedAnim, uint32_t resolvedAnim, float speed);
+
 // True when ProcessAnimationEvent should play this animation on the torso bone.
 bool RouteChannelToTorso(CGUnit_C* unit, uint32_t animId);
 

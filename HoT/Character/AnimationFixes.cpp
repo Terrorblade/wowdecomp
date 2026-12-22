@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 #include "HoT/Character/AnimationFixes.h"
@@ -758,6 +759,28 @@ uint32_t ResolveAnimForModel(CGUnit_C* unit, uint32_t& animId, CM2Model* model) 
     }
 
     return 0xFFFFFFFF;
+}
+
+float MountSequenceSpeed(CGUnit_C* unit, uint32_t requestedAnim, uint32_t resolvedAnim, float speed) {
+    CM2Model* model = unit ? unit->m_mountModel : nullptr;
+
+    if (!model || resolvedAnim == requestedAnim || GetMountMode(unit) == MOUNT_MODE_NONE || !HasDirectSequence(model, static_cast<int32_t>(resolvedAnim))) {
+        return speed;
+    }
+
+    if (!IsLocomotionAnimId(requestedAnim) || !(unit->m_movementData.m_flags & MOVEMENTFLAG_TRANSLATION_MASK)) {
+        return speed;
+    }
+
+    M2SequenceInfo info;
+    info.Clear();
+    model->GetSequenceInfo(resolvedAnim, 0, info);
+
+    if (info.m_moveSpeed == 0.0f) {
+        return 1.0f;
+    }
+
+    return unit->m_movementData.GetBaseSpeed(0) / fabsf(info.m_moveSpeed);
 }
 
 void InvalidateSpellScan() {

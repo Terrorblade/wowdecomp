@@ -399,7 +399,9 @@ int32_t CGChat::m_areaID;
 static const char* s_guildRecruitmentOption = "OPTION_GUILD_RECRUITMENT_CHANNEL";
 
 // STATIC: 0x009FB9E8
-static const ZoneChannelDefault s_zoneChannelDefaults[1] = { { 26, 4 } };
+static const ZoneChannelDefault s_zoneChannelDefaults[] = { { 2, 14 }, { 26, 14 } };
+
+static const int32_t s_chatSettingsAddedVersion = 14;
 
 // STATIC: 0x00B759E0
 static char s_recruitmentChannelName[128];
@@ -4906,7 +4908,7 @@ void CGChat::LoadChatSettingsCallback(HOSFILE localFile, HOSFILE file, void* par
             }
         } while (cursor && *cursor);
 
-        if (addedVersion < 13) {
+        if (addedVersion < s_chatSettingsAddedVersion) {
             for (uint32_t i = 0; i < sizeof(s_zoneChannelDefaults) / sizeof(s_zoneChannelDefaults[0]); i++) {
                 if (s_zoneChannelDefaults[i].m_addedVersion <= addedVersion) {
                     continue;
@@ -5396,7 +5398,7 @@ void CGChat::SaveChatSettingsCallback(HOSFILE localFile, HOSFILE file, void* par
     char line[256];
     SStrPrintf(line, sizeof(line), "VERSION %d\n\n", 5);
     OsWriteFile(file, line, static_cast<uint32_t>(SStrLen(line)), &written);
-    SStrPrintf(line, sizeof(line), "ADDEDVERSION %d\n\n", 13);
+    SStrPrintf(line, sizeof(line), "ADDEDVERSION %d\n\n", s_chatSettingsAddedVersion);
     OsWriteFile(file, line, static_cast<uint32_t>(SStrLen(line)), &written);
     SStrPrintf(line, sizeof(line), "%s %s\n\n", s_guildRecruitmentOption, CGChat::m_guildRecruitmentMode == CGChat::GUILD_RECRUITMENT_AUTO ? "AUTO" : "STANDARD");
     OsWriteFile(file, line, static_cast<uint32_t>(SStrLen(line)), &written);

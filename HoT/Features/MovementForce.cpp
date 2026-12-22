@@ -61,6 +61,10 @@ static const float kGroundDown = 3.0f;
 static const float kMaxStepDown = 2.0f;
 static const float kZDeadzone = 0.05f;
 static const float kOriginDeadzone = 0.05f;
+static const float kMaxSink = 0.01f;        // native collision ignores a surface the feet are more than 0.027 inside
+static const float kSlopeProbe = 0.5f;      // look this far ahead for ground too steep to be dragged up
+static const float kMaxClimb = 1.1917536f;  // rise per yard at the client's 50 degree walkable limit
+static const float kMaxDriftStep = 0.02f;   // seconds, a long frame is split so no step outruns the probes
 
 static std::vector<UnitForces> s_units;
 static int64_t s_lastClocks;
@@ -132,6 +136,21 @@ static void SumForces(const std::vector<ForceField>& fields, const C3Vector& pos
     }
 }
 
+// Highest solid surface at x, y between the two heights.
+static bool FindGround(float x, float y, float top, float bottom, float& groundZ) {
+    C3Vector start(x, y, top);
+    C3Vector end(x, y, bottom);
+    C3Vector hit(0.0f, 0.0f, 0.0f);
+    float t = 1.0f;
+
+    if (!World::Intersect(start, end, &hit, &t, kIntersectSolid, nullptr)) {
+        return false;
+    }
+
+    groundZ = hit.z;
+    return true;
+}
+
 // Runs identically on every client that sees the unit, which keeps the motion in sync without a packet per frame.
 static void DriftUnit(CGUnit_C* unit, const std::vector<ForceField>& fields, float dt) {
     CMovement_C* movement = unit->m_movement;
@@ -190,6 +209,18 @@ static void DriftUnit(CGUnit_C* unit, const std::vector<ForceField>& fields, flo
         }
     }
 
+    float groundZ = 0.0f;
+    float step = std::sqrt(dX * dX + dY * dY);
+
+    if (!onTransport && (forceFlags & FORCE_FLAG_NO_COLLISION) == 0 && dZ == 0.0f && step > 0.0f) {
+        float aheadX = posX + dX / step * kSlopeProbe;
+        float aheadY = posY + dY / step * kSlopeProbe;
+
+        if (FindGround(aheadX, aheadY, posZ + kGroundUp, posZ, groundZ) && groundZ - posZ > kSlopeProbe * kMaxClimb) {
+            return;
+        }
+    }
+
     pos.x = posX + dX;
     pos.y = posY + dY;
     anchor.x += dX;
@@ -201,24 +232,22 @@ static void DriftUnit(CGUnit_C* unit, const std::vector<ForceField>& fields, flo
         return;
     }
 
-    bool snapToGround = (moveFlags & kClientOwnsZ) == 0 && (forceFlags & FORCE_FLAG_NO_GROUND) == 0;
-
-    if (!snapToGround) {
+    if (onTransport || (forceFlags & FORCE_FLAG_NO_GROUND) != 0) {
         return;
     }
 
-    C3Vector start(pos.x, pos.y, posZ + kGroundUp);
-    C3Vector end(pos.x, pos.y, posZ - kGroundDown);
-    C3Vector hit(0.0f, 0.0f, 0.0f);
-    float t = 1.0f;
+    if (!FindGround(pos.x, pos.y, posZ + kGroundUp, posZ - kGroundDown, groundZ)) {
+        return;
+    }
 
-    if (World::Intersect(start, end, &hit, &t, kIntersectSolid, nullptr)) {
-        float drop = posZ - hit.z;
+    // Rising ground lifts the feet in every state, only a unit standing still is lowered here.
+    float drop = posZ - groundZ;
+    bool sunk = drop < -kMaxSink;
+    bool lower = (moveFlags & kClientOwnsZ) == 0 && drop > kZDeadzone && drop <= kMaxStepDown;
 
-        if (std::fabs(drop) > kZDeadzone && drop <= kMaxStepDown) {
-            pos.z = hit.z;
-            anchor.z += hit.z - posZ;
-        }
+    if (sunk || lower) {
+        pos.z = groundZ;
+        anchor.z -= drop;
     }
 }
 
@@ -281,7 +310,9 @@ static void TickForces() {
         CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(WOWGUID{ forces.m_guid }, TYPE_UNIT, __FILE__, __LINE__));
 
         if (unit) {
-            DriftUnit(unit, forces.m_fields, dt);
+            for (float left = dt; left > 0.0f; left -= kMaxDriftStep) {
+                DriftUnit(unit, forces.m_fields, left < kMaxDriftStep ? left : kMaxDriftStep);
+            }
 
             if (forces.m_guid == selfGuid) {
                 SendSelfHeartbeat(unit, forces, nowMs);

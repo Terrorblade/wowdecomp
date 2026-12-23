@@ -8787,15 +8787,12 @@ void CGUnit_C::ToggleRunModeLocal(uint32_t eventTime) {
 // VERIFY: cf000702 manual
 // OFFSET: 0x0071F890
 bool CGUnit_C::CanAssist(const CGCorpse_C* corpse) const {
-    if (this->UnitReaction(corpse) >= UNIT_REACTION_FRIENDLY) {
-        return true;
-    }
-
-    // HoT: corpses follow the server's rule for living players, so opposite-faction corpses can be resurrected.
     if (this->m_obj->m_guid != ClntObjMgrGetActivePlayer()) {
-        return false;
+        return this->UnitReaction(corpse) >= UNIT_REACTION_FRIENDLY;
     }
 
+    // HoT: corpses follow the server's rule for living players. The owner's race is ignored: battleground
+    // sides follow the aligned faction, and each side shares a raid group.
     if (CGGameUI::IsPartyMember(corpse->m_corpse->m_corpseFieldOwner)) {
         return true;
     }

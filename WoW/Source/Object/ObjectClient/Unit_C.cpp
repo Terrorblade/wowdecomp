@@ -8787,7 +8787,25 @@ void CGUnit_C::ToggleRunModeLocal(uint32_t eventTime) {
 // VERIFY: cf000702 manual
 // OFFSET: 0x0071F890
 bool CGUnit_C::CanAssist(const CGCorpse_C* corpse) const {
-    return this->UnitReaction(corpse) >= UNIT_REACTION_FRIENDLY;
+    if (this->UnitReaction(corpse) >= UNIT_REACTION_FRIENDLY) {
+        return true;
+    }
+
+    // HoT: corpses follow the server's rule for living players, so opposite-faction corpses can be resurrected.
+    if (this->m_obj->m_guid != ClntObjMgrGetActivePlayer()) {
+        return false;
+    }
+
+    if (CGGameUI::IsPartyMember(corpse->m_corpse->m_corpseFieldOwner)) {
+        return true;
+    }
+
+    if (this->m_unit->m_unitFieldBytes2[1] & UNIT_PVP_FLAG_FFA) {
+        return false;
+    }
+
+    MapRec* map = g_mapDB.GetRecord(CGGameUI::m_iCurrentMapID);
+    return map && map->m_instanceType != MAP_INSTANCE_TYPE_PVP_BATTLEFIELD && map->m_instanceType != MAP_INSTANCE_TYPE_ARENA_BATTLEFIELD;
 }
 
 // VERIFY: 2fefd292 manual

@@ -1,5 +1,6 @@
 #include "SpellBookFrame.h"
 #include "HoT/Spells/ActionBar.h"
+#include "HoT/Spells/WandAutoShot.h"
 #include <cstdlib>
 #include <cstring>
 #include "Engine/Source/Base/ConvertUTF.h"
@@ -2331,6 +2332,9 @@ void CGSpellBook::DelKnownSpell(int32_t spellId, int32_t notify) {
     if (spellId == CGSpellBook::m_summonFriendSpell) {
         CGSpellBook::m_summonFriendSpell = 0;
     }
+
+    // HoT: a wand puts Shoot in place of Auto Shot.
+    HoT::WandAutoShot::OnSpellForgotten(spellId);
 
     if (spellId == CGSpellBook::m_autoRangedSpell) {
         CGSpellBook::m_autoRangedSpell = 0;

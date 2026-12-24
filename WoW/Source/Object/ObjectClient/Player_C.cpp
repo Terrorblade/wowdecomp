@@ -15,6 +15,7 @@
 #include "HoT/Character/PlayerRenderLimit.h"
 #include "HoT/Net/Opcodes.h"
 #include "HoT/Spells/AutoRepeatDeadzone.h"
+#include "HoT/Spells/WandAutoShot.h"
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/Client.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
@@ -8649,6 +8650,16 @@ int32_t CGPlayer_C::AutoCombatModeEventHandler(const void* data, void* param) {
     }
 
     if (Spell_C_GetAutoRepeatingSpell()) {
+        return 1;
+    }
+
+    // HoT: starting a shot would cancel the ground targeting cursor.
+    if (Spell_C_IsTargeting()) {
+        return 1;
+    }
+
+    // HoT: wands fire Shoot instead of Auto Shot, and not over another spell.
+    if (!HoT::WandAutoShot::SelectSpell(player)) {
         return 1;
     }
 

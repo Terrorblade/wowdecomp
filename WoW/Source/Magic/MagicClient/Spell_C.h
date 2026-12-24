@@ -346,6 +346,7 @@ void Spell_C_StartSpellCooldown(const SpellRec* spell, CGUnit_C* unit);
 int32_t Spell_C_WasSpellRecentlyUsed(int32_t spellId, int32_t pet);
 int32_t Spell_C_WasItemRecentlyUsed(int32_t itemId);
 bool Spell_C_IsCastingInterruptedByCombat(const WOWGUID& guid);
+const PendingSpellCast* Spell_C_GetNewestPendingSpell(const WOWGUID& caster, int32_t ignoredSpellA, int32_t ignoredSpellB);
 int32_t Spell_C_HandleTerrainRay(const CTerrainClickEvent& evt, bool checkRange);
 void Spell_C_FailPendingCast(PendingSpellCast* cast, const SpellRec* spell, int32_t reason);
 bool Spell_C_IsModal(const WOWGUID& item);

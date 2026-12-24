@@ -5860,6 +5860,17 @@ static bool Spell_C_IsSpellPending(int32_t spellId) {
     return false;
 }
 
+// HoT: the newest spell the caster sent that the server has not answered, other than the two given.
+const PendingSpellCast* Spell_C_GetNewestPendingSpell(const WOWGUID& caster, int32_t ignoredSpellA, int32_t ignoredSpellB) {
+    for (PendingSpellCast* cast = s_pendingSpellCasts.Head(); cast; cast = s_pendingSpellCasts.Next(cast)) {
+        if (cast->m_data.m_caster == caster && cast->m_data.m_spellId != static_cast<uint32_t>(ignoredSpellA) && cast->m_data.m_spellId != static_cast<uint32_t>(ignoredSpellB)) {
+            return cast;
+        }
+    }
+
+    return nullptr;
+}
+
 // VERIFY: a0204cde manual
 // OFFSET: 0x00806030
 bool Spell_C_IsCurrentSpell(int32_t spellId) {

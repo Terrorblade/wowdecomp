@@ -28,7 +28,8 @@ static const float KEEP_VISIBLE_BONUS_YARDS = 5.0f;
 static const uint32_t RELEASE_DELAY_MS = 3000;
 static const size_t RELEASES_PER_TICK = 8;
 static const int32_t MIN_LIMIT = 20;
-static const int32_t MAX_LIMIT = 100;
+static const int32_t MAX_LIMIT = 1000;
+static const int32_t DEFAULT_LIMIT = 100;
 static const uint32_t MAX_RAID_MEMBERS = 40;
 static const uint32_t MAX_FRIENDS = 100;
 static const uint32_t BASE_SKIN_TEXTURE = 1;
@@ -76,7 +77,7 @@ static std::vector<Candidate> s_candidates;
 static Scan s_scan;
 
 static void SetLimit(int32_t maxPlayers) {
-    s_limit = maxPlayers <= 0 ? MAX_LIMIT : std::clamp(maxPlayers, MIN_LIMIT, MAX_LIMIT);
+    s_limit = maxPlayers <= 0 ? DEFAULT_LIMIT : std::clamp(maxPlayers, MIN_LIMIT, MAX_LIMIT);
     s_nextEvaluateMs = 0;
 }
 
@@ -354,7 +355,7 @@ class PlayerRenderLimitModule : public Module {
     }
 
     void OnInitializeGlobal() override {
-        CVars::Register("playerRenderLimit", "Most other players drawn at once. Party, raid, friends and guild members are kept first, then the nearest. Clamped to 20 through 100.", "100", OnLimitChanged);
+        CVars::Register("playerRenderLimit", "Most other players drawn at once. Party, raid, friends and guild members are kept first, then the nearest. Clamped to 20 through 1000.", "100", OnLimitChanged);
         CVars::RegisterHidden("playerRenderLimitToggleKey", "Unused, the player render limit toggle is a key binding", "F10", nullptr);
         Hotkeys::RegisterBinding("PLAYERRENDERLIMIT", "Toggle Player Render Limit", "F10", "PlayerRenderLimit_Toggle()");
         Lua::RegisterFunction("PlayerRenderLimit_Toggle", Script_Toggle, Lua::State::Game);

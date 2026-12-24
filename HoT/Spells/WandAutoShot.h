@@ -8,7 +8,7 @@ class CGPlayer_C;
 // Toggle Auto Shot with a wand: auto combat fires Shoot instead of Auto Shot, which a wand cannot use.
 namespace HoT::WandAutoShot {
 
-// Picks Shoot or Auto Shot for the ranged weapon, false while a wand has to wait for another spell.
+// Picks Shoot or Auto Shot for the ranged weapon, false while the shot has to wait for another spell.
 // Runs in CGPlayer_C::AutoCombatModeEventHandler while nothing repeats.
 bool SelectSpell(CGPlayer_C* player);
 

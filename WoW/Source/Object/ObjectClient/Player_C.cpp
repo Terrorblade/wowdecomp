@@ -8658,7 +8658,7 @@ int32_t CGPlayer_C::AutoCombatModeEventHandler(const void* data, void* param) {
         return 1;
     }
 
-    // HoT: wands fire Shoot instead of Auto Shot, and not over another spell.
+    // HoT: wands fire Shoot instead of Auto Shot, and no shot starts over another spell.
     if (!HoT::WandAutoShot::SelectSpell(player)) {
         return 1;
     }

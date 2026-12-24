@@ -23,15 +23,16 @@ static uint32_t s_pendingSinceMs = 0;
 static uint32_t s_lastBusyMs = 0;
 static bool s_busy = false;
 
-// Unlike Auto Shot, Shoot interrupts a channel and is refused during a cast.
-static bool ShouldWaitForSpell(uint32_t now, bool castingOrChanneling, uint32_t pendingSpell, uint8_t pendingCastCount) {
+// The server refuses both shots during a cast, and the client then believes Auto Shot is repeating and never retries.
+// Only Shoot interrupts a channel.
+static bool ShouldWaitForSpell(uint32_t now, bool busy, uint32_t pendingSpell, uint8_t pendingCastCount) {
     if (pendingSpell != s_pendingSpell || pendingCastCount != s_pendingCastCount) {
         s_pendingSpell = pendingSpell;
         s_pendingCastCount = pendingCastCount;
         s_pendingSinceMs = now;
     }
 
-    if (castingOrChanneling || (pendingSpell && now - s_pendingSinceMs < PENDING_MAX_MS)) {
+    if (busy || (pendingSpell && now - s_pendingSinceMs < PENDING_MAX_MS)) {
         s_busy = true;
         s_lastBusyMs = now;
     } else if (now - s_lastBusyMs >= SPELL_GRACE_MS) {
@@ -41,10 +42,10 @@ static bool ShouldWaitForSpell(uint32_t now, bool castingOrChanneling, uint32_t 
     return s_busy;
 }
 
-static bool IsPlayerBusy(const CGPlayer_C* player) {
+static bool IsPlayerBusy(const CGPlayer_C* player, bool wand) {
     uint32_t now = OsGetAsyncTimeMs();
     bool casting = player->m_castingSpellId && static_cast<int32_t>(now - player->m_castEndTime) < 0;
-    bool channeling = player->m_channelSpellId && static_cast<int32_t>(now - player->m_channelEndTime) < 0;
+    bool channeling = wand && player->m_channelSpellId && static_cast<int32_t>(now - player->m_channelEndTime) < 0;
     const PendingSpellCast* pending = Spell_C_GetNewestPendingSpell(player->m_obj->m_guid, SPELL_SHOOT_WAND, SPELL_AUTO_SHOT);
     return ShouldWaitForSpell(now, casting || channeling, pending ? pending->m_data.m_spellId : 0, pending ? pending->m_data.m_castCount : 0);
 }
@@ -63,7 +64,7 @@ bool SelectSpell(CGPlayer_C* player) {
 
     bool wand = HasUsableWand(player);
     CGSpellBook::m_autoRangedSpell = wand ? SPELL_SHOOT_WAND : SPELL_AUTO_SHOT;
-    return !wand || !IsPlayerBusy(player);
+    return !IsPlayerBusy(player, wand);
 }
 
 void OnSpellForgotten(int32_t spellId) {

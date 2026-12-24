@@ -7153,6 +7153,11 @@ float CGUnit_C::GetTrueScale() const {
 // VERIFY: bbc73873 manual
 // OFFSET: 0x0071C260
 void CGUnit_C::ModifyPredictedHealth(int32_t delta) {
+    // HoT: a heal or hit logged after death would leave the dead unit showing health until it is revived.
+    if (this->m_unit->m_unitFieldHealth <= 0) {
+        return;
+    }
+
     if (delta < 0 && (this->m_unit->m_unitFieldFlags2 & UNIT_FLAG2_DISABLE_PREDICTED_STATS)) {
         return;
     }

@@ -227,7 +227,8 @@ CM2Model* CGDressUpModelFrame::GetDuplicateUnitCharacterModel(CGUnit_C* unit) {
         return nullptr;
     }
 
-    const char* modelName = modelData->m_modelName;
+    // HoT: builds from the model name rather than duplicating the world model, so the HD path rewrite has to happen here too.
+    const char* modelName = HoT::HD::UnitModelPath(unit, modelData->m_modelName);
 
     if (!modelName || !*modelName) {
         return nullptr;

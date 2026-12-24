@@ -437,9 +437,9 @@ Appearances are identified by the pair `(displayId, inventoryType)`. Slot argume
 | `TransmogGetDisplayIcon(displayId)` | string or nil | Icon path for a display id. |
 | `DressUpModelTryOnDisplay(frame, displayId, inventoryType, sheath [, slot])` | true, or false and reason | Shows a display id on a DressUpModel without requiring an item. See below. |
 | `DressUpModelTryOnSlot(frame, itemEntry [, slot])` | boolean | Equivalent to `frame:TryOn(itemEntry)`, with the option to force the main hand (`15`) or off hand (`16`). |
-| `DressUpModelSetSlotCamera(frame, slot)` | boolean | Frames a DressUpModel with the TransmogrificationCamera.dbc camera for the player's race, sex and slot. Falls back to the race 0 sex 0 row. Returns false and restores the paperdoll camera when there is no row or `slot` is nil. The camera survives model rebuilds. |
-| `TransmogGetSlotCamera(slot)` | 9 values or nil | `positionX`, `positionY`, `positionZ`, `targetX`, `targetY`, `targetZ`, `fieldOfView`, `race`, `sex` of the camera `DressUpModelSetSlotCamera` would pick. |
-| `TransmogSetSlotCamera(slot, px, py, pz, tx, ty, tz [, fov])` | boolean | Overrides that camera in memory for the player's race and sex until the table reloads. |
+| `DressUpModelSetSlotCamera(frame, slot)` | boolean | Frames a DressUpModel with the TransmogrificationCamera.dbc camera for the player's race, sex and slot. An HD model uses the Sex 2 or 3 row first, then the stock row, then race 0. Returns false and restores the paperdoll camera when there is no row or `slot` is nil. The camera survives model rebuilds. |
+| `TransmogGetSlotCamera(slot)` | 9 values or nil | `positionX`, `positionY`, `positionZ`, `targetX`, `targetY`, `targetZ`, `fieldOfView`, `race`, `sex` of the camera `DressUpModelSetSlotCamera` would pick. `sex` is the row's Sex column, 2 or 3 for an HD model. |
+| `TransmogSetSlotCamera(slot, px, py, pz, tx, ty, tz [, fov])` | boolean | Overrides that camera in memory for the player's race, sex and model kind until the table reloads. |
 
 `TransmogGetAppearanceInfo` returns `displayId`, `inventoryType`, `sheath`, `itemClass`, `itemSubClass`, `quality`, `name`, `addedTime` and `icon`. `icon` can be nil.
 

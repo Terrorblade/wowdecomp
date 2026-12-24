@@ -5,6 +5,7 @@
 #include <vector>
 #include "Engine/Source/Frame/CScriptObject.h"
 #include "Engine/Source/Frame/CSimpleModel.h"
+#include "HoT/Character/HD/HDCharacters.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/Features.h"
 #include "HoT/Features/TransmogCamera.h"
@@ -731,7 +732,7 @@ static int32_t Script_DressUpModelTryOnSlot(lua_State* L) {
     return 1;
 }
 
-static bool GetPlayerLook(uint32_t& race, uint32_t& sex) {
+static bool GetPlayerLook(uint32_t& race, uint32_t& sex, bool& hd) {
     CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
     if (!player) {
@@ -740,6 +741,7 @@ static bool GetPlayerLook(uint32_t& race, uint32_t& sex) {
 
     race = player->GetDisplayRace();
     sex = static_cast<uint32_t>(player->GetDisplaySex());
+    hd = player->m_worldModel ? HD::IsHdModel(player->m_worldModel) : HD::IsEnabled();
     return true;
 }
 
@@ -780,10 +782,15 @@ static int32_t Script_DressUpModelSetSlotCamera(lua_State* L) {
     uint32_t slot = 0;
     uint32_t race = 0;
     uint32_t sex = 0;
+    bool hd = false;
     CCamera* camera = nullptr;
 
-    if (ReadSlot(L, 2, slot) && GetPlayerLook(race, sex)) {
-        camera = TransmogCamera::GetCamera(race, sex, slot);
+    if (ReadSlot(L, 2, slot) && GetPlayerLook(race, sex, hd)) {
+        if (frame->m_model) {
+            hd = HD::IsHdModel(frame->m_model);
+        }
+
+        camera = TransmogCamera::GetCamera(race, sex, slot, hd);
     }
 
     frame->SetSlotCamera(camera);
@@ -795,9 +802,10 @@ static int32_t Script_TransmogGetSlotCamera(lua_State* L) {
     uint32_t slot = 0;
     uint32_t race = 0;
     uint32_t sex = 0;
+    bool hd = false;
     TransmogCamera::CameraValues values;
 
-    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex) || !TransmogCamera::GetValues(race, sex, slot, values)) {
+    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex, hd) || !TransmogCamera::GetValues(race, sex, slot, hd, values)) {
         lua_pushnil(L);
         return 1;
     }
@@ -810,7 +818,7 @@ static int32_t Script_TransmogGetSlotCamera(lua_State* L) {
     lua_pushnumber(L, values.m_targetZ);
     lua_pushnumber(L, values.m_fieldOfView);
     lua_pushnumber(L, race);
-    lua_pushnumber(L, sex);
+    lua_pushnumber(L, TransmogCamera::RowSex(sex, hd));
     return 9;
 }
 
@@ -818,8 +826,9 @@ static int32_t Script_TransmogSetSlotCamera(lua_State* L) {
     uint32_t slot = 0;
     uint32_t race = 0;
     uint32_t sex = 0;
+    bool hd = false;
 
-    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex)) {
+    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex, hd)) {
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -833,7 +842,7 @@ static int32_t Script_TransmogSetSlotCamera(lua_State* L) {
 
     TransmogCamera::CameraValues values;
 
-    if (!TransmogCamera::GetValues(race, sex, slot, values)) {
+    if (!TransmogCamera::GetValues(race, sex, slot, hd, values)) {
         values.m_fieldOfView = DEFAULT_CAMERA_FOV;
         values.m_nearClip = DEFAULT_CAMERA_NEAR_CLIP;
         values.m_farClip = DEFAULT_CAMERA_FAR_CLIP;
@@ -850,7 +859,7 @@ static int32_t Script_TransmogSetSlotCamera(lua_State* L) {
         values.m_fieldOfView = static_cast<float>(lua_tonumber(L, 8));
     }
 
-    lua_pushboolean(L, TransmogCamera::SetValues(race, sex, slot, values) ? 1 : 0);
+    lua_pushboolean(L, TransmogCamera::SetValues(race, sex, slot, hd, values) ? 1 : 0);
     return 1;
 }
 

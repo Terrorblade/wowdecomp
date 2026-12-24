@@ -22,11 +22,12 @@ struct CameraValues {
 
 void Initialize();
 
-// Exact race and sex first, then the race 0 sex 0 row, null keeps the stock paperdoll camera.
-CCamera* GetCamera(uint32_t race, uint32_t sex, uint32_t slot);
+// HD models use the rows with sex + 2, falling back to the stock row, then race 0, null keeps the paperdoll camera.
+CCamera* GetCamera(uint32_t race, uint32_t sex, uint32_t slot, bool hd);
 
-bool GetValues(uint32_t race, uint32_t sex, uint32_t slot, CameraValues& out);
-CCamera* SetValues(uint32_t race, uint32_t sex, uint32_t slot, const CameraValues& values);
+uint32_t RowSex(uint32_t sex, bool hd);
+bool GetValues(uint32_t race, uint32_t sex, uint32_t slot, bool hd, CameraValues& out);
+CCamera* SetValues(uint32_t race, uint32_t sex, uint32_t slot, bool hd, const CameraValues& values);
 
 }
 

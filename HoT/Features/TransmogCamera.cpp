@@ -22,7 +22,7 @@ enum CameraField : uint32_t {
 };
 
 static constexpr uint32_t FALLBACK_RACE = 0;
-static constexpr uint32_t FALLBACK_SEX = 0;
+static constexpr uint32_t HD_SEX_OFFSET = 2;
 static constexpr uint32_t MAX_SLOT = 0xFF;
 
 static std::unordered_map<uint32_t, CCamera*> s_cameras;
@@ -88,17 +88,7 @@ static void OnCamerasReloaded(const char* stem) {
 }
 
 static CCamera* Find(uint32_t race, uint32_t sex, uint32_t slot) {
-    if (!s_built) {
-        Build();
-    }
-
     auto it = s_cameras.find(Key(race, sex, slot));
-
-    if (it != s_cameras.end()) {
-        return it->second;
-    }
-
-    it = s_cameras.find(Key(FALLBACK_RACE, FALLBACK_SEX, slot));
     return it != s_cameras.end() ? it->second : nullptr;
 }
 
@@ -106,16 +96,38 @@ void Initialize() {
     DB::OnTableReloaded("TransmogrificationCamera", OnCamerasReloaded);
 }
 
-CCamera* GetCamera(uint32_t race, uint32_t sex, uint32_t slot) {
+CCamera* GetCamera(uint32_t race, uint32_t sex, uint32_t slot, bool hd) {
     if (slot > MAX_SLOT) {
         return nullptr;
     }
 
-    return Find(race, sex, slot);
+    if (!s_built) {
+        Build();
+    }
+
+    CCamera* camera = hd ? Find(race, sex + HD_SEX_OFFSET, slot) : nullptr;
+
+    if (!camera) {
+        camera = Find(race, sex, slot);
+    }
+
+    if (!camera && hd) {
+        camera = Find(FALLBACK_RACE, HD_SEX_OFFSET, slot);
+    }
+
+    if (!camera) {
+        camera = Find(FALLBACK_RACE, 0, slot);
+    }
+
+    return camera;
 }
 
-bool GetValues(uint32_t race, uint32_t sex, uint32_t slot, CameraValues& out) {
-    CCamera* camera = GetCamera(race, sex, slot);
+uint32_t RowSex(uint32_t sex, bool hd) {
+    return hd ? sex + HD_SEX_OFFSET : sex;
+}
+
+bool GetValues(uint32_t race, uint32_t sex, uint32_t slot, bool hd, CameraValues& out) {
+    CCamera* camera = GetCamera(race, sex, slot, hd);
 
     if (!camera) {
         return false;
@@ -138,7 +150,7 @@ bool GetValues(uint32_t race, uint32_t sex, uint32_t slot, CameraValues& out) {
     return true;
 }
 
-CCamera* SetValues(uint32_t race, uint32_t sex, uint32_t slot, const CameraValues& values) {
+CCamera* SetValues(uint32_t race, uint32_t sex, uint32_t slot, bool hd, const CameraValues& values) {
     if (slot > MAX_SLOT) {
         return nullptr;
     }
@@ -147,7 +159,7 @@ CCamera* SetValues(uint32_t race, uint32_t sex, uint32_t slot, const CameraValue
         Build();
     }
 
-    CCamera* camera = CameraFor(Key(race, sex, slot));
+    CCamera* camera = CameraFor(Key(race, RowSex(sex, hd), slot));
 
     if (!camera) {
         return nullptr;

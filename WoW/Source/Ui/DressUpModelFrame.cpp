@@ -115,6 +115,11 @@ bool CGDressUpModelFrame::IsA(const char* typeName) {
 void CGDressUpModelFrame::UpdateModel() {
     CGCharacterModelBase::UpdateModel();
 
+    // Slot cameras are in model units, so drop the UI scale and screen aspect factor CSimpleModel::UpdateModel applies.
+    if (this->m_slotCamera) {
+        this->m_model->SetWorldTransform(this->m_position, this->m_facing, this->m_modelScale);
+    }
+
     if (!this->m_component) {
         return;
     }

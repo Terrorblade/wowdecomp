@@ -72,6 +72,7 @@ CSimpleFrame* CGDressUpModelFrame::Create(CSimpleFrame* parent) {
 // OFFSET: 0x00597B50
 CGDressUpModelFrame::CGDressUpModelFrame(CSimpleFrame* parent) : CGCharacterModelBase(parent) {
     this->m_component = nullptr;
+    this->m_slotCamera = nullptr;
 }
 
 // VERIFY: cc335fc2 auto
@@ -127,6 +128,25 @@ void CGDressUpModelFrame::UpdateModel() {
     } else {
         model->m_fFlags = (model->m_fFlags & ~M2_DRAW_ENABLED) | (ready << M2_BIT_DRAW_ENABLED);
         model->m_fFlags = (model->m_fFlags & ~M2_PARTICLES_ENABLED) | (ready << M2_BIT_PARTICLES_ENABLED);
+    }
+}
+
+void CGDressUpModelFrame::OnModelLoaded(CM2Model* model) {
+    CGCharacterModelBase::OnModelLoaded(model);
+
+    if (this->m_slotCamera) {
+        this->SetCamera(this->m_slotCamera);
+    }
+}
+
+// The camera is not owned, a null camera hands the frame back to the paperdoll camera on its next load.
+void CGDressUpModelFrame::SetSlotCamera(CCamera* camera) {
+    this->m_slotCamera = camera;
+
+    if (camera) {
+        this->SetCamera(camera);
+    } else if (this->m_model && this->m_model->IsLoaded(0, 0)) {
+        this->ConfigureCamera();
     }
 }
 

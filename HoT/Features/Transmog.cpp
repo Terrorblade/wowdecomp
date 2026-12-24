@@ -7,6 +7,7 @@
 #include "Engine/Source/Frame/CSimpleModel.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/Features/Features.h"
+#include "HoT/Features/TransmogCamera.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
@@ -14,6 +15,8 @@
 #include "WoW/Common/ComponentCore/CharacterComponent.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/ItemDisplayInfoRec.h"
+#include "WoW/Source/Object/ObjectClient/Player_C.h"
+#include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/DressUpModelFrame.h"
 #include "WoW/Common/ItemTypes.h"
 
@@ -51,6 +54,9 @@ static constexpr int32_t EQUIPMENT_SLOT_OFFHAND = 16;
 static constexpr int32_t AUTO_HAND = -1;
 static constexpr int32_t NO_COMPONENT_SLOT = -1;
 static constexpr size_t MAX_APPLY_ENTRIES = 255;
+static constexpr float DEFAULT_CAMERA_FOV = 0.7853982f;
+static constexpr float DEFAULT_CAMERA_NEAR_CLIP = 0.05f;
+static constexpr float DEFAULT_CAMERA_FAR_CLIP = 27.77778f;
 
 static std::vector<TransmogAppearance> s_appearances;
 static std::unordered_map<uint64_t, size_t> s_index;
@@ -725,6 +731,129 @@ static int32_t Script_DressUpModelTryOnSlot(lua_State* L) {
     return 1;
 }
 
+static bool GetPlayerLook(uint32_t& race, uint32_t& sex) {
+    CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
+
+    if (!player) {
+        return false;
+    }
+
+    race = player->GetDisplayRace();
+    sex = static_cast<uint32_t>(player->GetDisplaySex());
+    return true;
+}
+
+static CGDressUpModelFrame* GetDressUpFrame(lua_State* L, int32_t index) {
+    CScriptObject* object = GetFrameObject(L, index);
+    int32_t typeId = CGDressUpModelFrame::s_objectType;
+
+    if (!object || !typeId || !object->IsA(typeId)) {
+        return nullptr;
+    }
+
+    return static_cast<CGDressUpModelFrame*>(object);
+}
+
+static bool ReadSlot(lua_State* L, int32_t index, uint32_t& slot) {
+    if (lua_gettop(L) < index || !lua_isnumber(L, index)) {
+        return false;
+    }
+
+    double value = lua_tonumber(L, index);
+
+    if (value < 0 || value > 0xFF) {
+        return false;
+    }
+
+    slot = static_cast<uint32_t>(value);
+    return true;
+}
+
+static int32_t Script_DressUpModelSetSlotCamera(lua_State* L) {
+    CGDressUpModelFrame* frame = GetDressUpFrame(L, 1);
+
+    if (!frame) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+
+    uint32_t slot = 0;
+    uint32_t race = 0;
+    uint32_t sex = 0;
+    CCamera* camera = nullptr;
+
+    if (ReadSlot(L, 2, slot) && GetPlayerLook(race, sex)) {
+        camera = TransmogCamera::GetCamera(race, sex, slot);
+    }
+
+    frame->SetSlotCamera(camera);
+    lua_pushboolean(L, camera ? 1 : 0);
+    return 1;
+}
+
+static int32_t Script_TransmogGetSlotCamera(lua_State* L) {
+    uint32_t slot = 0;
+    uint32_t race = 0;
+    uint32_t sex = 0;
+    TransmogCamera::CameraValues values;
+
+    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex) || !TransmogCamera::GetValues(race, sex, slot, values)) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    lua_pushnumber(L, values.m_positionX);
+    lua_pushnumber(L, values.m_positionY);
+    lua_pushnumber(L, values.m_positionZ);
+    lua_pushnumber(L, values.m_targetX);
+    lua_pushnumber(L, values.m_targetY);
+    lua_pushnumber(L, values.m_targetZ);
+    lua_pushnumber(L, values.m_fieldOfView);
+    lua_pushnumber(L, race);
+    lua_pushnumber(L, sex);
+    return 9;
+}
+
+static int32_t Script_TransmogSetSlotCamera(lua_State* L) {
+    uint32_t slot = 0;
+    uint32_t race = 0;
+    uint32_t sex = 0;
+
+    if (!ReadSlot(L, 1, slot) || !GetPlayerLook(race, sex)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+
+    for (int32_t i = 2; i <= 7; i++) {
+        if (!lua_isnumber(L, i)) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+    }
+
+    TransmogCamera::CameraValues values;
+
+    if (!TransmogCamera::GetValues(race, sex, slot, values)) {
+        values.m_fieldOfView = DEFAULT_CAMERA_FOV;
+        values.m_nearClip = DEFAULT_CAMERA_NEAR_CLIP;
+        values.m_farClip = DEFAULT_CAMERA_FAR_CLIP;
+    }
+
+    values.m_positionX = static_cast<float>(lua_tonumber(L, 2));
+    values.m_positionY = static_cast<float>(lua_tonumber(L, 3));
+    values.m_positionZ = static_cast<float>(lua_tonumber(L, 4));
+    values.m_targetX = static_cast<float>(lua_tonumber(L, 5));
+    values.m_targetY = static_cast<float>(lua_tonumber(L, 6));
+    values.m_targetZ = static_cast<float>(lua_tonumber(L, 7));
+
+    if (lua_gettop(L) >= 8 && lua_isnumber(L, 8)) {
+        values.m_fieldOfView = static_cast<float>(lua_tonumber(L, 8));
+    }
+
+    lua_pushboolean(L, TransmogCamera::SetValues(race, sex, slot, values) ? 1 : 0);
+    return 1;
+}
+
 class TransmogModule : public Module {
     public:
     const char* Name() const override {
@@ -752,6 +881,11 @@ class TransmogModule : public Module {
         Lua::RegisterFunction("TransmogGetDisplayIcon", Script_TransmogGetDisplayIcon);
         Lua::RegisterFunction("DressUpModelTryOnDisplay", Script_DressUpModelTryOnDisplay);
         Lua::RegisterFunction("DressUpModelTryOnSlot", Script_DressUpModelTryOnSlot);
+        Lua::RegisterFunction("DressUpModelSetSlotCamera", Script_DressUpModelSetSlotCamera);
+        Lua::RegisterFunction("TransmogGetSlotCamera", Script_TransmogGetSlotCamera);
+        Lua::RegisterFunction("TransmogSetSlotCamera", Script_TransmogSetSlotCamera);
+
+        TransmogCamera::Initialize();
     }
 
     void OnEnterWorld() override {

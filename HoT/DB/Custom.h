@@ -2,6 +2,7 @@
 #define HOT_DB_CUSTOM_H
 
 #include <cstdint>
+#include "Engine/Source/Tempest/C3Vector.h"
 #include "WoW/Source/DB/WowClientDB.h"
 
 class SFileImpl;
@@ -157,12 +158,38 @@ class HDHelmHideRec {
     bool Read(SFileImpl* file, const char* stringBuffer);
 };
 
+// Transmog preview camera for one equipment slot, race 0 sex 0 rows are the fallback for races without their own.
+class TransmogrificationCameraRec {
+    public:
+    static const int32_t s_numColumns = 17;
+    static const int32_t s_rowSize = 68;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ uint32_t m_raceID;
+    /* 0008 */ uint32_t m_sex;
+    /* 000C */ uint32_t m_slotIndex;
+    /* 0010 */ float m_distance;
+    /* 0014 */ float m_farClip;
+    /* 0018 */ float m_nearClip;
+    /* 001C */ float m_fieldOfView;
+    /* 0020 */ float m_roll;
+    /* 0024 */ float m_pitch;
+    /* 0028 */ float m_yaw;
+    /* 002C */ C3Vector m_position;
+    /* 0038 */ C3Vector m_target;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
 extern WowClientDB<SpellClassMaskExtensionRec> g_spellClassMaskExtensionDB;
 extern WowClientDB<SpellCustomAttrRec> g_spellCustomAttrDB;
 extern WowClientDB<HDCharacterManifestRec> g_hdCharacterManifestDB;
 extern WowClientDB<HDNpcDisplayRec> g_hdNpcDisplayDB;
 extern WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 extern WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
+extern WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
 
 void LoadCustomTables();
 

@@ -11,6 +11,7 @@ WowClientDB<HDCharacterManifestRec> g_hdCharacterManifestDB;
 WowClientDB<HDNpcDisplayRec> g_hdNpcDisplayDB;
 WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
+WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
 
 template <class T>
 static bool ReadRow(SFileImpl* file, T* row) {
@@ -107,10 +108,19 @@ bool HDHelmHideRec::Read(SFileImpl* file, const char* stringBuffer) {
     return ReadRow(file, this);
 }
 
+const char* TransmogrificationCameraRec::GetFilename() {
+    return "DBFilesClient\\TransmogrificationCamera.dbc";
+}
+
+bool TransmogrificationCameraRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
 static_assert(sizeof(SpellClassMaskExtensionRec) == SpellClassMaskExtensionRec::s_rowSize);
 static_assert(sizeof(SpellCustomAttrRec) == SpellCustomAttrRec::s_rowSize);
 static_assert(sizeof(HDDisplaySwapRec) == HDDisplaySwapRec::s_rowSize);
 static_assert(sizeof(HDHelmHideRec) == HDHelmHideRec::s_rowSize);
+static_assert(sizeof(TransmogrificationCameraRec) == TransmogrificationCameraRec::s_rowSize);
 
 template <class T>
 static void LoadOptional(WowClientDB<T>& db) {
@@ -126,6 +136,7 @@ void LoadCustomTables() {
     LoadOptional(g_hdNpcDisplayDB);
     LoadOptional(g_hdDisplaySwapDB);
     LoadOptional(g_hdHelmHideDB);
+    LoadOptional(g_transmogrificationCameraDB);
 }
 
 uint32_t GetSpellCustomAttributes(int32_t spellId) {

@@ -74,6 +74,7 @@ std::vector<Module*>& Modules() {
         Codex::GetModule(),
         Feast::GetModule(),
         LevelBoost::GetModule(),
+        GroupDungeonLevel::GetModule(),
         AccountBank::GetModule(),
         Ping::GetModule(),
         PlayerSettings::GetModule(),

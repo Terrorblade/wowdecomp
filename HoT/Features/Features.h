@@ -117,6 +117,10 @@ namespace HoT::LevelBoost {
 Module* GetModule();
 }
 
+namespace HoT::GroupDungeonLevel {
+Module* GetModule();
+}
+
 namespace HoT::AccountBank {
 Module* GetModule();
 }

@@ -119,6 +119,7 @@ static const char* s_events[] = {
     "HOT_ACCOUNT_BANK_RESULT",
     "HOT_ACCOUNT_BANK_CLOSE",
     "HOT_LEVEL_BOOST_STATE",
+    "HOT_GROUP_DUNGEON_LEVEL",
 };
 
 void RegisterEvents() {

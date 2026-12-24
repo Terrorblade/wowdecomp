@@ -575,6 +575,18 @@ The Queue Status panel's view of every queue entry. Other players' entries are a
 |---|---|---|
 | `HOT_LFG_QUEUE_STATUS_UPDATE` | none | A new snapshot has arrived. |
 
+### Group dungeon level
+
+The level a new instance would take from your group. The server sends it whenever it recalculates the group.
+
+| Function | Returns | Description |
+|---|---|---|
+| `GetGroupDungeonLevel()` | dungeonLevel, raidLevel, averageItemLevel, countedMembers | All 0 until the server has sent a value. `raidLevel` is 0 unless the group is a raid. `averageItemLevel` is not capped. Offline members are not counted. The values are not cleared on leaving a group, so check that you are in one. |
+
+| Event | Args | Description |
+|---|---|---|
+| `HOT_GROUP_DUNGEON_LEVEL` | dungeonLevel | The group's level was recalculated. |
+
 ---
 
 ## Item generation data

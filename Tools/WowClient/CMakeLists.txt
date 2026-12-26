@@ -43,6 +43,7 @@ target_include_directories(WowClient
 )
 
 target_link_options(WowClient PRIVATE "/INCREMENTAL:NO" "/ENTRY:start")
+wowdecomp_embed_symbols(WowClient)
 
 if (WOWCLIENT_CONSOLE)
     target_compile_definitions(WowClient PRIVATE WOWCLIENT_CONSOLE)

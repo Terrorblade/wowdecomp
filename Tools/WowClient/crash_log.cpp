@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include "Engine/Source/Storm/Source/EmbeddedSymbols.h"
 
 static char s_logPath[MAX_PATH];
 static HANDLE s_console = INVALID_HANDLE_VALUE;
@@ -65,8 +66,14 @@ void CrashLogStack(CONTEXT* context) {
         DWORD lineDisplacement = 0;
 
         char line[1024];
+        bool found = SymFromAddr(process, frame.Rip, &displacement, symbol);
+        IMAGEHLP_MODULE64 module = {};
+        module.SizeOfStruct = sizeof(module);
+        uint32_t embeddedDisplacement = 0;
 
-        if (SymFromAddr(process, frame.Rip, &displacement, symbol)) {
+        if (!(SymGetModuleInfo64(process, frame.Rip, &module) && module.SymType == SymPdb) && EmbeddedSymbolLookup(frame.Rip, symbol->Name, 256, &embeddedDisplacement)) {
+            _snprintf_s(line, sizeof(line), _TRUNCATE, "  #%02d %s %s+0x%X\n", depth, where, symbol->Name, embeddedDisplacement);
+        } else if (found) {
             if (SymGetLineFromAddr64(process, frame.Rip, &lineDisplacement, &source)) {
                 _snprintf_s(line, sizeof(line), _TRUNCATE, "  #%02d %s %s+0x%llX (%s:%lu)\n", depth, where, symbol->Name, static_cast<unsigned long long>(displacement), source.FileName, source.LineNumber);
             } else {

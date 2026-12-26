@@ -10,6 +10,7 @@
 #include <winternl.h>
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Storm/Source/MachineState.h"
+#include "Engine/Source/Storm/Source/EmbeddedSymbols.h"
 
 #define CV_SIGNATURE_NB10 0x3031424E
 #define CV_SIGNATURE_RSDS 0x53445352
@@ -416,6 +417,14 @@ static void sGetLogicalAddress(void* addr, char* moduleName, uint32_t moduleName
     }
 }
 
+static bool sModuleHasPdb(DWORD_PTR address) {
+    IMAGEHLP_MODULE module;
+    memset(&module, 0, sizeof(module));
+    module.SizeOfStruct = sizeof(module);
+
+    return sgDbgHelpDll.SymGetModuleInfo(GetCurrentProcess(), address, &module) && module.SymType == SymPdb;
+}
+
 // OFFSET: 0x0077D310
 static int32_t sDbgHelpGetStackFrameInfo(DWORD_PTR address, char* moduleName, char* symbolName, uint32_t* symbolDisplacement, char* fileName, uint32_t* lineNumber) {
     int32_t err = 0;
@@ -443,8 +452,14 @@ static int32_t sDbgHelpGetStackFrameInfo(DWORD_PTR address, char* moduleName, ch
     symbol->MaxNameLength = 256;
 
     DWORD_PTR displacement;
+    BOOL found = sgDbgHelpDll.SymGetSymFromAddr(GetCurrentProcess(), address, &displacement, symbol);
 
-    if (!sgDbgHelpDll.SymGetSymFromAddr(GetCurrentProcess(), address, &displacement, symbol)) {
+    // FIX: release builds ship without a PDB, so names come from the table EmbedSymbols appends to the exe.
+    if (!sModuleHasPdb(address) && EmbeddedSymbolLookup(address, symbolName, 256, symbolDisplacement)) {
+        return err;
+    }
+
+    if (!found) {
         strcpy(symbolName, "<unknown symbol>");
         *symbolDisplacement = 0;
 
@@ -480,7 +495,7 @@ inline void sLogVerboseMessage(uint32_t logOptions, void (*logLineProc)(void*, c
 static void sLogDbgHelpStackFrame(uint32_t logOptions, void (*logLineProc)(void*, const char*, ...), void* logLineProcParam, const STACKFRAME* stackFrame) {
     char symbolName[256];
     char fileName[MAX_PATH];
-    char moduleName[32];
+    char moduleName[MAX_PATH];
     uint32_t lineNumber;
     uint32_t symbolDisplacement;
     DWORD_PTR address = stackFrame->AddrPC.Offset;
@@ -726,7 +741,14 @@ static void sLogX86ManualStackTrace(void (*logLineProc)(void*, const char*, ...)
                 uint32_t section;
                 uint32_t offset;
                 sGetLogicalAddress(reinterpret_cast<void*>(eip), modulePath, sizeof(modulePath), &section, &offset);
-                logLineProc(logLineProcParam, LOG_PTR " " LOG_PTR " %04X:%08X %s", eip, reinterpret_cast<DWORD_PTR>(ebp), section, offset, modulePath);
+                char symbolName[256];
+                uint32_t symbolDisplacement;
+
+                if (EmbeddedSymbolLookup(eip, symbolName, sizeof(symbolName), &symbolDisplacement)) {
+                    logLineProc(logLineProcParam, LOG_PTR " " LOG_PTR " %04X:%08X %s %s+%d", eip, reinterpret_cast<DWORD_PTR>(ebp), section, offset, modulePath, symbolName, symbolDisplacement);
+                } else {
+                    logLineProc(logLineProcParam, LOG_PTR " " LOG_PTR " %04X:%08X %s", eip, reinterpret_cast<DWORD_PTR>(ebp), section, offset, modulePath);
+                }
             }
 
             if (IsBadWritePtr(ebp, 2 * sizeof(DWORD_PTR))) {

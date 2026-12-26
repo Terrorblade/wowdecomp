@@ -13,6 +13,7 @@
 #include "Engine/Source/Storm/H/stpl.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Storm/Source/MachineState.h"
+#include "Engine/Source/Storm/Source/EmbeddedSymbols.h"
 #include "Engine/Source/Os/Win64/WinVersion.h"
 
 #define STORM_FACILITY 0x510
@@ -932,7 +933,7 @@ static LONG WINAPI ExceptionFilterWin32(EXCEPTION_POINTERS* exceptionpointers) {
     InternalLeaveCriticalSection(&s_exceptioncritsect);
 
     char exceptionname[40];
-    char buffer[120];
+    char buffer[400];
     char message[256];
     exceptionname[0] = 0;
     buffer[0] = 0;
@@ -941,6 +942,13 @@ static LONG WINAPI ExceptionFilterWin32(EXCEPTION_POINTERS* exceptionpointers) {
     __try {
         GetExceptionNameWin32(record->ExceptionCode, exceptionname, sizeof(exceptionname));
         SStrPrintf(buffer, sizeof(buffer), "0x%p (%s) at %04X:%p", reinterpret_cast<void*>(static_cast<uintptr_t>(record->ExceptionCode)), exceptionname, exceptionpointers->ContextRecord->SegCs, record->ExceptionAddress);
+        char symbolName[256];
+        uint32_t symbolDisplacement;
+
+        if (EmbeddedSymbolLookup(reinterpret_cast<uintptr_t>(record->ExceptionAddress), symbolName, sizeof(symbolName), &symbolDisplacement)) {
+            size_t length = SStrLen(buffer);
+            SStrPrintf(buffer + length, sizeof(buffer) - length, " (%s+%u)", symbolName, symbolDisplacement);
+        }
 
         if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters == 2) {
             char format[256];

@@ -56,6 +56,18 @@ function(wowdecomp_filter_platform_sources var)
     set(${var} ${${var}} PARENT_SCOPE)
 endfunction()
 
+# Appends the PDB's function names to a Windows exe so crash logs name frames without shipping the PDB.
+function(wowdecomp_embed_symbols target)
+    if (WOWDECOMP_PLATFORM_WIN AND NOT WOWDECOMP_ASAN)
+        add_dependencies(${target} EmbedSymbols)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND $<TARGET_FILE:EmbedSymbols> $<TARGET_FILE:${target}> $<TARGET_PDB_FILE:${target}>
+            COMMENT "Embedding function names into $<TARGET_FILE_NAME:${target}> for crash logs"
+            VERBATIM
+        )
+    endif ()
+endfunction()
+
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "wowdecomp builds 64-bit only.")
 endif ()
@@ -224,6 +236,9 @@ add_subdirectory(HoT)
 add_subdirectory(Controller)
 if (WIN32)
     add_subdirectory(Tools/WowClient)
+endif ()
+if (WOWDECOMP_PLATFORM_WIN AND NOT WOWDECOMP_ASAN)
+    add_subdirectory(Tools/EmbedSymbols)
 endif ()
 add_subdirectory(Tools/XvidDecoder)
 

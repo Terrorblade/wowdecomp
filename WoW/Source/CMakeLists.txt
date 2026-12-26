@@ -49,6 +49,7 @@ endif ()
 if (WOWDECOMP_PLATFORM_WIN)
     target_link_options(Wow PRIVATE "/INCREMENTAL:NO" "/ENTRY:start" "/MAP")
 endif ()
+wowdecomp_embed_symbols(Wow)
 
 target_link_libraries(Wow
     PRIVATE

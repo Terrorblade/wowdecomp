@@ -929,6 +929,7 @@ static void HandleWindowEvent(SDL_Window* window, const SDL_WindowEvent& event) 
         case SDL_WINDOWEVENT_DISPLAY_CHANGED:
             // HoT: drop HoT's cached display modes when the display configuration changes.
             HoT::Display::InvalidateMonitorModes();
+            OsSdlTrackWindowDisplay(window);
             [[fallthrough]];
 
         case SDL_WINDOWEVENT_SIZE_CHANGED:
@@ -937,6 +938,10 @@ static void HandleWindowEvent(SDL_Window* window, const SDL_WindowEvent& event) 
         case SDL_WINDOWEVENT_RESTORED:
             // WM_SIZE / WM_DISPLAYCHANGE: OsInputGet reads the new size once the window is not minimized.
             s_windowSize = 1;
+            break;
+
+        case SDL_WINDOWEVENT_MOVED:
+            OsSdlTrackWindowDisplay(window);
             break;
 
         case SDL_WINDOWEVENT_FOCUS_GAINED:

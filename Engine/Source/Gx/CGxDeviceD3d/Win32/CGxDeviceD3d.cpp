@@ -4,6 +4,7 @@
 #include "Engine/Source/Gx/CGxDeviceD3d/CGxDeviceD3d.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Os/Error.h"
+#include "Engine/Source/Os/Win64/OsMonitor.h"
 #include "ThirdParty/nvapi/nvapi.h"
 #include "GameVersion.h"
 
@@ -152,10 +153,12 @@ int32_t CGxDeviceD3d::ICreateWindow(CGxFormat& format) {
 
     if (format.m_window) {
         if (format.m_maximize == 1) {
-            format.m_pos.x = 0;
-            format.m_pos.y = 0;
-            format.m_size.x = GetSystemMetrics(SM_CXSCREEN);
-            format.m_size.y = GetSystemMetrics(SM_CYSCREEN);
+            RECT screen;
+            OsGameMonitorRect(&screen, false);
+            format.m_pos.x = screen.left;
+            format.m_pos.y = screen.top;
+            format.m_size.x = screen.right - screen.left;
+            format.m_size.y = screen.bottom - screen.top;
         } else {
             RECT windowRect;
             windowRect.left = 0;

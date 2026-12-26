@@ -1,5 +1,6 @@
 #include "HoT/Core/Modules.h"
 #include "HoT/Runtime/Cvars.h"
+#include "HoT/Runtime/Display.h"
 #include "HoT/Spells/ActionBar.h"
 
 namespace HoT::RuntimeCvars {
@@ -15,6 +16,7 @@ class RuntimeCvarsModule : public Module {
         FirstRunCvars::Register();
         StartupDefaults::ApplyFreshInstall();
         TalentCameraCvars::Register();
+        Display::RegisterMonitorCvar();
         Spells::RegisterPlaceActionCvar();
     }
 

@@ -8,6 +8,7 @@
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Os/Joystick.h"
 #include "Engine/Source/Os/TimeManager.h"
+#include "Engine/Source/Os/Win64/OsMonitor.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C2iVector.h"
 #include "Controller/Controller.h"
@@ -1341,6 +1342,7 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
     // HoT: drop HoT's cached display modes when the display configuration changes.
     if (message == WM_DISPLAYCHANGE) {
         HoT::Display::InvalidateMonitorModes();
+        OsTrackWindowMonitor(hwnd);
     }
 
     switch (message) {
@@ -1353,6 +1355,8 @@ intptr_t OsWindowProc(void* window, uint32_t message, uintptr_t wparam, intptr_t
             break;
 
         case WM_MOVE:
+            OsTrackWindowMonitor(hwnd);
+
             if (s_appActive && s_osMouseMode == OS_MOUSE_MODE_RELATIVE) {
                 CenterMouse();
             }

@@ -10,6 +10,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxDeviceD3d/CGxDeviceD3d.h"
 #include "Engine/Source/Gx/Gx.h"
+#include "Engine/Source/Os/Linux/OsSdl.h"
 #include "HoT/Core/Log.h"
 #include "HoT/Runtime/Display.h"
 
@@ -54,7 +55,7 @@ int32_t CGxDevice::AdjustWindowRectToWorkArea(float aspectRatio, C2iVector* adju
 
     SDL_Rect bounds;
 
-    if (SDL_GetDisplayUsableBounds(0, &bounds) != 0) {
+    if (SDL_GetDisplayUsableBounds(OsSdlGameDisplay(), &bounds) != 0) {
         return 0;
     }
 
@@ -264,7 +265,7 @@ int32_t CGxDevice::AdapterDesktopMode(CGxMonitorMode& mode) {
 
     SDL_DisplayMode displayMode;
 
-    if (SDL_GetDesktopDisplayMode(0, &displayMode) != 0) {
+    if (SDL_GetDesktopDisplayMode(OsSdlGameDisplay(), &displayMode) != 0) {
         return 0;
     }
 
@@ -372,12 +373,13 @@ int32_t CGxDevice::AdapterMonitorModes(TSGrowableArray<CGxMonitorMode>& modes) {
         return 0;
     }
 
-    int32_t count = SDL_GetNumDisplayModes(0);
+    int display = OsSdlGameDisplay();
+    int32_t count = SDL_GetNumDisplayModes(display);
 
     for (int32_t i = 0; i < count; i++) {
         SDL_DisplayMode displayMode;
 
-        if (SDL_GetDisplayMode(0, i, &displayMode) != 0) {
+        if (SDL_GetDisplayMode(display, i, &displayMode) != 0) {
             continue;
         }
 

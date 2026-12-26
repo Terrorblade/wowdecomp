@@ -10,6 +10,7 @@
 #include <SDL.h>
 #include "Engine/Source/Os/Input.h"
 #include "Engine/Source/Os/Linux/OsSdl.h"
+#include "HoT/Runtime/Display.h"
 
 // waystone.ico, as is (the Windows build has it as the BlizzardIcon.ico resource). ELF has no resource section, so
 // the bytes go into .rodata; the path comes from CMake.
@@ -102,6 +103,20 @@ intptr_t OsSdlDispatchEvent(const SDL_Event* event) {
     }
 
     return OsWindowProc(window, event->type, 0, lparam);
+}
+
+int OsSdlGameDisplay() {
+    int display = HoT::Display::GetWindowMonitor();
+
+    return display < SDL_GetNumVideoDisplays() ? display : 0;
+}
+
+void OsSdlTrackWindowDisplay(SDL_Window* window) {
+    int display = window ? SDL_GetWindowDisplayIndex(window) : -1;
+
+    if (display >= 0) {
+        HoT::Display::SetWindowMonitor(display);
+    }
 }
 
 // The client's desktop identity: the .desktop file and icon names, and the window's app_id (Wayland) / WM_CLASS (X11).

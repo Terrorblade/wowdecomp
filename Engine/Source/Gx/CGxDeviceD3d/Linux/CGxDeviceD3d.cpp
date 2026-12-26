@@ -181,11 +181,13 @@ int32_t CGxDeviceD3d::ICreateWindow(CGxFormat& format) {
     CGxDevice::s_clientAdjust.x = 0;
     CGxDevice::s_clientAdjust.y = 0;
 
+    int display = OsSdlGameDisplay();
+
     if (format.m_window) {
         if (format.m_maximize == 1) {
             SDL_Rect bounds;
 
-            if (SDL_GetDisplayBounds(0, &bounds) == 0) {
+            if (SDL_GetDisplayBounds(display, &bounds) == 0) {
                 format.m_pos.x = bounds.x;
                 format.m_pos.y = bounds.y;
                 format.m_size.x = bounds.w;
@@ -215,8 +217,8 @@ int32_t CGxDeviceD3d::ICreateWindow(CGxFormat& format) {
 
     int32_t width = format.m_size.x ? format.m_size.x : 640;
     int32_t height = format.m_size.y ? format.m_size.y : 480;
-    int32_t x = format.m_window ? format.m_pos.x : static_cast<int32_t>(SDL_WINDOWPOS_UNDEFINED_DISPLAY(0));
-    int32_t y = format.m_window ? format.m_pos.y : static_cast<int32_t>(SDL_WINDOWPOS_UNDEFINED_DISPLAY(0));
+    int32_t x = format.m_window ? format.m_pos.x : static_cast<int32_t>(SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
+    int32_t y = format.m_window ? format.m_pos.y : static_cast<int32_t>(SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
 
     LOG_INFO << "startup: creating SDL window " << width << "x" << height;
     SDL_Window* window = SDL_CreateWindow("World of Warcraft", x, y, width, height, flags);

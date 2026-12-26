@@ -9,6 +9,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxDeviceD3d/CGxDeviceD3d.h"
 #include "Engine/Source/Gx/CGxDeviceD3d9Ex/CGxDeviceD3d9Ex.h"
+#include "Engine/Source/Os/Win64/OsMonitor.h"
 #include "HoT/Runtime/Display.h"
 
 // STATIC: 0x00AD8CE8
@@ -57,29 +58,25 @@ int32_t CGxDevice::AdapterFormats(EGxApi api, TSGrowableArray<CGxFormat>& format
 
 // OFFSET: 0x00684D70
 int32_t CGxDevice::AdjustWindowRectToWorkArea(float aspectRatio, C2iVector* adjust, tagRECT* rect) {
-    POINT origin = { 0, 0 };
-    HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    RECT work;
 
-    MONITORINFO info;
-    info.cbSize = sizeof(info);
-
-    if (!GetMonitorInfoA(monitor, &info)) {
+    if (!OsGameMonitorRect(&work, true)) {
         return 0;
     }
 
     int32_t height = rect->bottom - rect->top;
     int32_t width = rect->right - rect->left;
 
-    rect->top = info.rcWork.top;
-    rect->left = info.rcWork.left;
-    rect->right = width + info.rcWork.left + adjust->x;
-    rect->bottom = height + info.rcWork.top + adjust->y;
+    rect->top = work.top;
+    rect->left = work.left;
+    rect->right = width + work.left + adjust->x;
+    rect->bottom = height + work.top + adjust->y;
 
-    if (rect->right > info.rcWork.right) {
-        rect->right = info.rcWork.right;
+    if (rect->right > work.right) {
+        rect->right = work.right;
 
         if (aspectRatio != 0.0f) {
-            int32_t workWidth = info.rcWork.right - info.rcWork.left;
+            int32_t workWidth = work.right - work.left;
             int32_t maxWidth = workWidth - adjust->x;
             int32_t newWidth = maxWidth;
             float invAspect = 1.0f / aspectRatio;
@@ -101,16 +98,16 @@ int32_t CGxDevice::AdjustWindowRectToWorkArea(float aspectRatio, C2iVector* adju
                 newHeight = newWidth * invAspect;
             }
 
-            rect->right = info.rcWork.left + workWidth;
-            rect->bottom = info.rcWork.top + static_cast<int32_t>(adjust->y + floor(newHeight));
+            rect->right = work.left + workWidth;
+            rect->bottom = work.top + static_cast<int32_t>(adjust->y + floor(newHeight));
         }
     }
 
-    if (rect->bottom > info.rcWork.bottom) {
-        rect->bottom = info.rcWork.bottom;
+    if (rect->bottom > work.bottom) {
+        rect->bottom = work.bottom;
 
         if (aspectRatio != 0.0f) {
-            int32_t workHeight = info.rcWork.bottom - info.rcWork.top;
+            int32_t workHeight = work.bottom - work.top;
             int32_t maxHeight = workHeight - adjust->y;
             int32_t newHeight = maxHeight;
 
@@ -131,18 +128,18 @@ int32_t CGxDevice::AdjustWindowRectToWorkArea(float aspectRatio, C2iVector* adju
                 newWidth = static_cast<int32_t>(floor(newHeight * aspectRatio));
             }
 
-            rect->right = info.rcWork.left + adjust->x + newWidth;
-            rect->bottom = info.rcWork.top + workHeight;
+            rect->right = work.left + adjust->x + newWidth;
+            rect->bottom = work.top + workHeight;
         }
     }
 
-    int32_t spaceY = info.rcWork.bottom - rect->bottom;
-    int32_t spaceX = info.rcWork.right - rect->right;
+    int32_t spaceY = work.bottom - rect->bottom;
+    int32_t spaceX = work.right - rect->right;
 
     rect->right += spaceX / 2;
-    rect->left = spaceX / 2 + info.rcWork.left;
+    rect->left = spaceX / 2 + work.left;
     rect->bottom += spaceY / 2;
-    rect->top = spaceY / 2 + info.rcWork.top;
+    rect->top = spaceY / 2 + work.top;
     rect->right -= adjust->x;
     rect->bottom -= adjust->y;
 

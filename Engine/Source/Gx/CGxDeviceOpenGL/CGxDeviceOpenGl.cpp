@@ -15,6 +15,9 @@
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/ShaderEffect/Types.h"
+#if defined(_WIN32)
+#include "Engine/Source/Os/Win64/OsMonitor.h"
+#endif
 #include "GameVersion.h"
 
 static const uint32_t kNullTmu = 0xFFFFFFFF;
@@ -1687,10 +1690,12 @@ static HWND CreateGameWindow(CGxFormat& format, void* param) {
 
     if (format.m_window) {
         if (format.m_maximize == CGxFormat::Maximize_Screen) {
-            format.m_pos.x = 0;
-            format.m_pos.y = 0;
-            format.m_size.x = GetSystemMetrics(SM_CXSCREEN);
-            format.m_size.y = GetSystemMetrics(SM_CYSCREEN);
+            RECT screen;
+            OsGameMonitorRect(&screen, false);
+            format.m_pos.x = screen.left;
+            format.m_pos.y = screen.top;
+            format.m_size.x = screen.right - screen.left;
+            format.m_size.y = screen.bottom - screen.top;
         } else {
             RECT workRect;
             workRect.left = 0;

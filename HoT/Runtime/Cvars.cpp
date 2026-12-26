@@ -16,6 +16,7 @@ class RuntimeCvarsModule : public Module {
         FirstRunCvars::Register();
         StartupDefaults::ApplyFreshInstall();
         TalentCameraCvars::Register();
+        UiCvars::Register();
         Display::RegisterMonitorCvar();
         Spells::RegisterPlaceActionCvar();
     }

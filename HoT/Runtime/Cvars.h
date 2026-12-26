@@ -13,6 +13,12 @@ void Register();
 
 }
 
+namespace HoT::UiCvars {
+
+void Register();
+
+}
+
 namespace HoT::FirstRunCvars {
 
 void Register();

@@ -413,6 +413,7 @@ System_SFile::ARCHIVEREC::~ARCHIVEREC() {
 System_SFile::ARCHIVEREC::ARCHIVEREC() {
     this->m_blockEntryTable = nullptr;
     this->m_hashEntryTable = nullptr;
+    this->m_lookupRank = 0;
 }
 
 // VERIFY: ce2acc62 manual
@@ -1740,6 +1741,46 @@ int32_t FindFileInOneArchive(System_SFile::ARCHIVEREC* archive, const char* name
     return 1;
 }
 
+enum LookupRank : uint8_t {
+    LOOKUP_RANK_UNKNOWN = 0,
+    LOOKUP_RANK_HOTFIX_PATCH = 1,
+    LOOKUP_RANK_MAIN_PATCH = 2,
+    LOOKUP_RANK_OTHER = 3,
+};
+
+static const char* const s_ownedExtensions[] = { "dbc", "db2", "lua", "xml", "toc", "blp" };
+
+// HoT: data and interface files resolve from patch-6 (hotfixes), then patch-4 (main patch), before any other archive.
+static bool UsesLookupRanks(const char* name) {
+    const char* extension = Blizzard::String::FindExtension(name);
+
+    for (const char* owned : s_ownedExtensions) {
+        if (Blizzard::String::EqualI(extension, owned)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Priority 0 is a transient write handle on an unmounted copy, never a mount, so it ranks with the rest.
+static uint8_t GetLookupRank(System_SFile::ARCHIVEREC* archive) {
+    if (archive->m_lookupRank == LOOKUP_RANK_UNKNOWN) {
+        const char* fileName = Blizzard::String::FindFilename(archive->m_name);
+        uint8_t rank = LOOKUP_RANK_OTHER;
+
+        if (archive->m_priority > 0 && Blizzard::String::EqualI(fileName, "patch-6.", 8)) {
+            rank = LOOKUP_RANK_HOTFIX_PATCH;
+        } else if (archive->m_priority > 0 && Blizzard::String::EqualI(fileName, "patch-4.", 8)) {
+            rank = LOOKUP_RANK_MAIN_PATCH;
+        }
+
+        archive->m_lookupRank = rank;
+    }
+
+    return archive->m_lookupRank;
+}
+
 // HoT: refs that keep an archive, and the parent a view reads through, alive while a lookup works on it with the archive lock dropped.
 struct LookupHold {
     System_SFile::ARCHIVEREC* m_archive = nullptr;
@@ -1892,22 +1933,30 @@ int32_t GetFileBlockEntry(System_SFile::ARCHIVEREC* handle, const char* name, co
                 result = FindFileInOneArchive(archive.m_archive, name, hash, md5, flags, &lookup);
             } else {
                 System_MPQGlobals::ArchiveList* list = System_MPQGlobals::GetArchiveList();
+                bool ranked = UsesLookupRanks(name);
+                uint8_t lastRank = ranked ? LOOKUP_RANK_OTHER : LOOKUP_RANK_HOTFIX_PATCH;
 
                 // A walk that dropped the lock while the list changed starts over, so the result always matches one list state.
                 for (uint32_t restarts = 0;; restarts++) {
                     bool current = true;
 
-                    for (System_MPQGlobals::ArchiveList::iterator it = list->begin(); it != list->end(); ++it) {
-                        if (!DeferLookupWork(*it, name, md5, flags, &lookup, &hold, restarts < 4)) {
-                            current = false;
-                            break;
-                        }
+                    for (uint8_t rank = LOOKUP_RANK_HOTFIX_PATCH; rank <= lastRank && current && !result; rank++) {
+                        for (System_MPQGlobals::ArchiveList::iterator it = list->begin(); it != list->end(); ++it) {
+                            if (ranked && GetLookupRank(*it) != rank) {
+                                continue;
+                            }
 
-                        result = FindFileInOneArchive(*it, name, hash, md5, flags, &lookup);
+                            if (!DeferLookupWork(*it, name, md5, flags, &lookup, &hold, restarts < 4)) {
+                                current = false;
+                                break;
+                            }
 
-                        if (result) {
-                            handle = *it;
-                            break;
+                            result = FindFileInOneArchive(*it, name, hash, md5, flags, &lookup);
+
+                            if (result) {
+                                handle = *it;
+                                break;
+                            }
                         }
                     }
 

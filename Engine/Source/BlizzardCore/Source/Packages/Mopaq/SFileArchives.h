@@ -204,6 +204,7 @@ class ARCHIVEREC {
     /* 0218 */ int64_t m_dataEnd;
     /* 0220 */ Blizzard::Lock::Atomic m_internalRefs;
     /* 0224 */ Blizzard::Lock::Atomic m_externalRefs;
+    uint8_t m_lookupRank;
 
     ARCHIVEREC();
     ~ARCHIVEREC();

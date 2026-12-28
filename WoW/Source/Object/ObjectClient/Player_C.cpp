@@ -10,6 +10,7 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CRandom.h"
+#include "HoT/Character/RangedLook.h"
 #include "HoT/HoT.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Character/PlayerRenderLimit.h"
@@ -2318,6 +2319,9 @@ int32_t CGPlayer_C::SpellUsesWeaponSkill(const SpellRec* spell) {
     if ((spell->m_attributesExB & SPELL_ATTR2_IGNORE_WEAPONSKILL) || spell->m_effect[0] == SPELL_EFFECT_WEAPON || spell->m_equippedItemClass != ITEM_CLASS_WEAPON || !spell->m_equippedItemSubclass) {
         return spell->m_id;
     }
+
+    // HoT: weapon skills follow the item, not its look.
+    HoT::RangedLook::ItemTypeScope itemType;
 
     for (uint32_t slot = 0; slot < NUM_VIRTUAL_MONSTER_SLOTS; slot++) {
         const CGUnitVirtualItem* item = this->GetVirtualItem(static_cast<VIRTUAL_MONSTER_SLOT>(slot), false);
@@ -10747,6 +10751,8 @@ void CGPlayer_C::GetRangedAttackSkillRank(int32_t& rank, int32_t& bonus) {
     bonus = 0;
     rank = 0;
     int32_t spellId = 0;
+    // HoT: weapon skills follow the item, not its look.
+    HoT::RangedLook::ItemTypeScope itemType;
     const CGUnitVirtualItem* item = this->GetVirtualItem(VIRTUAL_MONSTER_SLOT_RANGED, false);
 
     if (!item || item->m_classID == ITEM_CLASS_WEAPON) {
@@ -14088,9 +14094,13 @@ const CGUnitVirtualItem* CGPlayer_C::GetVirtualItem(VIRTUAL_MONSTER_SLOT slot, b
         ItemStats_C* stats = g_itemDBCache.GetRecord(abs(item->m_itemId), none, nullptr, nullptr, false);
 
         if (stats) {
-            virtualItem->m_subclassID = static_cast<uint8_t>(stats->m_subClass);
+            // HoT: a ranged weapon takes the type of its look.
+            uint32_t subclass = stats->m_subClass;
+            uint32_t inventoryType = stats->m_inventoryType;
+            HoT::RangedLook::Apply(stats->m_displayId, subclass, inventoryType);
+            virtualItem->m_subclassID = static_cast<uint8_t>(subclass);
             virtualItem->m_material = static_cast<uint8_t>(stats->m_material);
-            virtualItem->m_inventoryType = static_cast<uint8_t>(stats->m_inventoryType);
+            virtualItem->m_inventoryType = static_cast<uint8_t>(inventoryType);
             virtualItem->m_sheatheType = static_cast<uint8_t>(stats->m_sheatheType);
             virtualItem->m_soundOverrideSubclassID = static_cast<uint8_t>(stats->m_soundOverrideSubclass);
         } else {

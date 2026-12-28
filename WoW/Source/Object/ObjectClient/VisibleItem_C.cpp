@@ -1,5 +1,6 @@
 #include "VisibleItem_C.h"
 #include <cstdlib>
+#include "HoT/Character/RangedLook.h"
 #include "WoW/Source/DB/DBClient/DBCacheInstances.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/DB/Rec/ItemRec.h"
@@ -29,7 +30,15 @@ uint32_t VisibleItem_C::GetSubtypeID() {
     WOWGUID guid = WOWGUID();
     ItemStats_C* stats = g_itemDBCache.GetRecord(abs(this->m_itemId), guid, &VisibleItemCacheCallback, nullptr, true);
 
-    return stats ? stats->m_subClass : 0;
+    if (!stats) {
+        return 0;
+    }
+
+    // HoT: a ranged weapon takes the type of its look.
+    uint32_t subclass = stats->m_subClass;
+    uint32_t inventoryType = stats->m_inventoryType;
+    HoT::RangedLook::Apply(stats->m_displayId, subclass, inventoryType);
+    return subclass;
 }
 
 // VERIFY: 0eef7107 auto
@@ -38,12 +47,24 @@ uint32_t VisibleItem_C::GetInventoryType() {
     WOWGUID guid = WOWGUID();
     ItemStats_C* stats = g_itemDBCache.GetRecord(abs(this->m_itemId), guid, &VisibleItemCacheCallback, nullptr, true);
 
+    uint32_t subclass = 0;
+    uint32_t inventoryType = INVTYPE_NON_EQUIP;
+
+    // HoT: a ranged weapon takes the hand of its look.
     if (stats) {
-        return stats->m_inventoryType;
+        inventoryType = stats->m_inventoryType;
+        HoT::RangedLook::Apply(stats->m_displayId, subclass, inventoryType);
+        return inventoryType;
     }
 
     ItemRec* rec = g_itemDB.GetRecord(abs(this->m_itemId));
-    return rec ? rec->m_inventoryType : INVTYPE_NON_EQUIP;
+
+    if (rec) {
+        inventoryType = rec->m_inventoryType;
+        HoT::RangedLook::Apply(rec->m_displayInfoID, subclass, inventoryType);
+    }
+
+    return inventoryType;
 }
 
 // VERIFY: 9f906c98 auto

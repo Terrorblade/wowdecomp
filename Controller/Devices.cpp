@@ -477,6 +477,8 @@ bool Initialize() {
     }
 
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    // The DirectInput scan can block startup on a HID device that does not answer.
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
 
     if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC) && !SDL_Init(SDL_INIT_GAMEPAD)) {
         return false;

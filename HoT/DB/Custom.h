@@ -183,6 +183,28 @@ class TransmogrificationCameraRec {
     bool Read(SFileImpl* file, const char* stringBuffer);
 };
 
+enum HandItemMirrorHand : uint32_t {
+    HAND_ITEM_MIRROR_MAIN_HAND = 0,
+    HAND_ITEM_MIRROR_OFF_HAND = 1,
+    HAND_ITEM_MIRROR_EITHER = 2,
+};
+
+// Keyed by weapon model file name, m_hand is the hand the model was built for.
+class HandItemMirrorRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ const char* m_modelName;
+    /* 0008 */ uint32_t m_hand;
+    /* 000C */ const char* m_counterpart;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
 extern WowClientDB<SpellClassMaskExtensionRec> g_spellClassMaskExtensionDB;
 extern WowClientDB<SpellCustomAttrRec> g_spellCustomAttrDB;
 extern WowClientDB<HDCharacterManifestRec> g_hdCharacterManifestDB;
@@ -190,6 +212,7 @@ extern WowClientDB<HDNpcDisplayRec> g_hdNpcDisplayDB;
 extern WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 extern WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
 extern WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
+extern WowClientDB<HandItemMirrorRec> g_handItemMirrorDB;
 
 void LoadCustomTables();
 

@@ -12,6 +12,7 @@ WowClientDB<HDNpcDisplayRec> g_hdNpcDisplayDB;
 WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
 WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
+WowClientDB<HandItemMirrorRec> g_handItemMirrorDB;
 
 template <class T>
 static bool ReadRow(SFileImpl* file, T* row) {
@@ -116,6 +117,28 @@ bool TransmogrificationCameraRec::Read(SFileImpl* file, const char* stringBuffer
     return ReadRow(file, this);
 }
 
+const char* HandItemMirrorRec::GetFilename() {
+    return "DBFilesClient\\HandItemMirror.dbc";
+}
+
+bool HandItemMirrorRec::Read(SFileImpl* file, const char* stringBuffer) {
+    uint32_t modelOffset;
+    uint32_t counterpartOffset;
+
+    bool ok = ReadValue(file, this->m_id)
+        && ReadValue(file, modelOffset)
+        && ReadValue(file, this->m_hand)
+        && ReadValue(file, counterpartOffset);
+
+    if (!ok) {
+        return false;
+    }
+
+    this->m_modelName = StringAt(stringBuffer, modelOffset);
+    this->m_counterpart = StringAt(stringBuffer, counterpartOffset);
+    return true;
+}
+
 static_assert(sizeof(SpellClassMaskExtensionRec) == SpellClassMaskExtensionRec::s_rowSize);
 static_assert(sizeof(SpellCustomAttrRec) == SpellCustomAttrRec::s_rowSize);
 static_assert(sizeof(HDDisplaySwapRec) == HDDisplaySwapRec::s_rowSize);
@@ -137,6 +160,7 @@ void LoadCustomTables() {
     LoadOptional(g_hdDisplaySwapDB);
     LoadOptional(g_hdHelmHideDB);
     LoadOptional(g_transmogrificationCameraDB);
+    LoadOptional(g_handItemMirrorDB);
 }
 
 uint32_t GetSpellCustomAttributes(int32_t spellId) {

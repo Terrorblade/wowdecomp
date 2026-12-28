@@ -272,6 +272,7 @@ const std::vector<Table>& ClientTables() {
         Make(g_hdDisplaySwapDB),
         Make(g_hdHelmHideDB),
         Make(g_transmogrificationCameraDB),
+        Make(g_handItemMirrorDB),
     };
 
     return tables;

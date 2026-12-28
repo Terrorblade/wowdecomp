@@ -30,6 +30,10 @@ const uint32_t s_fogModes[M2BLEND_COUNT] = { 1, 1, 1, 2, 2, 3, 4, 2, 2 };
 // STATIC: 0x00AF58A8
 static C44Matrix s_identity;
 
+static bool IsMirrored(const CM2Model* model, bool viewMirrored) {
+    return model && (model->m_matrixF4.Determinant() < 0.0f) != viewMirrored;
+}
+
 // VERIFY: 6a3520ef manual
 // OFFSET: 0x0081F330
 CM2SceneRender::CM2SceneRender(CM2Scene* scene) {
@@ -314,8 +318,19 @@ void CM2SceneRender::SetupMaterial() {
         CShaderEffect::SetAlphaRef(alphaRef);
     }
 
-    if (this->m_curType != this->m_prevType || this->m_curMaterial != this->m_prevMaterial) {
-        GxRsSet(GxRs_Culling, !(this->m_curMaterial->m_flags & M2Material::TWO_SIDED));
+    bool materialChanged = this->m_curType != this->m_prevType || this->m_curMaterial != this->m_prevMaterial;
+
+    // HoT: a mirrored model winds its triangles the other way, so it culls the other side.
+    if (materialChanged || this->m_curModel != this->m_prevModel) {
+        bool viewMirrored = this->m_scene->m_view.Determinant() < 0.0f;
+        bool mirrored = IsMirrored(this->m_curModel, viewMirrored);
+
+        if (materialChanged || mirrored != IsMirrored(this->m_prevModel, viewMirrored)) {
+            GxRsSet(GxRs_Culling, (this->m_curMaterial->m_flags & M2Material::TWO_SIDED) ? 0 : (mirrored ? 2 : 1));
+        }
+    }
+
+    if (materialChanged) {
         GxRsSet(GxRs_DepthTest, !(this->m_curMaterial->m_flags & M2Material::NO_DEPTH_TEST));
         GxRsSet(GxRs_DepthWrite, !(this->m_curMaterial->m_flags & M2Material::NO_DEPTH_WRITE));
     }

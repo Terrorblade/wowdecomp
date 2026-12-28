@@ -19,6 +19,7 @@
 #include "Engine/Source/Services/GfxSingletonManager.h"
 #include "Engine/Source/Services/ParticleSystem2.h"
 #include "HoT/Character/HD/HDCharacters.h"
+#include "HoT/Character/HandItemDisplay.h"
 #include "Engine/Source/Services/RibbonEmitter.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "Engine/Source/ShaderEffect/ShadowCache.h"
@@ -1697,6 +1698,7 @@ CM2Model* CM2Scene::DuplicateModel(CM2Model* source, uint32_t flags) {
 
     // HoT: a copied HD helm keeps its HD placement.
     HoT::HD::CopyHelmPlacement(model, source);
+    HoT::HandItemDisplay::CopyMirroredAttachment(model, source);
 
     return model;
 }

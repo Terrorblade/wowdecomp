@@ -1,6 +1,7 @@
 #ifndef HOT_CHARACTER_HANDITEMDISPLAY_H
 #define HOT_CHARACTER_HANDITEMDISPLAY_H
 
+#include <cstddef>
 #include <cstdint>
 
 class CGUnit_C;
@@ -22,6 +23,15 @@ void SetMainHandShieldTransform(CM2Model* child, CM2Model* parent, bool applied)
 
 // Applies the main hand shield transform to the model attached to the right hand of parent.
 void MirrorMainHandShield(CM2Model* parent);
+
+// Model file a weapon loads in the given hand, a handed model in the wrong hand swaps to its counterpart or is drawn mirrored.
+const char* HandedModelName(const ItemDisplayInfoRec* rec, bool offHand, char* buffer, size_t size, bool& mirrored);
+
+// Mirrors the weapon attached at link across its own side axis.
+void MirrorHandItem(CM2Model* parent, uint32_t link);
+
+// Keeps a mirrored attachment mirrored in a duplicated model such as a unit portrait.
+void CopyMirroredAttachment(CM2Model* copy, const CM2Model* source);
 
 }
 

@@ -2194,8 +2194,17 @@ MODEL_ATTACHMENT_ID CCharacterComponent::AddHandItem(CM2Model* model, const Item
         return ATTACH_NONE;
     }
 
+    // HoT: a handed weapon in the other hand loads its counterpart model or is drawn mirrored.
+    const char* modelName = displayRec->m_modelName[0];
+    char handedName[260];
+    bool mirrored = false;
+
+    if (!shieldFolder && (invSlot == INVSLOT_MAINHAND || invSlot == INVSLOT_OFFHAND)) {
+        modelName = HoT::HandItemDisplay::HandedModelName(displayRec, invSlot == INVSLOT_OFFHAND, handedName, sizeof(handedName), mirrored);
+    }
+
     strcpy(s_buffer, folder);
-    strcat(s_buffer, displayRec->m_modelName[0]);
+    strcat(s_buffer, modelName);
     strcpy(s_pathEnd, s_buffer);
 
     strcpy(s_buffer, folder);
@@ -2208,6 +2217,10 @@ MODEL_ATTACHMENT_ID CCharacterComponent::AddHandItem(CM2Model* model, const Item
     // HoT: a shield held in the right hand is mirrored to face out.
     if (shieldFolder && link == ATTACH_HANDR) {
         HoT::HandItemDisplay::MirrorMainHandShield(model);
+    }
+
+    if (mirrored) {
+        HoT::HandItemDisplay::MirrorHandItem(model, link);
     }
 
     return link;

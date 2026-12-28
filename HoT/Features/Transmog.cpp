@@ -60,7 +60,7 @@ static constexpr float DEFAULT_CAMERA_NEAR_CLIP = 0.05f;
 static constexpr float DEFAULT_CAMERA_FAR_CLIP = 27.77778f;
 
 static std::vector<TransmogAppearance> s_appearances;
-static std::unordered_map<uint64_t, size_t> s_index;
+static std::unordered_map<uint32_t, size_t> s_index;
 static std::unordered_map<uint8_t, TransmogSlot> s_slots;
 static uint64_t s_npcGuid;
 static bool s_canApply;
@@ -74,32 +74,28 @@ static bool AppearanceLess(const TransmogAppearance& a, const TransmogAppearance
     return a.m_displayId < b.m_displayId;
 }
 
-static uint64_t AppearanceKey(uint32_t displayId, uint8_t inventoryType) {
-    return (static_cast<uint64_t>(inventoryType) << 32) | displayId;
-}
-
 static void RebuildIndex() {
     s_index.clear();
 
     for (size_t i = 0; i < s_appearances.size(); i++) {
-        s_index[AppearanceKey(s_appearances[i].m_displayId, s_appearances[i].m_inventoryType)] = i;
+        s_index[s_appearances[i].m_displayId] = i;
     }
 }
 
 static void Upsert(const TransmogAppearance& appearance) {
-    auto it = std::lower_bound(s_appearances.begin(), s_appearances.end(), appearance, AppearanceLess);
+    auto existing = s_index.find(appearance.m_displayId);
 
-    if (it != s_appearances.end() && it->m_inventoryType == appearance.m_inventoryType && it->m_displayId == appearance.m_displayId) {
-        *it = appearance;
-    } else {
-        s_appearances.insert(it, appearance);
+    if (existing != s_index.end() && existing->second < s_appearances.size()) {
+        s_appearances.erase(s_appearances.begin() + existing->second);
     }
 
+    auto it = std::lower_bound(s_appearances.begin(), s_appearances.end(), appearance, AppearanceLess);
+    s_appearances.insert(it, appearance);
     RebuildIndex();
 }
 
-static bool Remove(uint32_t displayId, uint8_t inventoryType) {
-    auto it = s_index.find(AppearanceKey(displayId, inventoryType));
+static bool Remove(uint32_t displayId) {
+    auto it = s_index.find(displayId);
 
     if (it == s_index.end() || it->second >= s_appearances.size()) {
         return false;
@@ -110,8 +106,8 @@ static bool Remove(uint32_t displayId, uint8_t inventoryType) {
     return true;
 }
 
-static const TransmogAppearance* FindAppearance(uint32_t displayId, uint8_t inventoryType) {
-    auto it = s_index.find(AppearanceKey(displayId, inventoryType));
+static const TransmogAppearance* FindAppearance(uint32_t displayId) {
+    auto it = s_index.find(displayId);
 
     if (it == s_index.end() || it->second >= s_appearances.size()) {
         return nullptr;
@@ -419,9 +415,8 @@ static int32_t Packet_SMSG_TRANSMOG_COLLECTION_ADD(void* param, NETMESSAGE msgId
 static int32_t Packet_SMSG_TRANSMOG_COLLECTION_REMOVE(void* param, NETMESSAGE msgId, uint32_t time, CDataStore* msg) {
     Net::Packet packet(msg);
     uint32_t displayId = packet.GetUInt32();
-    uint8_t inventoryType = packet.GetUInt8();
 
-    if (Remove(displayId, inventoryType)) {
+    if (Remove(displayId)) {
         Lua::SignalEvent("HOT_TRANSMOG_COLLECTION_UPDATE", nullptr);
     }
 
@@ -509,20 +504,19 @@ static int32_t Script_TransmogGetAppearanceInfo(lua_State* L) {
 }
 
 static int32_t Script_TransmogGetAppearance(lua_State* L) {
-    if (lua_gettop(L) < 2 || !lua_isnumber(L, 1) || !lua_isnumber(L, 2)) {
+    if (lua_gettop(L) < 1 || !lua_isnumber(L, 1)) {
         lua_pushnil(L);
         return 1;
     }
 
     double displayId = lua_tonumber(L, 1);
-    double inventoryType = lua_tonumber(L, 2);
 
-    if (displayId < 0 || inventoryType < 0 || inventoryType > 0xFF) {
+    if (displayId < 0) {
         lua_pushnil(L);
         return 1;
     }
 
-    const TransmogAppearance* appearance = FindAppearance(static_cast<uint32_t>(displayId), static_cast<uint8_t>(inventoryType));
+    const TransmogAppearance* appearance = FindAppearance(static_cast<uint32_t>(displayId));
 
     if (!appearance) {
         lua_pushnil(L);

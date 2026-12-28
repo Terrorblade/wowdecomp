@@ -121,6 +121,10 @@ namespace HoT::GroupDungeonLevel {
 Module* GetModule();
 }
 
+namespace HoT::GuildItemLevel {
+Module* GetModule();
+}
+
 namespace HoT::AccountBank {
 Module* GetModule();
 }

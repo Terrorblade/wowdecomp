@@ -6537,20 +6537,22 @@ void Spell_C_StartSpellCooldown(const SpellRec* spell, CGUnit_C* unit) {
 
     int32_t time = spell->m_startRecoveryTime;
     int32_t recovery = time;
+    int32_t minimum = SPELL_GLOBAL_COOLDOWN_MIN_MS;
     int32_t flat;
     int32_t pct;
 
     if (Spell_C_GetSpellModifiers(spell, SPELLMOD_GLOBAL_COOLDOWN, flat, pct)) {
         recovery = (recovery + flat) * pct / SPELL_PERCENT_BASE;
+
+        // HoT: talents lower the 1 sec minimum by their own amount, down to the server's 0.5 sec. Haste alone still stops at 1 sec.
+        minimum = std::min(std::max((minimum + flat) * pct / SPELL_PERCENT_BASE, 500), SPELL_GLOBAL_COOLDOWN_MIN_MS);
     }
 
     if (spell->m_startRecoveryCategory == 133 && time == 1500 && spell->m_defenseType != 2 && spell->m_defenseType != 3 && !(spell->m_attributes & 0x12)) {
         float scaled = recovery * unit->m_unit->m_unitModCastSpeed;
         recovery = CMath::fint_(scaled - SPELL_RECOVERY_ROUNDING_BIAS);
 
-        if (static_cast<uint32_t>(recovery - 1000) > 500) {
-            recovery = recovery - 1000 < 0 ? 1000 : 1500;
-        }
+        recovery = std::min(std::max(recovery, minimum), SPELL_GLOBAL_COOLDOWN_DEFAULT_MS);
     }
 
     if (!recovery) {

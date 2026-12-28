@@ -170,11 +170,6 @@ static bool StartsWith(const std::string& text, const char* prefix) {
     return text.compare(0, strlen(prefix), prefix) == 0;
 }
 
-static bool EndsWith(const std::string& text, const char* suffix) {
-    size_t length = strlen(suffix);
-    return text.size() >= length && text.compare(text.size() - length, length, suffix) == 0;
-}
-
 static std::string ModelStem(const char* modelName) {
     std::string name(modelName);
     size_t slash = name.find_last_of("\\/");
@@ -245,27 +240,67 @@ static std::string TrimUnderscore(const std::string& text) {
     return !text.empty() && text.back() == '_' ? text.substr(0, text.size() - 1) : text;
 }
 
+// Finds the last "left" or "right" that ends the name or is followed by a "_" variant, such as left_a.
+static bool FindHandWord(const std::string& stem, size_t& pos, size_t& length, bool& left) {
+    bool found = false;
+
+    for (const char* word : { "left", "right" }) {
+        size_t wordLength = strlen(word);
+
+        for (size_t at = stem.find(word); at != std::string::npos; at = stem.find(word, at + 1)) {
+            size_t end = at + wordLength;
+
+            if ((end == stem.size() || stem[end] == '_') && (!found || at > pos)) {
+                found = true;
+                pos = at;
+                length = wordLength;
+                left = word[0] == 'l';
+            }
+        }
+    }
+
+    return found;
+}
+
+static bool AnyWeaponModelExists(const std::string& a, const std::string& b) {
+    return WeaponModelExists(a) || WeaponModelExists(b);
+}
+
+// A base name whose only partner is a right file is the left hand model, like Hand_1H_Naxxramas_D_01.
+static bool BuiltForOffHandByName(const std::string& stem) {
+    size_t pos;
+    size_t length;
+    bool left;
+
+    if (FindHandWord(stem, pos, length, left)) {
+        return left;
+    }
+
+    if (StartsWith(stem, LEFT_HAND_PREFIX) || StartsWith(stem, RIGHT_HAND_PREFIX)) {
+        return StartsWith(stem, LEFT_HAND_PREFIX);
+    }
+
+    return !AnyWeaponModelExists(stem + "left", stem + "_left") && AnyWeaponModelExists(stem + "right", stem + "_right");
+}
+
 static uint32_t CounterpartStems(const std::string& stem, bool builtForOffHand, std::string out[2]) {
-    if (builtForOffHand) {
-        if (EndsWith(stem, "left")) {
-            std::string base = stem.substr(0, stem.size() - 4);
-            out[0] = base + "right";
-            out[1] = TrimUnderscore(base);
+    size_t pos;
+    size_t length;
+    bool left;
+
+    if (FindHandWord(stem, pos, length, left)) {
+        out[0] = stem.substr(0, pos) + (left ? "right" : "left") + stem.substr(pos + length);
+
+        if (left && pos + length == stem.size()) {
+            out[1] = TrimUnderscore(stem.substr(0, pos));
             return 2;
         }
 
-        if (StartsWith(stem, LEFT_HAND_PREFIX)) {
-            out[0] = RIGHT_HAND_PREFIX + stem.substr(strlen(LEFT_HAND_PREFIX));
-            return 1;
-        }
-
-        out[0] = stem + "right";
-        out[1] = stem + "_right";
-        return 2;
+        return 1;
     }
 
-    if (EndsWith(stem, "right")) {
-        out[0] = stem.substr(0, stem.size() - 5) + "left";
+    if (StartsWith(stem, LEFT_HAND_PREFIX)) {
+        out[0] = RIGHT_HAND_PREFIX + stem.substr(strlen(LEFT_HAND_PREFIX));
         return 1;
     }
 
@@ -274,8 +309,9 @@ static uint32_t CounterpartStems(const std::string& stem, bool builtForOffHand, 
         return 1;
     }
 
-    out[0] = stem + "left";
-    out[1] = stem + "_left";
+    const char* other = builtForOffHand ? "right" : "left";
+    out[0] = stem + other;
+    out[1] = stem + "_" + other;
     return 2;
 }
 
@@ -298,7 +334,7 @@ const char* HandedModelName(const ItemDisplayInfoRec* rec, bool offHand, char* b
 
         builtForOffHand = row->m_hand == DB::HAND_ITEM_MIRROR_OFF_HAND;
     } else if (StartsWith(stem, FIST_PREFIX)) {
-        builtForOffHand = EndsWith(stem, "left") || StartsWith(stem, LEFT_HAND_PREFIX);
+        builtForOffHand = BuiltForOffHandByName(stem);
     } else {
         return modelName;
     }

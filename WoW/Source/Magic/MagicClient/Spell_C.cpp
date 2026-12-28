@@ -2,6 +2,7 @@
 #include "HoT/DB/Custom.h"
 #include "HoT/Profiler/Profiler.h"
 #include "HoT/Features/Features.h"
+#include "HoT/Spells/SpellFade.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WoW/Source/Magic/Types.h"
 #include "Engine/Source/Base/CDataStore.h"
@@ -9705,6 +9706,8 @@ void PlayImpactVisual(const SpellRec* spell, const TSStackArray<WOWGUID>& target
         return;
     }
 
+    HoT::SpellFade::CasterScope casterScope(unit ? unit->m_obj->m_guid : WOWGUID{ 0 }); // HoT: spell fade
+
     for (uint32_t i = 0; i < targets.m_count; i++) {
         CGObject_C* object = ClntObjMgrObjectPtr(targets.m_data[i], TYPE_OBJECT, __FILE__, __LINE__);
 
@@ -9733,6 +9736,7 @@ void PlayImpactVisualOnTarget(const SpellRec* spell, const SpellVisualRec* visua
 // VERIFY: f73e5797 manual
 // OFFSET: 0x008022D0
 void Spell_C_PlayDestLocVisualsWithoutCaster(NotifyDestLocSpellCastData* data) {
+    HoT::SpellFade::CasterScope casterScope(data->m_caster); // HoT: spell fade
     SpellRec spell;
 
     if (!g_spellDB.GetRecord(data->m_spellId, &spell)) {

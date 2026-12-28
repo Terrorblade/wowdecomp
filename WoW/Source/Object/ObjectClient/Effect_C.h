@@ -99,8 +99,7 @@ class CEffect {
     /* 0048 */ uint32_t m_flags;
     /* 004C */ LightningObject* m_lightning [12];
     /* 007C */ uint32_t unused_007C;
-    /* 0080 */ uint32_t unused_0080;
-    /* 0084 */ uint32_t unused_0084;
+    /* 0080 */ WOWGUID m_casterGuid; // HoT: unused in the original client
     /* 0088 */ float m_facing;
     /* 008C */ int32_t m_lightningAttachment;
     /* 0090 */ MountTransitionObject* m_mountTransition;

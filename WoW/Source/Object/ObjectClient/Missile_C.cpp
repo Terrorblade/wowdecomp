@@ -1,4 +1,5 @@
 #include "Missile_C.h"
+#include "HoT/Spells/SpellFade.h"
 #include <cfloat>
 #include <cmath>
 #include "Engine/Source/Base/ObjectAlloc.h"
@@ -1996,6 +1997,8 @@ void CMissile::MissedTarget(CGUnit_C* target, const C3Vector* direction) {
 // VERIFY: d0f1a70e manual
 // OFFSET: 0x007022D0
 void CMissile::FireMissiles(const C3Vector* position) {
+    HoT::SpellFade::ApplyToMissile(this); // HoT: spell fade
+
     if (!this->m_currentTarget) {
         this->m_lastUpdateTime = OsGetAsyncTimeMs();
     }
@@ -2207,6 +2210,8 @@ void CMissile::FireMissiles(const C3Vector* position) {
 // VERIFY: fbab6522 auto
 // OFFSET: 0x00703B00
 void CMissile::UpdateStaticLists() {
+    HoT::SpellFade::ResetMissiles(CMissile::s_inFlightMissileList); // HoT: spell fade
+
     for (CMissile* missile = CMissile::s_inFlightMissileList; missile; ) {
         CMissile* next = missile->m_next;
         missile->CalcPosition(CGWorldFrame::s_currentWorldFrame->m_elapsedSec > 0.0f);
@@ -2223,6 +2228,10 @@ void CMissile::UpdateStaticLists() {
         missile->WaitForModelFX();
         missile = next;
     }
+
+    // HoT: spell fade
+    HoT::SpellFade::ApplyToMissiles(CMissile::s_inFlightMissileList);
+    HoT::SpellFade::ApplyToMissiles(CMissile::s_missileDestroyList);
 }
 
 // VERIFY: 589857c0 auto

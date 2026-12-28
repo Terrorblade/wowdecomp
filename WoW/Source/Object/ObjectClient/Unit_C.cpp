@@ -12,6 +12,7 @@
 #include "HoT/Character/HD/HDCharacters.h"
 #include "HoT/Character/PlayerRenderLimit.h"
 #include "HoT/Character/UnitFixes.h"
+#include "HoT/Spells/SpellFade.h"
 #include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/ConsoleBase/ConsoleVar.h"
@@ -1516,6 +1517,8 @@ void CGUnit_C::PreAnimate(CGWorldFrame* frame) {
             missile->m_model->m_fadeAlpha = alpha;
         }
     }
+
+    HoT::SpellFade::ApplyToMissiles(this->m_pendingMissiles); // HoT: spell fade
 
     this->ProcessEmoteQueue();
     this->CreateRipple(RIPPLE_TRIGGER_UPDATE);
@@ -6678,7 +6681,7 @@ void CGUnit_C::ApplyAlpha(uint32_t time) {
         }
     }
 
-    model->m_fadeAlpha = static_cast<float>(this->m_alphaScale) * this->m_alpha * (1.0f / 65025.0f);
+    model->m_fadeAlpha = static_cast<float>(this->m_alphaScale) * this->m_alpha * (1.0f / 65025.0f) * HoT::SpellFade::ObjectFactor(this); // HoT: spell fade
 }
 
 // VERIFY: b788c577 auto

@@ -1,4 +1,5 @@
 #include "Effect_C.h"
+#include "HoT/Spells/SpellFade.h"
 #include <cstring>
 #include <cmath>
 #include "Engine/Source/Storm/H/storm.h"
@@ -285,8 +286,7 @@ CEffect::CEffect() {
     this->m_lightning[9] = nullptr;
     this->m_lightning[10] = nullptr;
     this->m_lightning[11] = nullptr;
-    this->unused_0080 = 0;
-    this->unused_0084 = 0;
+    this->m_casterGuid = HoT::SpellFade::CurrentCaster(); // HoT: spell fade
     this->m_facing = 0.0f;
     this->m_lightningAttachment = -1;
     this->m_mountTransition = nullptr;
@@ -1206,6 +1206,8 @@ int32_t CEffect::UpdateAttachment() {
 // VERIFY: a7cc6925 manual
 // OFFSET: 0x006FA050
 void CEffect::EffectUpdate() {
+    HoT::SpellFade::ApplyToEffect(this); // HoT: spell fade
+
     if (!(this->m_flags & (EFFECT_DESTROY_PENDING | EFFECT_POST_INITIALIZED))) {
         this->PostInitialize();
     }

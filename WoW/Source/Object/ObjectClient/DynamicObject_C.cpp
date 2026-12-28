@@ -1,4 +1,5 @@
 #include "DynamicObject_C.h"
+#include "HoT/Spells/SpellFade.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/SysMessage.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
@@ -330,6 +331,8 @@ void CGDynamicObject_C::ModelLoaded(CM2Model* model) {
 // VERIFY: 09497bd0 auto
 // OFFSET: 0x00704F60
 void CGDynamicObject_C::ObjectVisKitProc() {
+    HoT::SpellFade::CasterScope casterScope(this->m_dynamicObject->m_caster); // HoT: spell fade
+
     if (this->m_stateFlags & CGDynamicObject_C::SPELL_IN_TRANSIT) {
         return;
     }

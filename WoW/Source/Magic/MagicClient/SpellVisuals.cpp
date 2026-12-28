@@ -1,4 +1,5 @@
 #include "SpellVisuals.h"
+#include "HoT/Spells/SpellFade.h"
 #include <new>
 #include <typeinfo>
 #include "Engine/Source/Base/CDataAllocator.h"
@@ -207,6 +208,7 @@ bool LightningObject::Tick(uint32_t time) {
 
             s_lightningManager->SetBoltVisible(bolt.m_lightning, source && !hidden);
             CLightning* lightning = s_lightningManager->GetTempPtr(bolt.m_lightning);
+            HoT::SpellFade::ApplyToLightning(lightning, this->m_targets[0]); // HoT: spell fade
 
             if (source && lightning) {
                 if (lightning->m_flags & CLightning::FLAG_SOURCE_ENDPOINT) {
@@ -800,10 +802,9 @@ static void ShardSequenceCallback(CM2Model* model, uint32_t boneId, uint32_t seq
 // VERIFY: c8180770 manual
 // OFFSET: 0x007FB4B0
 BlizzardObject::BlizzardObject() : m_entity(nullptr), m_shardAccum(0.0f), m_hasFrame(0) {
-    this->unused_0128[0] = 0.0f;
-    this->unused_0128[1] = 0.0f;
-    this->unused_0128[3] = 0.0f;
-    this->unused_0128[2] = 0.0f;
+    this->m_casterGuid = HoT::SpellFade::CurrentCaster(); // HoT: spell fade
+    this->unused_0130[0] = 0.0f;
+    this->unused_0130[1] = 0.0f;
 }
 
 // VERIFY: 429896ff manual
@@ -841,6 +842,8 @@ void BlizzardObject::SetFrameOfReference(const C44Matrix* matrix) {
 // VERIFY: 46a85d71 manual
 // OFFSET: 0x007FB2D0
 void BlizzardObject::Render(int32_t visible) {
+    HoT::SpellFade::ApplyToBlizzard(this); // HoT: spell fade
+
     C3Vector position(0.0f, 0.0f, 0.0f);
 
     for (Shard* shard = this->m_shards.Head(); shard; shard = this->m_shards.Next(shard)) {

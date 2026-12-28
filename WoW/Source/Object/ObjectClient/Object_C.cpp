@@ -1,4 +1,5 @@
 #include "Object_C.h"
+#include "HoT/Spells/SpellFade.h"
 #include "WoW/Source/UIUtil/Types.h"
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
@@ -360,7 +361,7 @@ void CGObject_C::Fadeout() {
             this->Animate(0.0f);
         }
 
-        CGObject_C::PrepareToFadeInt(this->m_worldObject, this->m_alpha * 0.0039215689f, this->GetTransportGUID());
+        CGObject_C::PrepareToFadeInt(this->m_worldObject, this->m_alpha * 0.0039215689f * HoT::SpellFade::RemovedObjectFactor(this), this->GetTransportGUID());
         this->m_worldObject = nullptr;
     } else {
         World::ObjectDestroy(this->m_worldObject);
@@ -708,7 +709,7 @@ void CGObject_C::ApplyAlpha(uint32_t time) {
         }
     }
 
-    model->m_fadeAlpha = static_cast<float>(this->m_alphaScale) * this->m_alpha * (1.0f / 65025.0f);
+    model->m_fadeAlpha = static_cast<float>(this->m_alphaScale) * this->m_alpha * (1.0f / 65025.0f) * HoT::SpellFade::ObjectFactor(this); // HoT: spell fade
 }
 
 // VERIFY: bf65a937 auto
@@ -1542,6 +1543,7 @@ void CGObject_C::PlayEffectName(int32_t attachType, uint32_t a3, int32_t spellId
 // VERIFY: 3b7cacb6 manual
 // OFFSET: 0x00745230
 void CGObject_C::PlaySpellVisualKit(const PlaySpellVisuaKitData& data) {
+    HoT::SpellFade::CasterScope casterScope(HoT::SpellFade::KitCaster(data.m_someGUID, this)); // HoT: spell fade
     uint32_t flags = CEffect::EFFECT_NONE;
     int32_t spellId = 0;
     int32_t hasEffect = 0;

@@ -7150,6 +7150,12 @@ void CM2Model::SetBoneSequence(uint32_t boneId, uint32_t sequenceId, uint32_t va
         this->PickRandomSequenceVariation(&variation, &index);
     }
 
+    // HoT: a model without the sequence (or with none, as InitializeLoaded then asks for m_sequences[0]) left index at
+    // 0xFFFF, and the stock code read far past the array: the 64-bit build crashed loading such models
+    if (index >= data->m_sequences.m_count) {
+        return;
+    }
+
     if (!(data->m_sequences[index].m_flags & M2Sequence::LOADED)) {
         this->SetBoneSequenceDeferred(index, data, boneIndex, time, speed, fallback, blend, primary, pickRandom);
         return;
@@ -7977,7 +7983,8 @@ int32_t CM2Model::InitializeLoaded() {
         this->WaitForLoad(nullptr);
     }
 
-    uint32_t sequenceId = this->HasSequence(this->m_shared->m_data, standId) ? ANIM_STAND : data->m_sequences[0].m_id;
+    // HoT: a model with no sequences has no m_sequences[0] to fall back on
+    uint32_t sequenceId = this->HasSequence(this->m_shared->m_data, standId) || !data->m_sequences.m_count ? ANIM_STAND : data->m_sequences[0].m_id;
     this->SetBoneSequence(0xFFFFFFFF, sequenceId, 0xFFFFFFFF, 0, 1.0f, 0, 1);
 
     if (this->m_sequenceCallback || data->m_sequences.m_count > 1 || (this->m_eventCallback && data->m_events.m_count)) {

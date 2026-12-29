@@ -346,6 +346,11 @@ bool Spell_C_IsRestrictedAbility(const SpellRec* spell) {
     return (spell->m_attributes & (SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE | SPELL_ATTR0_ON_NEXT_SWING)) || (spell->m_attributesEx & SPELL_ATTR1_INITIATES_COMBAT_ENABLES_AUTO_ATTACK) || (spell->m_attributesExB & SPELL_ATTR2_INITIATE_COMBAT_POST_CAST_ENABLES_AUTO_ATTACK);
 }
 
+// HoT: only melee strikes replace a running Auto Shot with melee attacks. Some of them count as magic, like Lava Lash.
+static bool SwapsToMelee(const SpellRec& spell) {
+    return spell.m_defenseType == SPELL_DAMAGE_CLASS_MELEE || spell.m_rangeIndex == 2;
+}
+
 // VERIFY: e2735a7d auto
 // OFFSET: 0x007FDE20
 bool Spell_C_HasEffect(const SpellRec* spell, int32_t effect) {
@@ -2576,8 +2581,8 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
         }
 
         if (((spell.m_attributesExB & SPELL_ATTR2_INITIATE_COMBAT_POST_CAST_ENABLES_AUTO_ATTACK) || (((spell.m_attributes & (SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE | SPELL_ATTR0_ON_NEXT_SWING)) || (spell.m_attributesEx & SPELL_ATTR1_INITIATES_COMBAT_ENABLES_AUTO_ATTACK) || (spell.m_attributesExB & SPELL_ATTR2_INITIATE_COMBAT_POST_CAST_ENABLES_AUTO_ATTACK)) && (spell.m_interruptFlags & SpellRec::INTERRUPT_ON_COMBAT))) && !player->m_combat.m_attacking.m_guid
-            // HoT: a Judgement leaves a running Auto Shot alone, melee strikes still swap it for melee attacks.
-            && !(s_autoRepeatingSpell && spell.m_defenseType == SPELL_DAMAGE_CLASS_RANGED)) {
+            // HoT: Judgements leave a running Auto Shot alone, melee strikes still swap it for melee attacks.
+            && !(s_autoRepeatingSpell && !SwapsToMelee(spell))) {
             player->OnAttackIconPressed(hits.m_count ? hits.m_data[0] : WOWGUID{ 0 }, 0);
         }
 
@@ -9062,7 +9067,8 @@ bool Spell_C_CastSpell(CGUnit_C* caster, int32_t spellId, const CGItem_C* item, 
     }
 
     if (!s_targetingSpell) {
-        if (autoAttack && !unit->IsInMelee() && unit->IsActivePlayer()) {
+        // HoT: Exorcism leaves a running Auto Shot alone too.
+        if (autoAttack && !(s_autoRepeatingSpell && !SwapsToMelee(spell)) && !unit->IsInMelee() && unit->IsActivePlayer()) {
             CGPlayer_C* player = ClntObjMgrGetActivePlayerObj();
 
             if (!player->IsInMelee()) {

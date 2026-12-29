@@ -3,6 +3,7 @@
 #include <crtdbg.h>
 #include <intrin.h>
 #include <cstdlib>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include "Engine/Source/Storm/Source/EmbeddedSymbols.h"
@@ -101,8 +102,64 @@ void CrashLogStack(CONTEXT* context) {
 #endif
 }
 
+static const DWORD HEAP_CORRUPTION_CODE = 0xC0000374;
+static const DWORD ABORT_CODE = 0x40000015;
+
+// abort, std::terminate and pure virtual calls end the process without an exception, so hand them to the crash reporter as one.
+static void AbortHandler(int signal) {
+    EXCEPTION_RECORD record = {};
+    record.ExceptionCode = ABORT_CODE;
+    record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+    record.ExceptionAddress = _ReturnAddress();
+
+    CONTEXT context;
+    RtlCaptureContext(&context);
+
+    CrashLogLine("CRASH abort or an uncaught C++ exception\n");
+    CrashLogStack(&context);
+
+    EXCEPTION_POINTERS pointers = { &record, &context };
+    UnhandledExceptionFilter(&pointers);
+}
+
+// For crashes that never reach Storm's report. Runs on the crashing thread, which can hold the heap lock another thread would wait on forever.
+static void WriteDirectDump(EXCEPTION_POINTERS* info, const char* name) {
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, sizeof(path));
+    char* slash = strrchr(path, '\\');
+
+    if (!slash) {
+        return;
+    }
+
+    size_t room = sizeof(path) - (slash + 1 - path);
+    strcpy_s(slash + 1, room, "Errors");
+    CreateDirectoryA(path, nullptr);
+
+    SYSTEMTIME time;
+    GetLocalTime(&time);
+    _snprintf_s(slash + 1, room, _TRUNCATE, "Errors\\%04d-%02d-%02d %02d.%02d.%02d %s Crash.dmp", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, name);
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    if (file == INVALID_HANDLE_VALUE) {
+        return;
+    }
+
+    MINIDUMP_EXCEPTION_INFORMATION exception = { GetCurrentThreadId(), info, FALSE };
+    MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &exception, nullptr, nullptr);
+    CloseHandle(file);
+}
+
 static LONG CALLBACK FirstChanceHandler(EXCEPTION_POINTERS* info) {
     DWORD code = info->ExceptionRecord->ExceptionCode;
+
+    // Windows ends the process on heap corruption without calling the unhandled exception filter.
+    if (code == HEAP_CORRUPTION_CODE) {
+        CrashLogLine("CRASH heap corruption\n");
+        CrashLogStack(info->ContextRecord);
+        WriteDirectDump(info, "Heap");
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
 
     if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_PRIV_INSTRUCTION) {
         char where[MAX_PATH + 32];
@@ -118,6 +175,11 @@ static LONG CALLBACK FirstChanceHandler(EXCEPTION_POINTERS* info) {
 
         CrashLogLine(line);
         CrashLogStack(info->ContextRecord);
+
+        // Storm's report needs more stack than an overflow leaves.
+        if (code == EXCEPTION_STACK_OVERFLOW) {
+            WriteDirectDump(info, "Stack Overflow");
+        }
     }
 
     return EXCEPTION_CONTINUE_SEARCH;
@@ -161,6 +223,7 @@ static struct CrashLogInit {
         AddVectoredExceptionHandler(1, FirstChanceHandler);
         _CrtSetReportHook(CrtReportHook);
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+        signal(SIGABRT, AbortHandler);
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     }
 } s_crashLogInit;

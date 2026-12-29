@@ -35,6 +35,10 @@ int main() {
 
 // OFFSET: 0x0040B7D0
 static VOID CALLBACK MainFiberProc(LPVOID parameter) {
+    // FIX: leaves the crash reporter room to run after a stack overflow, which otherwise ended the game with no crash log or dump.
+    ULONG guarantee = 0x40000;
+    SetThreadStackGuarantee(&guarantee);
+
     *static_cast<int*>(parameter) = main();
     SwitchToFiber(lpFiber);
 }

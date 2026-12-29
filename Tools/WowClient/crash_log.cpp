@@ -150,6 +150,12 @@ static void WriteDirectDump(EXCEPTION_POINTERS* info, const char* name) {
     CloseHandle(file);
 }
 
+// The CRT ends the process with a fast-fail on a bad argument, which nothing can catch. Report it like an abort instead.
+static void InvalidParameterHandler(const wchar_t*, const wchar_t*, const wchar_t*, unsigned int, uintptr_t) {
+    CrashLogLine("CRASH invalid parameter passed to a CRT function\n");
+    AbortHandler(SIGABRT);
+}
+
 static LONG CALLBACK FirstChanceHandler(EXCEPTION_POINTERS* info) {
     DWORD code = info->ExceptionRecord->ExceptionCode;
 
@@ -201,6 +207,30 @@ static int CrtReportHook(int type, char* message, int* returnValue) {
     return TRUE;
 }
 
+// The next launch would otherwise wipe the log of the crash before anyone reads it.
+static void KeepPreviousLog() {
+    WIN32_FILE_ATTRIBUTE_DATA data;
+
+    if (!GetFileAttributesExA(s_logPath, GetFileExInfoStandard, &data)) {
+        return;
+    }
+
+    if (!data.nFileSizeLow && !data.nFileSizeHigh) {
+        DeleteFileA(s_logPath);
+        return;
+    }
+
+    char previous[MAX_PATH];
+    strcpy_s(previous, s_logPath);
+    char* dot = strrchr(previous, '.');
+
+    if (dot) {
+        strcpy_s(dot, sizeof(previous) - (dot - previous), ".prev.log");
+    }
+
+    MoveFileExA(s_logPath, previous, MOVEFILE_REPLACE_EXISTING);
+}
+
 static struct CrashLogInit {
     CrashLogInit() {
         GetModuleFileNameA(nullptr, s_logPath, sizeof(s_logPath));
@@ -210,7 +240,7 @@ static struct CrashLogInit {
             strcpy_s(slash + 1, sizeof(s_logPath) - (slash + 1 - s_logPath), "WowClient_crash.log");
         }
 
-        DeleteFileA(s_logPath);
+        KeepPreviousLog();
         s_logFile = CreateFileA(s_logPath, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
 #if defined(WOWCLIENT_CONSOLE)
@@ -224,6 +254,7 @@ static struct CrashLogInit {
         _CrtSetReportHook(CrtReportHook);
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
         signal(SIGABRT, AbortHandler);
+        _set_invalid_parameter_handler(InvalidParameterHandler);
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     }
 } s_crashLogInit;

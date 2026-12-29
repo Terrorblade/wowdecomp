@@ -47,21 +47,22 @@ static float CurrentOffset() {
 }
 
 // The shoreline needs no work of its own: the ground hides whatever part of the surface is under it.
-static void Place(CChunkLiquid* liquid) {
+static bool Place(CChunkLiquid* liquid) {
     if (!liquid->m_vertexData || !liquid->m_owner) {
-        return;
+        return false;
     }
 
     float authored = liquid->m_vertexData->GetHeight(0);
 
     if (std::fabs(authored - s_movement.m_level) > LEVEL_TOLERANCE) {
-        return;
+        return false;
     }
 
+    float base = liquid->m_owner->m_topLeftCoords.z;
     float height = authored + s_offset;
 
-    if (liquid->m_height.y == height) {
-        return;
+    if (liquid->m_verts[0].z == height - base) {
+        return false;
     }
 
     liquid->m_height.x = height;
@@ -73,11 +74,51 @@ static void Place(CChunkLiquid* liquid) {
     int32_t count = std::min(rows * cols, MAX_LIQUID_VERTS);
 
     for (int32_t i = 0; i < count; i++) {
-        liquid->m_verts[i].z = liquid->m_vertexData->GetHeight(i) + s_offset - liquid->m_owner->m_topLeftCoords.z;
+        height = liquid->m_vertexData->GetHeight(i) + s_offset;
+        liquid->m_verts[i].z = height - base;
+        liquid->m_height.x = std::min(liquid->m_height.x, height);
+        liquid->m_height.y = std::max(liquid->m_height.y, height);
     }
 
-    // The next draw batches it again with new buffers and bounds
-    liquid->Purge();
+    return true;
+}
+
+static bool PlaceChunk(CMapChunk* chunk) {
+    bool moved = false;
+
+    for (CChunkLiquid* liquid = chunk->m_liquidChunkLinkList.Head(); liquid; liquid = chunk->m_liquidChunkLinkList.Next(liquid)) {
+        moved |= Place(liquid);
+    }
+
+    // The chunk is culled by these before its surfaces are looked at
+    if (moved) {
+        chunk->GetLiquidBounds(chunk->m_liquidBounds);
+    }
+
+    return moved;
+}
+
+// Chunks are drawn in twos by twos from one shared batch, so all four let go of it together.
+static void PlaceGroup(CMapChunk** corner) {
+    CMapChunk* chunks[] = {corner[0], corner[1], corner[16], corner[17]};
+    bool moved = false;
+
+    for (CMapChunk* chunk : chunks) {
+        if (chunk) {
+            moved |= PlaceChunk(chunk);
+        }
+    }
+
+    if (!moved) {
+        return;
+    }
+
+    // The next draw batches them again with new buffers and bounds
+    for (CMapChunk* chunk : chunks) {
+        for (CChunkLiquid* liquid = chunk ? chunk->m_liquidChunkLinkList.Head() : nullptr; liquid; liquid = chunk->m_liquidChunkLinkList.Next(liquid)) {
+            liquid->Purge();
+        }
+    }
 }
 
 static void PlaceAll() {
@@ -86,13 +127,9 @@ static void PlaceAll() {
             continue;
         }
 
-        for (CMapChunk* chunk : area->m_mapChunks) {
-            if (!chunk) {
-                continue;
-            }
-
-            for (CChunkLiquid* liquid = chunk->m_liquidChunkLinkList.Head(); liquid; liquid = chunk->m_liquidChunkLinkList.Next(liquid)) {
-                Place(liquid);
+        for (int32_t y = 0; y < 16; y += 2) {
+            for (int32_t x = 0; x < 16; x += 2) {
+                PlaceGroup(&area->m_mapChunks[16 * y + x]);
             }
         }
     }
@@ -119,12 +156,18 @@ void Update() {
     }
 
     s_offset = CurrentOffset();
-    // Every frame, as tiles that load later start at their authored height
     PlaceAll();
 }
 
 float Offset(float authoredHeight) {
     return IsActive() && std::fabs(authoredHeight - s_movement.m_level) <= LEVEL_TOLERANCE ? s_offset : 0.0f;
+}
+
+void OnLiquidsCreated(CMapChunk* chunk) {
+    // Chunks are made after Update, so waiting for the next one would draw them a frame at the authored height
+    if (IsActive()) {
+        PlaceChunk(chunk);
+    }
 }
 
 void OnWorldUnload() {

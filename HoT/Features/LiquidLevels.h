@@ -7,6 +7,8 @@ namespace HoT {
 class Module;
 }
 
+class CMapChunk;
+
 // Terrain water or lava the server raises and lowers over time: a lake draining, lava welling up.
 namespace HoT::LiquidLevels {
 
@@ -19,6 +21,9 @@ void Update();
 
 // How far the surface authored at that height is moved now.
 float Offset(float authoredHeight);
+
+// A chunk has made its surfaces, at their authored height.
+void OnLiquidsCreated(CMapChunk* chunk);
 
 // The map is being unloaded.
 void OnWorldUnload();

@@ -1,4 +1,5 @@
 #include "MapChunk.h"
+#include "HoT/Features/LiquidLevels.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
 #include "WoW/Source/WorldClient/DetailDoodad.h"
 #include "WoW/Source/WorldClient/CDetailDoodadData.h"
@@ -875,6 +876,9 @@ void CMapChunk::CreateLiquids(bool a3) {
     } else {
         this->GetLiquidBounds(this->m_liquidBounds);
     }
+
+    // HoT: the server may have these surfaces raised or lowered.
+    HoT::LiquidLevels::OnLiquidsCreated(this);
 }
 
 // VERIFY: 2c9fa8ff manual

@@ -1465,14 +1465,15 @@ void DayNight::DNClouds::UpdateTextureAnimation() {
         return;
     }
 
+    // Behind a sky model nothing is drawn. The picture is out of date by the time it goes, so the next one is drawn whole.
     if (info.m_skybox && info.m_skyboxWeight > 0.99000001f) {
-        this->m_fullUpdate = 0;
+        this->m_fullUpdate = 1;
         return;
     }
 
     for (int32_t i = 0; i < 3; i++) {
         if (info.m_blendSkybox[i] && info.m_blendSkyboxWeight[i] > 0.99000001f && !info.m_blendSkyboxFlags[i]) {
-            this->m_fullUpdate = 0;
+            this->m_fullUpdate = 1;
             return;
         }
     }

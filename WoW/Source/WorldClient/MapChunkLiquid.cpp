@@ -384,8 +384,10 @@ CMapChunkLiquidBuf* CMapChunkLiquidBuf::CreateBuf(uint32_t vertexCount, uint32_t
 
     CMapChunkLiquidBuf* buf = new (mem) CMapChunkLiquidBuf();
 
-    CGxPool* vertexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Vertex, GxPoolUsage_Dynamic, vertexSize * vertexCount, GxPoolHintBit_Unk3, "CChunkBuf_Vertex");
-    CGxPool* indexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Index, GxPoolUsage_Dynamic, 2 * indexCount, GxPoolHintBit_Unk3, "CChunkBuf_Index");
+    // HoT: stream pools discard when refilled, a dynamic one was written over while the last frame still drew from it. OpenGL streams share one buffer.
+    EGxPoolUsage usage = g_theGxDevicePtr->DeviceApi() == GxApi_OpenGl ? GxPoolUsage_Dynamic : GxPoolUsage_Stream;
+    CGxPool* vertexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Vertex, usage, vertexSize * vertexCount, GxPoolHintBit_Unk3, "CChunkBuf_Vertex");
+    CGxPool* indexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Index, usage, 2 * indexCount, GxPoolHintBit_Unk3, "CChunkBuf_Index");
     CGxBuf* vertexBuf = g_theGxDevicePtr->BufCreate(vertexPool, vertexSize, vertexCount, 0);
     CGxBuf* indexBuf = g_theGxDevicePtr->BufCreate(indexPool, 2, indexCount, 0);
 

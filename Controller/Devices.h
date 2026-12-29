@@ -57,7 +57,8 @@ void Shutdown();
 bool Available();
 
 // Pumps SDL and refreshes every device, returns true when any input moved.
-bool Update();
+// While the window is not focused every device reads as idle.
+bool Update(bool appActive);
 
 const std::vector<std::unique_ptr<Device>>& All();
 Device* Find(int32_t id);

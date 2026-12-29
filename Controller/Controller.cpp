@@ -48,7 +48,7 @@ void Poll(int32_t appActive) {
         return;
     }
 
-    bool activity = Devices::Update();
+    bool activity = Devices::Update(appActive != 0);
     Input::OnPoll(appActive != 0, activity);
 }
 

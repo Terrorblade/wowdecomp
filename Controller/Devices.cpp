@@ -518,7 +518,7 @@ void Shutdown() {
     SDL_Quit();
 }
 
-bool Update() {
+bool Update(bool appActive) {
     if (!s_initialized) {
         return false;
     }
@@ -578,6 +578,14 @@ bool Update() {
     for (auto& device : s_devices) {
         MappedState previous = device->m_state;
         ReadRaw(device.get());
+
+        if (!appActive) {
+            std::fill(device->m_rawButtons.begin(), device->m_rawButtons.end(), 0);
+            std::fill(device->m_rawAxes.begin(), device->m_rawAxes.end(), 0.0f);
+            device->m_state = MappedState();
+            continue;
+        }
+
         ReadMapped(device.get());
 
         if (HasActivity(previous, device->m_state)) {
@@ -678,7 +686,7 @@ bool Initialize() {
 void Shutdown() {
 }
 
-bool Update() {
+bool Update(bool appActive) {
     return false;
 }
 

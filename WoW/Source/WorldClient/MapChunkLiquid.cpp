@@ -1,4 +1,5 @@
 #include "MapChunkLiquid.h"
+#include "HoT/Features/LiquidLevels.h"
 #include "WoW/Source/WorldClient/WorldConstants.h"
 #include <cmath>
 #include "Engine/Source/Gx/CGxBuf.h"
@@ -118,7 +119,8 @@ bool CChunkLiquid::GetHeight(const C2Vector& frac, const C2iVector& tile, float&
     float h11 = this->m_vertexData->GetHeight(next + 1);
 
     float top = h00 + (h01 - h00) * frac.x;
-    height = top + (h10 + (h11 - h10) * frac.x - top) * frac.y;
+    // HoT: the server may have this surface raised or lowered.
+    height = top + (h10 + (h11 - h10) * frac.x - top) * frac.y + HoT::LiquidLevels::Offset(h00);
 
     return true;
 }

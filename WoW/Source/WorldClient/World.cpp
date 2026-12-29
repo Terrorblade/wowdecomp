@@ -1,6 +1,7 @@
 #include "World.h"
 #include "HoT/Editor/Map/WorldHooks.h"
 #include "HoT/Features/MapObjVariants.h"
+#include "HoT/Features/LiquidLevels.h"
 #include "HoT/Features/TerrainVariants.h"
 #include "HoT/Features/VoidFloors.h"
 #include "HoT/Profiler/Profiler.h"
@@ -1494,6 +1495,7 @@ void World::UnloadMap() {
     // HoT: drops the WMO variants of the map being left.
     HoT::MapObjVariants::OnWorldUnload();
     HoT::TerrainVariants::OnWorldUnload();
+    HoT::LiquidLevels::OnWorldUnload();
     CWorldScene::ClearObjectFadeoutList();
 
     if (CMap::bActive) {
@@ -1534,6 +1536,9 @@ void CWorld::Update(C3Vector* camPos, C3Vector* camTarget, C3Vector* position) {
         CWorld::status.m_chunksChanged = 1;
         CShadowCache::s_needsRebuild = 1;
     }
+
+    // HoT: a lake or lava pool the server is raising or lowering.
+    HoT::LiquidLevels::Update();
 
     CWorld::frameCnt++;
 

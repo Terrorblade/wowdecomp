@@ -6,6 +6,7 @@
 #include "WoW/Common/ComponentCore/ComponentUtils.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Magic/MagicClient/SpellTable.h"
+#include "WoW/Source/Object/ObjectClient/ObjectEffect.h"
 #include "WoW/Source/Object/ObjectClient/Player_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
 #include "WoW/Source/Ui/LFGInfo.h"
@@ -157,6 +158,10 @@ static void RefreshAreaTriggers(const char* stem) {
     AreaTriggersInvalidate();
 }
 
+static void RefreshAnimationStates(const char* stem) {
+    InitObjectEffectStateMap();
+}
+
 static void RefreshLfgEntries(const char* stem) {
     CGLookingForGroup::UpdateLFDEntries();
     CGLookingForGroup::UpdateLFREntries();
@@ -192,6 +197,7 @@ class RefreshModule : public Module {
         OnTableReloaded("LfgDungeonGroup", RefreshLfgEntries);
         OnTableReloaded("LfgDungeonExpansion", RefreshLfgEntries);
         OnTableReloaded("AreaTrigger", RefreshAreaTriggers);
+        OnTableReloaded("AnimationData", RefreshAnimationStates);
     }
 
     void OnClientDBInitialized() override {

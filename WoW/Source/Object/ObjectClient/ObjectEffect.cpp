@@ -1,15 +1,19 @@
 #include "ObjectEffect.h"
+#include <algorithm>
 #include <new>
 #include <typeinfo>
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
+#include "WoW/Source/DB/Rec/AnimationDataRec.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 
 // STATIC: 0x00C9ECD0
-static ObjectEffectAnimState s_objectEffectAnimStateMap[ANIM_COUNT];
+// HoT: sized from AnimationData.dbc, HD and patched models play retail ids far past the 3.3.5 ANIM_COUNT.
+static ObjectEffectAnimState* s_objectEffectAnimStateMap;
+static int32_t s_objectEffectAnimStateCount;
 
 // STATIC: 0x00CA0488
 static HASHKEY_NONE s_hashKeyNone;
@@ -81,9 +85,18 @@ CObjectEffectGroupDefRef::CObjectEffectGroupDefRef() {
 // VERIFY: 918fad2d auto
 // OFFSET: 0x006F1820
 void InitObjectEffectStateMap() {
-    for (int32_t i = 0; i < ANIM_COUNT; i++) {
+    int32_t count = std::max<int32_t>(ANIM_COUNT, g_animationDataDB.m_maxID + 1);
+
+    if (count > s_objectEffectAnimStateCount) {
+        delete[] s_objectEffectAnimStateMap;
+        s_objectEffectAnimStateMap = new ObjectEffectAnimState[count];
+        s_objectEffectAnimStateCount = count;
+    }
+
+    for (int32_t i = 0; i < s_objectEffectAnimStateCount; i++) {
         s_objectEffectAnimStateMap[i].m_animID = ANIM_COUNT;
         s_objectEffectAnimStateMap[i].m_stateID = OBJECT_EFFECT_STATE_INVALID;
+        s_objectEffectAnimStateMap[i].m_altStateID = OBJECT_EFFECT_STATE_INVALID;
     }
 
     s_objectEffectAnimStateMap[ANIM_ATTACK_THROWN].m_animID = ANIM_ATTACK_THROWN;
@@ -236,6 +249,20 @@ void InitObjectEffectStateMap() {
     s_objectEffectAnimStateMap[ANIM_CUSTOM_3].m_animID = ANIM_CUSTOM_3;
     s_objectEffectAnimStateMap[ANIM_CUSTOM_3].m_stateID = 80;
     s_objectEffectAnimStateMap[ANIM_CUSTOM_3].m_altStateID = 0;
+
+    // HoT: a retail anim takes the states of the first 3.3.5 anim its fallback chain reaches.
+    for (int32_t i = ANIM_COUNT; i < s_objectEffectAnimStateCount; i++) {
+        int32_t id = i;
+
+        for (int32_t hops = 0; id >= ANIM_COUNT && hops < 32; hops++) {
+            AnimationDataRec* rec = g_animationDataDB.GetRecord(id);
+            id = rec && rec->m_fallback != id ? rec->m_fallback : -1;
+        }
+
+        if (id >= 0 && id < ANIM_COUNT) {
+            s_objectEffectAnimStateMap[i] = s_objectEffectAnimStateMap[id];
+        }
+    }
 }
 
 // VERIFY: 56342ab3 auto
@@ -514,6 +541,11 @@ void CObjectEffectModifier::Apply(CObjectEffectManager* manager, CObjectEffect* 
 // VERIFY: 07e2b193 auto
 // OFFSET: 0x006F17F0
 int32_t FindObjectEffectStateFromAnimID(int32_t animId, int32_t alternate) {
+    // HoT: an id past the map read a garbage state, and EnterState then set a bit past m_states into the heap.
+    if (animId < 0 || animId >= s_objectEffectAnimStateCount) {
+        return OBJECT_EFFECT_STATE_INVALID;
+    }
+
     if (alternate == 1) {
         return s_objectEffectAnimStateMap[animId].m_altStateID;
     }
@@ -701,7 +733,7 @@ void CObjectEffectManager::PlayOneShotEffect(CObjectEffectDef* def) {
 // VERIFY: 4b360386 manual
 // OFFSET: 0x006F61D0
 void CObjectEffectManager::ExitState(uint32_t state, int32_t playExitEffects) {
-    if (!this->m_states.Get(state)) {
+    if (state >= this->m_states.m_size || !this->m_states.Get(state)) {
         return;
     }
 
@@ -852,6 +884,11 @@ void CObjectEffectManager::ShutDown() {
 // VERIFY: 6bb11b7f manual
 // OFFSET: 0x006F7270
 void CObjectEffectManager::EnterState(uint32_t state, int32_t playEnterEffects, int32_t refresh) {
+    // HoT: CBitArray has no bounds check, a stray state would flip a heap bit past m_states.
+    if (state >= this->m_states.m_size) {
+        return;
+    }
+
     if (refresh) {
         if (!this->m_states.Get(state)) {
             return;

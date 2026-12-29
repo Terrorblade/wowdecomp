@@ -20,6 +20,24 @@ bool HoldsRunningExe(const std::wstring& path) {
     return Platform::IsRunningExecutable(path);
 }
 
+bool IsLoadedModule(const std::wstring& path) {
+    HMODULE module = GetModuleHandleW(fs::path(path).filename().c_str());
+
+    if (!module) {
+        return false;
+    }
+
+    wchar_t loaded[MAX_PATH];
+    DWORD length = GetModuleFileNameW(module, loaded, MAX_PATH);
+
+    if (!length || length >= MAX_PATH) {
+        return false;
+    }
+
+    std::error_code ec;
+    return fs::equivalent(fs::path(loaded), fs::path(path), ec);
+}
+
 bool MoveReplacesOpenFiles() {
     return false;
 }

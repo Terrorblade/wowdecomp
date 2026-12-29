@@ -2284,7 +2284,8 @@ static void Run() {
         std::wstring local = TargetPath(mf);
 
 #ifdef AUTO_UPDATER_IGNORES_EXE
-        if (Platform::IsRunningExecutable(local) || InstallFiles::IsDiscordLibrary(mf.m_path)) {
+        // A library the client has loaded would only be staged for the next launch, and that pending restart blocks login.
+        if (Platform::IsRunningExecutable(local) || InstallFiles::IsLoadedModule(local) || InstallFiles::IsDiscordLibrary(mf.m_path)) {
             StreamLog("stream: AUTO_UPDATER_IGNORES_EXE set, ignoring %s", mf.m_path.c_str());
             return;
         }

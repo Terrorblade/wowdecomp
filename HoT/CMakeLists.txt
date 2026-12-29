@@ -117,7 +117,7 @@ elseif (WOWDECOMP_PLATFORM_MAC)
     )
 endif ()
 
-option(AUTO_UPDATER_IGNORES_EXE "Background downloader leaves the running client exe and discord_game_sdk_64.dll alone" OFF)
+option(AUTO_UPDATER_IGNORES_EXE "Background downloader leaves the running client exe, the libraries it has loaded and discord_game_sdk_64.dll alone" OFF)
 if (AUTO_UPDATER_IGNORES_EXE)
     target_compile_definitions(HoT PRIVATE AUTO_UPDATER_IGNORES_EXE)
 endif ()

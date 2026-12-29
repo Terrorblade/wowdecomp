@@ -129,6 +129,11 @@ bool HoldsRunningExe(const std::wstring& path) {
     return !rel.empty() && *rel.begin() != "..";
 }
 
+// A loaded library can be renamed over here, so it never has to wait for the client to exit.
+bool IsLoadedModule(const std::wstring& path) {
+    return false;
+}
+
 bool MoveReplacesOpenFiles() {
     return true;
 }

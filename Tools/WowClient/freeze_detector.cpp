@@ -52,7 +52,12 @@ static bool PushReturnAddress(CONTEXT* context) {
 }
 
 static DWORD WINAPI FreezeWatchdog(void*) {
-    SetThreadDescription(GetCurrentThread(), L"FreezeWatchdog");
+    // SetThreadDescription only exists on Windows 10 1607 and later, so a static import stops the client loading on older systems.
+    using SetThreadDescriptionFn = HRESULT(WINAPI*)(HANDLE, PCWSTR);
+
+    if (auto setThreadDescription = reinterpret_cast<SetThreadDescriptionFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription"))) {
+        setThreadDescription(GetCurrentThread(), L"FreezeWatchdog");
+    }
 
     DWORD limit = 10;
     char value[16];

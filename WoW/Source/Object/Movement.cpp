@@ -5262,10 +5262,16 @@ void CMovement_C::ApplyMovement(uint32_t time, uint32_t elapsed) {
             }
         }
 
-        consumed += this->RequestMove(time - step, step, move);
+        uint32_t moved = this->RequestMove(time - step, step, move);
+        consumed += moved;
 
         if (interpolated) {
             this->UpdateAnchors(0);
+        }
+
+        // HoT: a unit that is rooted while falling never moves, and retrying it froze the client.
+        if (!moved && (this->m_flags & MOVEMENTFLAG_ROOT)) {
+            break;
         }
 
         if (consumed >= elapsed) {

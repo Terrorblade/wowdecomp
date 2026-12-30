@@ -94,6 +94,8 @@ static void RedrawVisibleSlots(CGPlayer_C* player, uint32_t slotMask) {
     }
 
     bool hands = false;
+    // A disguise wears its display's own items, not the player's
+    bool ownArmour = player->CanEquipItemsInThisForm() != 0;
 
     for (int32_t slot = 0; slot < NUM_VISIBLE_SLOTS; slot++) {
         if (!(slotMask & (1u << slot))) {
@@ -102,6 +104,10 @@ static void RedrawVisibleSlots(CGPlayer_C* player, uint32_t slotMask) {
 
         if (slot >= INVSLOT_MAINHAND && slot <= INVSLOT_RANGED) {
             hands = true;
+            continue;
+        }
+
+        if (!ownArmour) {
             continue;
         }
 

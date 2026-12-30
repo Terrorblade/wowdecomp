@@ -21,6 +21,7 @@
 #include "HoT/Editor/Spell/WorldTables.h"
 #include "HoT/Editor/TemplateSearch.h"
 #include "HoT/Editor/WorldPreview.h"
+#include "HoT/Game/TestHarness.h"
 #include "HoT/Lua/Script.h"
 #include "WoW/Source/UIUtil/Camera.h"
 #include "WoW/Source/Ui/WorldFrame.h"
@@ -69,6 +70,7 @@ CameraUpdateScope::~CameraUpdateScope() {
     C3Vector position = this->m_camera->m_position;
     FreeCam::OnCameraUpdated(this->m_camera);
     CameraEditor::OnCameraUpdated(this->m_camera, position);
+    TestHarness::OnCameraUpdated(this->m_camera);
 }
 
 class EditorModule : public Module {

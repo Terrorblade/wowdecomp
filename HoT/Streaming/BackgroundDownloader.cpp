@@ -31,6 +31,7 @@
 #include "HoT/Core/CVars.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/DB/Tables.h"
+#include "HoT/Game/TestHarness.h"
 #include "HoT/Lua/Script.h"
 #include "HoT/Net/Handlers.h"
 #include "HoT/Net/Opcodes.h"
@@ -2019,8 +2020,22 @@ static const ManifestFile* FindManifestFile(const Manifest& man, const std::stri
     return nullptr;
 }
 
+// A test client is a side build with its own copy of the data: it keeps the data current and never replaces its own binaries
+static bool HarnessSkips(const ManifestFile& mf) {
+    if (!TestHarness::Active()) {
+        return false;
+    }
+
+    return _strnicmp(mf.m_path.c_str(), "Data/", 5) != 0 && _strnicmp(mf.m_path.c_str(), "Data\\", 5) != 0 &&
+           _strnicmp(mf.m_path.c_str(), "Interface/", 10) != 0 && _strnicmp(mf.m_path.c_str(), "Interface\\", 10) != 0;
+}
+
 static bool TakesFile(const ManifestFile& mf) {
     if (mf.m_legacy && !LauncherSettings::LegacyClient()) {
+        return false;
+    }
+
+    if (HarnessSkips(mf)) {
         return false;
     }
 

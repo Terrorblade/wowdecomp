@@ -126,7 +126,11 @@ if (WOWDECOMP_ASAN AND NOT WOWDECOMP_PLATFORM_WIN)
     message(FATAL_ERROR "WOWDECOMP_ASAN is Windows only.")
 endif ()
 
-if (WOWDECOMP_ASAN)
+set(WOWDECOMP_WIN_BIN_DIR_OVERRIDE "" CACHE STRING "Folder for the Windows client instead of bin/Win, for side builds such as the test harness")
+
+if (WOWDECOMP_WIN_BIN_DIR_OVERRIDE)
+    set(WOWDECOMP_WIN_BIN_DIR ${WOWDECOMP_WIN_BIN_DIR_OVERRIDE})
+elseif (WOWDECOMP_ASAN)
     set(WOWDECOMP_WIN_BIN_DIR ${CMAKE_SOURCE_DIR}/bin/WinAsan)
 else ()
     set(WOWDECOMP_WIN_BIN_DIR ${CMAKE_SOURCE_DIR}/bin/Win)

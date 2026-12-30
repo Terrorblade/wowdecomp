@@ -51,5 +51,7 @@ target_link_libraries(XvidDecoder
         ${CMAKE_SOURCE_DIR}/ThirdParty/xvidcore/lib/x64/libxvidcore.lib
 )
 
-# The prebuilt libxvidcore.lib asks for MSVCRT, so this DLL stays on the release DLL runtime. It imports no MSVCP140.
-set_property(TARGET XvidDecoder PROPERTY MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+target_compile_options(XvidDecoder
+    PRIVATE
+        $<$<CONFIG:Debug>:/MD>
+)

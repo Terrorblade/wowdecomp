@@ -1,8 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
 
-# Lets CMAKE_MSVC_RUNTIME_LIBRARY pick the CRT. It has to be set before project() so the default flags leave /MD out.
-cmake_policy(SET CMP0091 NEW)
-
 if (${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
     message(FATAL_ERROR
         "In-source builds not allowed.
@@ -88,17 +85,13 @@ if (WOWDECOMP_PLATFORM_WIN)
         _CRT_SECURE_NO_WARNINGS
     )
 
-    # The client links the C and C++ runtime statically. Players run whatever MSVCP140.dll some other program
-    # installed, and one older than the build tools crashes the first time a std::mutex is locked (2026-12-29
-    # Crash.txt, null read in MSVCP140 from HoT::Streaming::OnArchiveOpened at startup).
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
-    # A build directory configured before CMP0091 still has /MD cached in its flags.
-    foreach (flags CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
-        foreach (config "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
-            string(REGEX REPLACE "[-/]MDd?( |$)" "" ${flags}${config} "${${flags}${config}}")
-        endforeach ()
-    endforeach ()
+    # Since VS 17.10 the STL gives std::mutex a constexpr constructor, and an msvcp140.dll older than the build
+    # tools (whatever another program left in System32, the launcher installs no redist) dereferences the slot
+    # it leaves zero on the first lock. The old constructor initializes through msvcp140 and works with any
+    # version of it. Older toolsets never had the constexpr constructor so they need nothing.
+    if (MSVC_VERSION GREATER_EQUAL 1940)
+        add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+    endif ()
 else ()
     if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "The Linux and macOS builds need clang (-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++).")

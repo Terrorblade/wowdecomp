@@ -695,7 +695,8 @@ void CMapObjGroup::InitPtrs() {
     this->m_liquidVertArray = nullptr;
     this->m_portalStart = 0;
     this->m_portalCount = 0;
-    this->unused_014C = 0;
+    this->m_splitGroupIndex = -1;
+    this->m_nextSplitChild = -1;
     this->m_polyListSize = 0;
     this->m_vertexListCount = 0;
     this->m_normalListCount = 0;
@@ -962,7 +963,7 @@ void CMapObjGroup::Init() {
     this->m_flags = 0;
     this->m_bbox.b = C3Vector(0.0f, 0.0f, 0.0f);
     this->m_bbox.t = C3Vector(0.0f, 0.0f, 0.0f);
-    this->unused_00D0 = 0;
+    this->m_flags2 = 0;
     this->m_minimapTag = 0;
     this->m_filePtr = nullptr;
     this->m_fileSize = 0;

@@ -228,6 +228,77 @@ void CMapObj::InvokeRenderCallback(uint32_t groupNum) {
     }
 }
 
+// HoT: modern WMOs split big groups in two. Only the parent is wired into portals, and the
+// children (MOGP flags2 0x80) are reached through the parent's linked list instead.
+int32_t CMapObj::SplitParent(CMapObjGroup* group) {
+    if (!(group->m_flags2 & CMapObjGroup::F2_SPLIT_CHILD)) {
+        return -1;
+    }
+
+    int32_t index = group->m_splitGroupIndex;
+    CMapObjGroup* parent = index >= 0 && index < this->m_groupInfoCount ? this->GetGroup(index, 0) : nullptr;
+    return parent && parent != group && (parent->m_flags2 & CMapObjGroup::F2_SPLIT_PARENT) ? index : -1;
+}
+
+int32_t CMapObj::NextSplitChild(CMapObjGroup* parent, int32_t child) {
+    int32_t index = parent->m_splitGroupIndex;
+
+    if (child >= 0) {
+        CMapObjGroup* prev = this->GetGroup(child, 0);
+        index = prev ? prev->m_nextSplitChild : -1;
+    }
+
+    if (index < 0 || index >= this->m_groupInfoCount) {
+        return -1;
+    }
+
+    CMapObjGroup* group = this->GetGroup(index, 0);
+    return group && group != parent && (group->m_flags2 & CMapObjGroup::F2_SPLIT_CHILD) ? index : -1;
+}
+
+// HoT: a split child carries no group id of its own, so area lookups and dungeon map floors use the parent's.
+void CMapObj::ShareSplitGroupId(CMapObjGroup* group) {
+    if (group->m_flags2 & CMapObjGroup::F2_SPLIT_CHILD) {
+        int32_t parent = this->SplitParent(group);
+
+        if (parent >= 0 && !group->m_wmoGroupId) {
+            group->m_wmoGroupId = this->m_mapObjGroupArray[parent]->m_wmoGroupId;
+        }
+
+        return;
+    }
+
+    if (!(group->m_flags2 & CMapObjGroup::F2_SPLIT_PARENT)) {
+        return;
+    }
+
+    int32_t count = 0;
+
+    for (int32_t child = this->NextSplitChild(group, -1); child >= 0 && count < this->m_groupInfoCount; child = this->NextSplitChild(group, child), count++) {
+        CMapObjGroup* childGroup = this->m_mapObjGroupArray[child];
+
+        if (!childGroup->m_wmoGroupId) {
+            childGroup->m_wmoGroupId = group->m_wmoGroupId;
+        }
+    }
+}
+
+// HoT: draws the interior children of a split parent through the parent's portal view. Exterior
+// children are left alone, the exterior pass already culls and draws every exterior group.
+void CMapObj::InvokeSplitChildRenderCallbacks(CMapObjGroup* group) {
+    if (!CMapObj::gRenderCallback || !(group->m_flags2 & CMapObjGroup::F2_SPLIT_PARENT)) {
+        return;
+    }
+
+    int32_t count = 0;
+
+    for (int32_t child = this->NextSplitChild(group, -1); child >= 0 && count < this->m_groupInfoCount; child = this->NextSplitChild(group, child), count++) {
+        if (!(this->m_mapObjGroupArray[child]->m_flags & (CMapObjGroup::F_EXTERIOR | CMapObjGroup::F_ALWAYS_DRAW))) {
+            CMapObj::gRenderCallback(child, CMapObj::gRenderUserParam);
+        }
+    }
+}
+
 // VERIFY: dd043936 manual
 // OFFSET: 0x007A6E00
 void CMapObj::SetupMapObjDefCull(C44Matrix& mat, C44Matrix& invMat, C3Vector& worldPos, C3Vector& camTarget) {
@@ -1192,6 +1263,8 @@ void CMapObj::RenderThruPortals(uint32_t groupNum, uint32_t fromGroup, CRect& nd
         CMapObj::gRenderCallback(groupNum, CMapObj::gRenderUserParam);
     }
 
+    this->InvokeSplitChildRenderCallbacks(group);
+
     if (!group->m_portalCount) {
         return;
     }
@@ -1720,17 +1793,36 @@ void CMapObj::RenderInterior(C44Matrix& mat, C44Matrix& invMat, C3Vector& worldP
     ndcRect.maxX = 1.0f;
 
     for (uint32_t i = 0; i < groups->Count(); i++) {
-        CMapObjGroup* group = this->GetGroup(groups->m_data[i], 0);
+        uint32_t groupNum = groups->m_data[i];
+        CMapObjGroup* group = this->GetGroup(groupNum, 0);
 
         if (!group) {
             continue;
+        }
+
+        // HoT: a split child has no portals, so the view starts from its parent, once.
+        int32_t parentNum = this->SplitParent(group);
+
+        if (parentNum >= 0) {
+            uint32_t j = 0;
+
+            while (j < groups->Count() && groups->m_data[j] != static_cast<uint32_t>(parentNum)) {
+                j++;
+            }
+
+            if (j < groups->Count()) {
+                continue;
+            }
+
+            groupNum = parentNum;
+            group = this->m_mapObjGroupArray[parentNum];
         }
 
         if (!(group->m_flags & 0x48)) {
             CWorldScene::s_unk_CD8620 = 1;
         }
 
-        this->RenderThruPortals(groups->m_data[i], 0xFFFF, ndcRect, 0, 1);
+        this->RenderThruPortals(groupNum, 0xFFFF, ndcRect, 0, 1);
     }
 
     CWorldScene::FrustumPop();
@@ -2729,6 +2821,14 @@ void CMapObj::DistFromClosestExtPortal(uint32_t depth, uint32_t flags, CMapObjGr
 float CMapObj::DistFromClosestExtPortal(CMapObjGroup* group, const C3Vector& pos, int32_t exteriorLit) {
     uint32_t flags = exteriorLit ? CMapObjGroup::F_EXTERIOR_CLASSIFICATION_MASK : CMapObjGroup::F_EXTERIOR;
     float dist = 3.4028235e38f;
+
+    // HoT: a split child has no portals, its parent's are the ones that lead outside.
+    int32_t parent = this->SplitParent(group);
+
+    if (parent >= 0) {
+        group = this->m_mapObjGroupArray[parent];
+    }
+
     this->DistFromClosestExtPortal(0, flags, group, nullptr, pos, &dist);
 
     return dist;

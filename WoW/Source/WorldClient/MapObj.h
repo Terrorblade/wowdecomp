@@ -261,6 +261,10 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
     bool VectorIntersectPortals(uint32_t groupNum, C3Segment& seg, float* t, int32_t* outGroups);
     float CalcPortalFarthestDistance(SMOPortal* portal);
     void InvokeRenderCallback(uint32_t groupNum);
+    int32_t SplitParent(CMapObjGroup* group);
+    int32_t NextSplitChild(CMapObjGroup* parent, int32_t child);
+    void ShareSplitGroupId(CMapObjGroup* group);
+    void InvokeSplitChildRenderCallbacks(CMapObjGroup* group);
     void UnifiedRender(CMapObjGroup* group, uint32_t index);
     void RenderPortals(CMapObjGroup* group);
     CMapObjGroup* AttenTransVerts(CMapObjGroup* group);

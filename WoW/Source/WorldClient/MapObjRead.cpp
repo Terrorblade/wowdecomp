@@ -1025,6 +1025,10 @@ void CMapObjGroup::Create() {
     this->m_extBatchCount = header->m_extBatchCount;
     memcpy(this->m_fogs, header->m_fogIds, sizeof(this->m_fogs));
     this->m_wmoGroupId = header->m_uniqueID;
+    this->m_flags2 = header->m_flags2;
+    this->m_splitGroupIndex = header->m_splitGroupIndex;
+    this->m_nextSplitChild = header->m_nextSplitChild;
+    parent->ShareSplitGroupId(this);
 
     if (parent->m_header->m_flags & SMOHeader::LIQUID_TYPE_IDS) {
         this->m_liquidType = this->GetLiquidType(header->m_groupLiquid);

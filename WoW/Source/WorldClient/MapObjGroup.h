@@ -177,6 +177,11 @@ class CMapObjGroup {
         F_EXTERIOR_CLASSIFICATION_MASK = F_EXTERIOR | F_EXTERIOR_LIT,
     };
 
+    enum MOGP_FLAGS2 : uint32_t {
+        F2_SPLIT_PARENT = 0x40,
+        F2_SPLIT_CHILD = 0x80,
+    };
+
     enum RUNTIME_FLAGS : uint32_t {
         LOADED = 1,
         TRANS_VERTEX_ATTENUATION_HANDLED = 0x2,
@@ -222,7 +227,7 @@ class CMapObjGroup {
     /* 0062 */ uint8_t unused_0062[2];
     /* 0064 */ CAaBsp m_cAaBspNodePtr1;
     /* 00CC */ int32_t m_unkFlags;
-    /* 00D0 */ int32_t unused_00D0;
+    /* 00D0 */ uint32_t m_flags2;
     /* 00D4 */ int32_t m_minimapTag;
     /* 00D8 */ char* m_groupName;
     /* 00DC */ SMOPoly* m_polyList;
@@ -250,7 +255,8 @@ class CMapObjGroup {
     /* 0140 */ float m_liquidMaxHeight;
     /* 0144 */ int32_t m_liquidType;
     /* 0148 */ int32_t m_numSharedTiles;
-    /* 014C */ int32_t unused_014C;
+    /* 014C */ int16_t m_splitGroupIndex;
+    /* 014E */ int16_t m_nextSplitChild;
     /* 0150 */ int32_t m_polyListSize;
     /* 0154 */ int32_t m_indicesCount;
     /* 0158 */ int32_t m_stripIndexCount;
@@ -337,8 +343,9 @@ struct SMOGroupHeader {
     /* 0030 */ uint8_t m_fogIds [4];
     /* 0034 */ uint32_t m_groupLiquid;
     /* 0038 */ uint32_t m_uniqueID;
-    /* 003C */ uint32_t unused_003C;
-    /* 0040 */ uint32_t unused_0040;
+    /* 003C */ uint32_t m_flags2;
+    /* 0040 */ int16_t m_splitGroupIndex;
+    /* 0042 */ int16_t m_nextSplitChild;
 };
 
 struct SMOLTile {

@@ -18,6 +18,15 @@ void OnCameraUpdated(CGCamera* camera);
 // True when the client was started for automated testing
 bool Active();
 
+// Windows only. Shows a test client's window under the one in use without taking focus; false when not testing
+bool ShowInBackground(void* window);
+
+// Windows only. True while a test client is not the window in use, so it must not move the mouse pointer
+bool LeavesCursor();
+
+// Windows only. Writes a message box's text to error.txt in the harness folder instead of showing it; false when not testing
+bool LogDialog(const char* title, const char* message);
+
 }
 
 #endif

@@ -7,6 +7,7 @@
 #include "Engine/Source/Os/Win64/OsMonitor.h"
 #include "ThirdParty/nvapi/nvapi.h"
 #include "GameVersion.h"
+#include "HoT/Game/TestHarness.h"
 
 typedef IDirect3D9* (WINAPI* Direct3DCreate9Proc)(UINT sdkVersion);
 
@@ -120,7 +121,8 @@ int32_t CGxDeviceD3d::ICreateWindow(CGxFormat& format) {
     if (!format.m_window) {
         style = WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_SYSMENU;
     } else if (format.m_maximize == 1) {
-        style = WS_POPUP | WS_VISIBLE;
+        // HoT: created visible, a test client's window would take focus
+        style = HoT::TestHarness::Active() ? WS_POPUP : WS_POPUP | WS_VISIBLE;
     } else if (format.m_maximize == 2) {
         style = WS_POPUP;
     } else {
@@ -196,7 +198,8 @@ int32_t CGxDeviceD3d::ICreateWindow(CGxFormat& format) {
 
     this->m_hwnd = CreateWindowExA(WS_EX_APPWINDOW, "GxWindowClassD3d", CLIENT_NAME, style, format.m_pos.x, format.m_pos.y, width, height, nullptr, nullptr, instance, this);
 
-    if (this->m_hwnd && format.m_maximize != 2) {
+    // HoT: test clients open without taking focus
+    if (this->m_hwnd && format.m_maximize != 2 && !HoT::TestHarness::ShowInBackground(this->m_hwnd)) {
         ShowWindow(this->m_hwnd, SW_SHOWNORMAL);
     }
 

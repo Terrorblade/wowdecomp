@@ -15,6 +15,7 @@
 #include "Engine/Source/Storm/Source/MachineState.h"
 #include "Engine/Source/Storm/Source/EmbeddedSymbols.h"
 #include "Engine/Source/Os/Win64/WinVersion.h"
+#include "HoT/Game/TestHarness.h"
 
 #define STORM_FACILITY 0x510
 #define SERR_STRING_BASE 0x5100
@@ -852,7 +853,8 @@ int32_t STORMAPI SErrDisplayError(uint32_t errorcode, const char* filename, int3
         handler = s_handlerlist.Next(handler);
     }
 
-    if (!handler) {
+    // HoT: a test client logs the error and takes the default answer
+    if (!handler && !HoT::TestHarness::LogDialog(appname, outstr)) {
         HWND window = SMsgGetDefaultWindow();
 
         if (window && (!IsWindow(window) || !IsWindowVisible(window))) {

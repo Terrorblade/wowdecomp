@@ -12,6 +12,7 @@
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/Tempest/C2iVector.h"
 #include "Controller/Controller.h"
+#include "HoT/Game/TestHarness.h"
 #include "HoT/Runtime/Display.h"
 
 #define WM_POPUPSYSTEMMENU 0x313
@@ -279,6 +280,11 @@ static BOOL OsGetPhysicalCursorPos(POINT* point) {
 
 // OFFSET: 0x00868C70
 static BOOL OsSetPhysicalCursorPos(int32_t x, int32_t y) {
+    // HoT: a test client in the background leaves the pointer alone
+    if (HoT::TestHarness::LeavesCursor()) {
+        return FALSE;
+    }
+
     if (!s_setPhysicalCursorPos) {
         HMODULE user32 = LoadLibraryA("user32.dll");
         if (user32) {

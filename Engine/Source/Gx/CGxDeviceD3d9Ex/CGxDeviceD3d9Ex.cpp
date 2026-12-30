@@ -4,6 +4,7 @@
 #include <malloc.h>
 #include <new>
 #include "Engine/Source/Gx/CGxDeviceD3d9Ex/CGxDeviceD3d9Ex.h"
+#include "HoT/Game/TestHarness.h"
 #include "HoT/Profiler/Profiler.h"
 #include "HoT/Runtime/LuaRuntime.h"
 #include "Engine/Source/Gx/Blit.h"
@@ -2338,7 +2339,8 @@ int32_t CGxDeviceD3d9Ex::ICreateWindow(CGxFormat& format) {
     if (!format.m_window) {
         style = WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_SYSMENU;
     } else if (format.m_maximize == CGxFormat::Maximize_Screen) {
-        style = WS_POPUP | WS_VISIBLE;
+        // HoT: created visible, a test client's window would take focus
+        style = HoT::TestHarness::Active() ? WS_POPUP : WS_POPUP | WS_VISIBLE;
     } else if (format.m_maximize == CGxFormat::Maximize_Unknown_2) {
         style = WS_POPUP;
     } else {
@@ -2414,7 +2416,8 @@ int32_t CGxDeviceD3d9Ex::ICreateWindow(CGxFormat& format) {
 
     this->m_hwnd = CreateWindowExA(WS_EX_APPWINDOW, "GxWindowClassD3d9Ex", CLIENT_NAME, style, format.m_pos.x, format.m_pos.y, width, height, nullptr, nullptr, instance, this);
 
-    if (this->m_hwnd && format.m_maximize != CGxFormat::Maximize_Unknown_2) {
+    // HoT: test clients open without taking focus
+    if (this->m_hwnd && format.m_maximize != CGxFormat::Maximize_Unknown_2 && !HoT::TestHarness::ShowInBackground(this->m_hwnd)) {
         ShowWindow(this->m_hwnd, SW_SHOWNORMAL);
     }
 

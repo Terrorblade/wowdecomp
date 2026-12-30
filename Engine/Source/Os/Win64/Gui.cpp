@@ -5,6 +5,7 @@
 #include <commctrl.h>
 #include "Engine/Source/Os/Gui.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Game/TestHarness.h"
 
 // STATIC: 0x00D41620
 static HWND s_GxDevWindow;
@@ -143,6 +144,11 @@ void OsGuiSetGxWindow(OsGuiHandle window) {
 
 // OFFSET: 0x0086C6E0
 int32_t OsGuiMessageBox(OsGuiHandle parentWindow, int32_t style, const char* message, const char* title) {
+    // HoT: a test client has nobody to answer
+    if (HoT::TestHarness::LogDialog(title, message)) {
+        return style == OSGUI_MESSAGE_STYLE_YESNO ? OSGUI_MESSAGE_RESULT_NO : OSGUI_MESSAGE_RESULT_YESOK;
+    }
+
     uint32_t messageLength = SUniConvertUTF8to16Len(message, 0x7FFFFFFF, nullptr);
     uint16_t* wideMessage = static_cast<uint16_t*>(_alloca(messageLength * sizeof(uint16_t)));
     SUniConvertUTF8to16(wideMessage, messageLength, message, 0x7FFFFFFF, nullptr, nullptr);

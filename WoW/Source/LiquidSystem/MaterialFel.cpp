@@ -46,7 +46,7 @@ CGxShader* Liquid::CMaterialFel::s_vertexShader;
 CGxShader* Liquid::CMaterialFel::s_pixelShader;
 
 // Gx rebuilds these from m_code after a device reset, the same as the MSDF text shaders.
-static CGxShader* CreateBuiltInShader(EGxShTarget target, const char* name, const uint8_t* code, uint32_t size) {
+CGxShader* Liquid::CreateBuiltInShader(EGxShTarget target, const char* name, const uint8_t* code, uint32_t size) {
     CGxShader* shader = g_theGxDevicePtr->m_shaderList[target].Ptr(name);
 
     if (!shader) {
@@ -77,8 +77,8 @@ static C4Vector UvTransform(float scale, float offsetU, float offsetV) {
 
 Liquid::CMaterialFel::CMaterialFel() {
     if (Liquid::CMaterialFel::s_refCount++ == 0) {
-        Liquid::CMaterialFel::s_vertexShader = CreateBuiltInShader(GxSh_Vertex, "HoT_LiquidFel", LiquidShaderCode::s_felVertex, sizeof(LiquidShaderCode::s_felVertex));
-        Liquid::CMaterialFel::s_pixelShader = CreateBuiltInShader(GxSh_Pixel, "HoT_LiquidFel", LiquidShaderCode::s_felPixel, sizeof(LiquidShaderCode::s_felPixel));
+        Liquid::CMaterialFel::s_vertexShader = Liquid::CreateBuiltInShader(GxSh_Vertex, "HoT_LiquidFel", LiquidShaderCode::s_felVertex, sizeof(LiquidShaderCode::s_felVertex));
+        Liquid::CMaterialFel::s_pixelShader = Liquid::CreateBuiltInShader(GxSh_Pixel, "HoT_LiquidFel", LiquidShaderCode::s_felPixel, sizeof(LiquidShaderCode::s_felPixel));
     }
 }
 

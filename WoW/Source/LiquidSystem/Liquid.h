@@ -218,6 +218,22 @@ namespace Liquid {
         CMaterialFel();
     };
 
+    // HoT: the retail magma material (LiquidMaterial 2), shaders built in from Shaders/LiquidMagma*.hlsl.
+    class CMaterialMagmaRetail : public IMaterial {
+        public:
+        static int32_t s_refCount;
+        static CGxShader* s_vertexShader;
+        static CGxShader* s_pixelShader;
+
+        static CMaterialMagmaRetail* Create();
+
+        virtual ~CMaterialMagmaRetail();
+        virtual void Release();
+        virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
+
+        CMaterialMagmaRetail();
+    };
+
     class IVertexData {
         public:
         /* 0004 */ uint32_t unused_0004;
@@ -373,6 +389,7 @@ namespace Liquid {
     extern CDataAllocator s_magmaAllocator;
     extern CDataAllocator s_magmaFFPAllocator;
     extern CDataAllocator s_felAllocator;
+    extern CDataAllocator s_magmaRetailAllocator;
     extern float s_worldCoordScale;
     extern int32_t s_specularEnabled;
     extern IDatabase<LiquidMaterialRec>* s_liquidMaterialDB;
@@ -401,6 +418,7 @@ namespace Liquid {
     void ExtWaterDepthTexCallback(EGxTexCommand command, uint32_t width, uint32_t height, uint32_t depth, uint32_t mipLevel, void* userArg, uint32_t& texelStrideInBytes, const void*& texels);
     const char* GetShaderSuffix();
     const HoT::Liquid::ModernLiquidType* GetModernType(uint32_t liquidType);
+    CGxShader* CreateBuiltInShader(EGxShTarget target, const char* name, const uint8_t* code, uint32_t size);
     C44Matrix* GetTexScrollMtx(const C2Vector& speed);
     int32_t Initialize(int32_t a1, float a2, int32_t a3, const char* a4, IDatabase<LiquidTypeRec>* liquidTypeDB, IDatabase<LiquidMaterialRec>* liquidMaterialDB);
     void InvalidateProceduralTextures();

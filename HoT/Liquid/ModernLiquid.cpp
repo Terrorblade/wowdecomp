@@ -41,8 +41,15 @@ struct LiquidMaterialRow {
 
 static const uint32_t s_typeStringColumns[2] = { 0, 1 };
 
+// Retail magma reads this volume from xtextures/fx/noise.blob, shipped here as a 128x2048 BLP of its 16 slices.
+static const char* s_magmaNoiseTexture = "XTextures\\fx\\magmanoise.blp";
+
+enum MagmaTextureSlot : uint32_t {
+    MAGMA_TEX_NOISE = 4,
+};
+
 static bool IsRenderedMaterial(uint32_t materialId) {
-    return materialId == MODERN_MATERIAL_FEL;
+    return materialId == MODERN_MATERIAL_FEL || materialId == MODERN_MATERIAL_MAGMA;
 }
 
 static bool TextureExists(const char* name) {
@@ -56,8 +63,12 @@ static bool TextureExists(const char* name) {
     return SFile::FileExists(path) != 0;
 }
 
-// A row whose base layers or normal frames did not ship keeps its classic material rather than drawing nothing.
+// A row whose layers, normal frames or noise volume did not ship keeps its classic material rather than drawing nothing.
 static bool HasRequiredTextures(const ModernLiquidType& type) {
+    if (type.m_materialId == MODERN_MATERIAL_MAGMA) {
+        return TextureExists(type.m_textures[1]) && TextureExists(type.m_textures[2]) && TextureExists(type.m_textures[3]) && TextureExists(type.m_textures[MAGMA_TEX_NOISE]);
+    }
+
     return TextureExists(type.m_textures[0]) && TextureExists(type.m_textures[1]) && TextureExists(type.m_textures[5]);
 }
 
@@ -97,6 +108,13 @@ static std::unordered_map<uint32_t, ModernLiquidType>& Types() {
         }
 
         type.m_materialId = static_cast<uint32_t>(row->m_materialId) & 0xFF;
+
+        // Retail magma samples only its three layers and the noise volume, slot 0's classic lava frames are never read.
+        if (type.m_materialId == MODERN_MATERIAL_MAGMA) {
+            type.m_textures[0] = "";
+            type.m_textures[MAGMA_TEX_NOISE] = s_magmaNoiseTexture;
+            type.m_frameCounts[MAGMA_TEX_NOISE] = 1;
+        }
         type.m_colors[0] = row->m_colors[0];
         type.m_colors[1] = row->m_colors[1];
         memcpy(type.m_floats, row->m_floats, sizeof(type.m_floats));

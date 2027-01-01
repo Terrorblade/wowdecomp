@@ -7,7 +7,10 @@
 namespace HoT::Liquid {
 
 enum ModernMaterial : uint32_t {
+    MODERN_MATERIAL_MAGMA = 2,
     MODERN_MATERIAL_FEL = 13,
+    // Liquid::CMaterialBank slot of a retail material is this plus its id, clear of the classic 1 to 3.
+    MODERN_MATERIAL_SLOT_BASE = 32,
 };
 
 struct ModernLiquidType {

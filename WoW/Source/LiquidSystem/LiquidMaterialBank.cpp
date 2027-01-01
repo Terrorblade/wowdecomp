@@ -32,9 +32,11 @@ void Liquid::ClearMaterials() {
     Liquid::s_magmaAllocator.Clear(".?AVCMaterialMagma@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_magmaFFPAllocator.Clear(".?AVCMaterialMagmaFFP@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_felAllocator.Clear(".?AVCMaterialFel@Liquid@@", SLOG_OBJECT, 1);
+    Liquid::s_magmaRetailAllocator.Clear(".?AVCMaterialMagmaRetail@Liquid@@", SLOG_OBJECT, 1);
 }
 
-// HoT: retail materials only run on the built in vs_3_0 and ps_3_0 shaders, other devices keep the classic material.
+// HoT: retail materials run on the built in vs_3_0 and ps_3_0 bytecode. Direct3D 9 (dxvk on Linux) runs it as is and
+// Metal translates it. The OpenGL device only has ARB programs, so it keeps the classic material like the FFP path.
 const HoT::Liquid::ModernLiquidType* Liquid::GetModernType(uint32_t liquidType) {
     if (!Liquid::s_shadersEnabled || !g_theGxDevicePtr) {
         return nullptr;
@@ -42,7 +44,7 @@ const HoT::Liquid::ModernLiquidType* Liquid::GetModernType(uint32_t liquidType) 
 
     EGxApi api = g_theGxDevicePtr->DeviceApi();
 
-    if (api != GxApi_D3d9 && api != GxApi_D3d9Ex) {
+    if (api != GxApi_D3d9 && api != GxApi_D3d9Ex && api != GxApi_Metal) {
         return nullptr;
     }
 
@@ -82,8 +84,9 @@ Liquid::IMaterial* Liquid::CMaterialBank::GetMaterial(uint32_t liquidType) {
     uint32_t materialId = typeRec->m_materialID;
     const HoT::Liquid::ModernLiquidType* modern = Liquid::GetModernType(liquidType);
 
+    // HoT: retail material ids overlap the classic ones (magma is 2 in both), so retail materials get their own bank slots.
     if (modern) {
-        materialId = modern->m_materialId;
+        materialId = HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + modern->m_materialId;
     } else if (materialId < 1 || materialId > 3) {
         materialId = 1;
     }
@@ -126,8 +129,12 @@ Liquid::IMaterial* Liquid::CMaterialBank::GetMaterial(uint32_t liquidType) {
             }
             break;
 
-        case HoT::Liquid::MODERN_MATERIAL_FEL:
+        case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_FEL:
             material = Liquid::CMaterialFel::Create();
+            break;
+
+        case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_MAGMA:
+            material = Liquid::CMaterialMagmaRetail::Create();
             break;
     }
 

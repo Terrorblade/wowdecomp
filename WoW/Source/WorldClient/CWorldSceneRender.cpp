@@ -31,6 +31,41 @@
 #include "Engine/Source/Tempest/C44Matrix.h"
 #include "Engine/Source/Gxu/Gxu.h"
 
+namespace {
+
+constexpr uint32_t MOGP_INTERIOR = 0x2000;
+
+// HoT: a modern interior group with transition batches (an archway, a tunnel mouth, the underside of a bridge) or an
+// exterior lit group keeps the outside visible in retail. 3.3.5 only shows it through portals, clipped to their screen
+// rect, so the camera inside one of those groups blanked the world beyond in straight edged patches.
+bool ViewerGroupShowsExterior() {
+    CMapObjDef* def = CWorldScene::s_viewerMapObjDef;
+
+    if (!def || !def->m_owner || !def->m_owner->m_modern) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < CWorldScene::s_viewerMapObjGroups.m_count; i++) {
+        CMapObjGroup* group = def->m_owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[i], 0);
+
+        if (!group) {
+            continue;
+        }
+
+        if (group->m_flags & CMapObjGroup::F_EXTERIOR_LIT) {
+            return true;
+        }
+
+        if ((group->m_flags & MOGP_INTERIOR) && group->m_transparencyBatchesCount) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+}
+
 // VERIFY: 78b69e1a manual
 // OFFSET: 0x007D5610
 void CWorldScene::RenderCollisionDebug() {
@@ -130,10 +165,23 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
 
             CWorldScene::s_viewerMapObjDef->RenderWithCallback(&CWorldScene::s_viewerMapObjGroups);
 
+            // The outdoor branch's state, so nothing within 33 yards of the camera is left out by the portal near depth.
+            bool reopened = CWorldScene::frustumPortalView.m_maxViewDepth < 0.0f && ViewerGroupShowsExterior();
+
+            if (reopened) {
+                CRect openRect = { 0.0f, 0.0f, 1.0f, 1.0f };
+                CWorldScene::s_unk_ADF570.m_rect = openRect;
+                CWorldScene::s_unk_ADF570.m_maxViewDepth = 0.0f;
+                CWorldScene::s_unk_ADF570.m_vertCount = 0;
+                CWorldScene::frustumPortalView.m_rect = openRect;
+                CWorldScene::frustumPortalView.m_maxViewDepth = 0.0f;
+                CWorldScene::frustumPortalView.m_vertCount = 0;
+            }
+
             if (CWorldScene::frustumPortalView.m_maxViewDepth < 0.0f) {
                 CWorldScene::sortTable.Clear();
             } else {
-                CWorldScene::s_occlusionNearDepth = CWorldScene::frustumPortalView.m_maxViewDepth + 33.333332f;
+                CWorldScene::s_occlusionNearDepth = reopened ? -10000.0f : CWorldScene::frustumPortalView.m_maxViewDepth + 33.333332f;
                 CWorldScene::CullSortTable(&CWorldScene::frustumPortalView.m_rect);
             }
 

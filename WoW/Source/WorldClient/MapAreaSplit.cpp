@@ -242,6 +242,8 @@ uint32_t InferLiquidVertexFormat(uint32_t span, uint32_t vertexCount) {
     return perVertex ? LIQUID_VERTEX_DEPTH_ONLY : 0xFFFF;
 }
 
+constexpr uint32_t LIQUID_OBJECT_FIRST_ID = 42;
+
 void NormalizeLiquid(uint8_t* data, uint32_t size) {
     SMLiquidChunkDesc* descs = reinterpret_cast<SMLiquidChunkDesc*>(data);
     std::vector<uint32_t> bounds;
@@ -292,6 +294,7 @@ void NormalizeLiquid(uint8_t* data, uint32_t size) {
             SMLiquidInstance& instance = instances[j];
             uint32_t vertexCount = (instance.m_width + 1) * (instance.m_height + 1);
             uint32_t format = instance.m_vertexFormat;
+            uint32_t liquidObject = instance.m_vertexFormat;
 
             if (instance.m_offsetVertexData && instance.m_offsetVertexData < size) {
                 uint32_t span = *std::upper_bound(bounds.begin(), bounds.end(), instance.m_offsetVertexData) - instance.m_offsetVertexData;
@@ -323,6 +326,21 @@ void NormalizeLiquid(uint8_t* data, uint32_t size) {
             if (!g_liquidTypeDB.GetRecord(instance.m_liquidType)) {
                 bool textured = format == LIQUID_VERTEX_HEIGHT_TEXCOORD || format == LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH;
                 instance.m_liquidType = textured ? LIQUID_TYPE_MAGMA : LIQUID_TYPE_WATER;
+            }
+
+            // HoT: retail maps LiquidObject liquids by world position and the stored UVs are only that position rounded to whole
+            // repeats, so the stock 3/256 scale stretched 2217's lava into streaks. Heights lead both layouts, so the instance
+            // becomes height plus depth (depth 0, like the texcoord format reports) and BuildVertices maps it by position.
+            if (liquidObject >= LIQUID_OBJECT_FIRST_ID && instance.m_offsetVertexData) {
+                uint8_t* vertexData = data + instance.m_offsetVertexData;
+
+                if (format == LIQUID_VERTEX_HEIGHT_TEXCOORD) {
+                    memset(vertexData + 4 * vertexCount, 0, vertexCount);
+                    instance.m_vertexFormat = LIQUID_VERTEX_HEIGHT_DEPTH;
+                } else if (format == LIQUID_VERTEX_HEIGHT_TEXCOORD_DEPTH) {
+                    memmove(vertexData + 4 * vertexCount, vertexData + 8 * vertexCount, vertexCount);
+                    instance.m_vertexFormat = LIQUID_VERTEX_HEIGHT_DEPTH;
+                }
             }
         }
     }

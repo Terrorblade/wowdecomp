@@ -35,15 +35,16 @@ namespace {
 
 constexpr uint32_t MOGP_INTERIOR = 0x2000;
 
+bool ViewerIsModern() {
+    CMapObjDef* def = CWorldScene::s_viewerMapObjDef;
+    return def && def->m_owner && def->m_owner->m_modern;
+}
+
 // HoT: a modern interior group with transition batches (an archway, a tunnel mouth, the underside of a bridge) or an
 // exterior lit group keeps the outside visible in retail. 3.3.5 only shows it through portals, clipped to their screen
 // rect, so the camera inside one of those groups blanked the world beyond in straight edged patches.
 bool ViewerGroupShowsExterior() {
     CMapObjDef* def = CWorldScene::s_viewerMapObjDef;
-
-    if (!def || !def->m_owner || !def->m_owner->m_modern) {
-        return false;
-    }
 
     for (uint32_t i = 0; i < CWorldScene::s_viewerMapObjGroups.m_count; i++) {
         CMapObjGroup* group = def->m_owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[i], 0);
@@ -166,9 +167,14 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
             CWorldScene::s_viewerMapObjDef->RenderWithCallback(&CWorldScene::s_viewerMapObjGroups);
 
             // The outdoor branch's state, so nothing within 33 yards of the camera is left out by the portal near depth.
-            bool reopened = CWorldScene::frustumPortalView.m_maxViewDepth < 0.0f && ViewerGroupShowsExterior();
+            // A modern WMO also takes it when a portal reached the exterior: through the portal path the Ny'alotha
+            // temple01 doorway left the sky and the far cavern out below a straight line, while the same view from
+            // outdoors was whole. Walls still hide the outside by depth, and the exterior portal fog quads only mask
+            // the sky outside the portal rects, so they go too.
+            bool reopened = ViewerIsModern() && (CWorldScene::frustumPortalView.m_maxViewDepth >= 0.0f || ViewerGroupShowsExterior());
 
             if (reopened) {
+                CWorldScene::s_exteriorPortalViews.SetCount(0);
                 CRect openRect = { 0.0f, 0.0f, 1.0f, 1.0f };
                 CWorldScene::s_unk_ADF570.m_rect = openRect;
                 CWorldScene::s_unk_ADF570.m_maxViewDepth = 0.0f;

@@ -166,11 +166,11 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
 
             CWorldScene::s_viewerMapObjDef->RenderWithCallback(&CWorldScene::s_viewerMapObjGroups);
 
-            // The outdoor branch's state, so nothing within 33 yards of the camera is left out by the portal near depth.
-            // A modern WMO also takes it when a portal reached the exterior: through the portal path the Ny'alotha
-            // temple01 doorway left the sky and the far cavern out below a straight line, while the same view from
-            // outdoors was whole. Walls still hide the outside by depth, and the exterior portal fog quads only mask
-            // the sky outside the portal rects, so they go too.
+            // A modern WMO draws the exterior unclipped once a portal reaches it, walls still hide it by depth, and the
+            // exterior portal fog quads only mask the sky outside the portal rects, so they go too. Terrain does not write
+            // the skyline clip buffer then: retail leaves terrain inside its WMO walls, and in the Ny'alotha temple01
+            // doorway a buried edge just above the camera lifted the skyline over the whole screen, culling every chunk,
+            // exterior group and horizon area behind it.
             bool reopened = ViewerIsModern() && (CWorldScene::frustumPortalView.m_maxViewDepth >= 0.0f || ViewerGroupShowsExterior());
 
             if (reopened) {
@@ -187,7 +187,7 @@ void CWorldScene::Render(const C3Vector& cameraPos, float time) {
             if (CWorldScene::frustumPortalView.m_maxViewDepth < 0.0f) {
                 CWorldScene::sortTable.Clear();
             } else {
-                CWorldScene::s_occlusionNearDepth = reopened ? -10000.0f : CWorldScene::frustumPortalView.m_maxViewDepth + 33.333332f;
+                CWorldScene::s_occlusionNearDepth = reopened ? FLT_MAX : CWorldScene::frustumPortalView.m_maxViewDepth + 33.333332f;
                 CWorldScene::CullSortTable(&CWorldScene::frustumPortalView.m_rect);
             }
 

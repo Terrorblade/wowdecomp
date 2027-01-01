@@ -216,6 +216,10 @@ int32_t CMap::bActive;
 // STATIC: 0x00CF08F4
 int32_t CMap::bDungeon;
 
+CMapObjDef* CMap::s_viewerExteriorModernDef;
+
+uint32_t CMap::s_viewerExteriorModernGroup;
+
 // STATIC: 0x00CF08F8
 int32_t CMap::s_useSSE;
 
@@ -4298,6 +4302,12 @@ bool CMap::LocateViewerMapObjs(C3Vector& start, C3Vector& end, float dist, CMapO
         }
 
         if (exterior) {
+            // HoT: a modern WMO's exterior group keeps its MFOG in retail, so remember the hit for the fog query.
+            if (!slot) {
+                CMap::s_viewerExteriorModernDef = mapObj->m_modern ? mapObjDef : nullptr;
+                CMap::s_viewerExteriorModernGroup = outGroups[0];
+            }
+
             outDefs[slot] = nullptr;
         }
 

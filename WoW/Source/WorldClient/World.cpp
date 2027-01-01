@@ -2942,6 +2942,7 @@ void CWorldScene::PushPortalView(CPortalView* portalView) {
 // OFFSET: 0x00795D40
 void CWorldScene::LocateViewer3() {
     CWorldScene::s_viewerMapObjDef = nullptr;
+    CMap::s_viewerExteriorModernDef = nullptr;
     CWorldScene::s_viewerMovedMapObjDef = nullptr;
     CWorldScene::s_viewerMapObjGroups.m_count = 0;
     CWorldScene::s_viewerMovedMapObjGroups.m_count = 0;

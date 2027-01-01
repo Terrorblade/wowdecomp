@@ -228,6 +228,9 @@ class CMap {
     static TSGrowableArray<uint32_t> scCollideList;
     static int32_t bActive;
     static int32_t bDungeon;
+    // HoT: the modern WMO exterior group the viewer stands in, kept for its fog (the viewer itself counts as outdoors).
+    static CMapObjDef* s_viewerExteriorModernDef;
+    static uint32_t s_viewerExteriorModernGroup;
     static int32_t s_useSSE;
     static int32_t freeCounts[11];
     static float s_liquidAlphaScale;

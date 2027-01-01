@@ -174,26 +174,64 @@ CMapEntity::CMapEntity() {
 // VERIFY: 515c7062 manual
 // OFFSET: 0x007A1150
 int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t* found, TSGrowableArray<uint32_t>** groups, float* distance) {
-    if (!CWorldScene::s_viewerMapObjDef) {
+    CMapObjDef* viewerDef = CWorldScene::s_viewerMapObjDef;
+    TSGrowableArray<uint32_t>* viewerGroups = &CWorldScene::s_viewerMapObjGroups;
+
+    // HoT: retail applies a WMO's fog in its exterior groups too. 3.3.5 treats a camera in one as outdoors and
+    // fogs it with the zone light, so the 250 yard fog that hides the rest of Ny'alotha's main02 from the open
+    // N'Zoth void was never applied. A modern exterior group counts as fully inside its own fog here.
+    static TSGrowableArray<uint32_t> s_exteriorGroups;
+    bool exterior = false;
+
+    if (!viewerDef && CMap::s_viewerExteriorModernDef) {
+        viewerDef = CMap::s_viewerExteriorModernDef;
+        s_exteriorGroups.SetCount(1);
+        s_exteriorGroups.m_data[0] = CMap::s_viewerExteriorModernGroup;
+        viewerGroups = &s_exteriorGroups;
+        exterior = true;
+    }
+
+    if (!viewerDef) {
         return 0;
     }
 
-    CMapObj* owner = CWorldScene::s_viewerMapObjDef->m_owner;
+    CMapObj* owner = viewerDef->m_owner;
 
     if (!owner || owner->m_fogsCount == 1) {
         return 0;
     }
 
-    C3Vector localPos = CWorldScene::s_activeWorldView * CWorldScene::s_viewerMapObjDef->m_invMat;
-    *found = 0;
+    C3Vector localPos = CWorldScene::s_activeWorldView * viewerDef->m_invMat;
 
-    for (uint32_t i = 0; i < CWorldScene::s_viewerMapObjGroups.m_count; i++) {
-        CMapObjGroup* group = owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[i], 0);
+    // Only inside one of the group's own fog volumes, so an open air modern WMO does not swap the zone fog for its default MFOG.
+    if (exterior) {
+        CMapObjGroup* exteriorGroup = owner->GetGroup(CMap::s_viewerExteriorModernGroup, 0);
+        bool inFog = false;
+
+        for (uint32_t i = 0; exteriorGroup && i < 4; i++) {
+            uint8_t fogIndex = exteriorGroup->m_fogs[i];
+
+            if (fogIndex && fogIndex < owner->m_fogsCount) {
+                const SMOFog& groupFog = owner->m_fogList[fogIndex];
+                C3Vector delta = groupFog.m_position - localPos;
+                inFog |= sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z) < groupFog.m_largerRadius;
+            }
+        }
+
+        if (!inFog) {
+            return 0;
+        }
+    }
+
+    *found = exterior ? 1 : 0;
+
+    for (uint32_t i = 0; !exterior && i < viewerGroups->m_count; i++) {
+        CMapObjGroup* group = owner->GetGroup(viewerGroups->m_data[i], 0);
 
         if (group && !(group->m_flags & CMapObjGroup::F_EXTERIOR_CLASSIFICATION_MASK)) {
             *found = 1;
             // HoT: the distance is in WMO units, a scaled placement scales it back to world units.
-            float portalDistance = owner->DistFromClosestExtPortal(group, localPos, 1) * CWorldScene::s_viewerMapObjDef->GetScale();
+            float portalDistance = owner->DistFromClosestExtPortal(group, localPos, 1) * viewerDef->GetScale();
 
             if (portalDistance < *distance) {
                 *distance = portalDistance;
@@ -202,8 +240,8 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
     }
 
     if (*found) {
-        *mapObjDef = CWorldScene::s_viewerMapObjDef;
-        *groups = &CWorldScene::s_viewerMapObjGroups;
+        *mapObjDef = viewerDef;
+        *groups = viewerGroups;
     } else {
         *distance = 0.0f;
     }
@@ -213,7 +251,7 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
     uint32_t params[2] = { 32, 32 };
     static FogQueue s_fogQueue(params);
 
-    CMapObjGroup* group = CWorldScene::s_viewerMapObjGroups.m_count ? owner->GetGroup(CWorldScene::s_viewerMapObjGroups.m_data[0], 0) : nullptr;
+    CMapObjGroup* group = viewerGroups->m_count ? owner->GetGroup(viewerGroups->m_data[0], 0) : nullptr;
 
     if (group) {
         for (uint32_t i = 0; i < 4; i++) {

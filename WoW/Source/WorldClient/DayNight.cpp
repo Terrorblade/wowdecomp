@@ -35,8 +35,13 @@
 #include "Engine/Source/ShaderEffect/Types.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
+#include "WoW/Source/WorldClient/MapObj.h"
+#include "WoW/Source/WorldClient/MapObjDef.h"
 
 static const float SUNRISE = 0.22916667f;
+
+// HoT: set while the camera fog comes from a modern WMO, whose MFOG ends are kept as authored.
+static bool s_modernWmoFog;
 static const float NOON = 0.5f;
 static const float SUNSET = 0.89583331f;
 static const float MOONRISE = 0.91666669f;
@@ -654,7 +659,9 @@ void DayNight::ApplyFogSettings(const SMOFog::Fog* fog) {
         DayNight::g_dnInfo.m_fogGroup.m_end = end;
     }
 
-    if (s_fogMode == 1) {
+    // HoT: retail fogs a WMO group to its authored end, the stretch to the far clip left Ny'alotha's 250 yard
+    // main02 fog at about 40 percent there, so rooms across the N'Zoth void stayed visible.
+    if (s_fogMode == 1 && !s_modernWmoFog) {
         DayNight::g_dnInfo.m_fogGroup.m_density = DayNight::CalcFogRate(start, end);
         DayNight::g_dnInfo.m_fogGroup.m_end = DayNight::g_dnInfo.m_farClip;
 
@@ -2275,7 +2282,9 @@ void DayNight::UpdateFog() {
         }
 
         if (apply) {
+            s_modernWmoFog = found && mapObjDef && mapObjDef->m_owner && mapObjDef->m_owner->m_modern;
             DayNight::ApplyFogSettings(underwater ? &fog.m_underwaterFog : &fog.m_fog);
+            s_modernWmoFog = false;
 
             if (underwater && liquid && (liquid->m_flags & LIQUID_TYPE_FLAG_NO_INTERIOR_FOG_BLEND)) {
                 info.m_fog.m_end = info.m_fogGroup.m_end;

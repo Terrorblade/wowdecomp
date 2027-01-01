@@ -191,6 +191,14 @@ Unanswered requests are retried a limited number of times. The cache is cleared 
 | `UNIT_LEVEL` | unit | Stock event, also fired when a scaled level is received. It is also fired for target, focus, targettarget and focustarget, so a handler may receive duplicates. |
 | `HOT_PLAYER_ITEM_LEVEL` | itemLevel | The player's own item level was received. |
 
+### Unit owner
+
+| Function | Returns | Description |
+|---|---|---|
+| `UnitOwnerGUID(unitOrGUID)` | string or nil | GUID of whoever the unit fights for. Takes a unit token or a GUID string as the combat log prints it (`"0xF130..."`). It reads the charmer, then the summoner, then the creator, and keeps following up to the top, so a totem's elemental or a pet's own summon gives the player. nil when the unit has no owner or is not known to the client. |
+
+This covers summons the combat log never announces: the client drops `SPELL_SUMMON` for summon spells flagged hidden from the log, and summons made by server scripts or cast through a trap or totem send none at all or name the wrong source. Damage meters call it for a pet or guardian GUID they have no owner for.
+
 ---
 
 ## Cooldown rate

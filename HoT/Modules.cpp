@@ -88,6 +88,7 @@ std::vector<Module*>& Modules() {
         TowerDefence::GetModule(),
         Transmog::GetModule(),
         UnitLevel::GetModule(),
+        UnitOwner::GetModule(),
         Animation::GetModule(),
         PlayerRenderLimit::GetModule(),
         HD::GetModule(),

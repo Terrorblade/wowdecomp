@@ -87,4 +87,12 @@ Module* GetModule();
 
 }
 
+namespace HoT::UnitOwner {
+
+WOWGUID GetTopOwner(WOWGUID guid);
+
+Module* GetModule();
+
+}
+
 #endif

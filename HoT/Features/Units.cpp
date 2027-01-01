@@ -1,5 +1,6 @@
 #include "HoT/Features/Units.h"
 #include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <unordered_map>
 #include <vector>
@@ -1289,6 +1290,96 @@ class UnitLevelModule : public Module {
 
 Module* GetModule() {
     static UnitLevelModule module;
+    return &module;
+}
+
+}
+
+namespace HoT::UnitOwner {
+
+static const uint32_t MAX_OWNER_DEPTH = 4;
+
+static bool ParseGuidString(const char* text, WOWGUID& guid) {
+    if (!text || text[0] != '0' || (text[1] != 'x' && text[1] != 'X')) {
+        return false;
+    }
+
+    char* end = nullptr;
+    guid.m_guid = std::strtoull(text + 2, &end, 16);
+    return end && !*end && guid;
+}
+
+static WOWGUID DirectOwner(const CGUnit_C* unit) {
+    const CGUnitData* data = unit->m_unit;
+
+    if (data->m_unitFieldCharmedby) {
+        return data->m_unitFieldCharmedby;
+    }
+
+    if (data->m_unitFieldSummonedby) {
+        return data->m_unitFieldSummonedby;
+    }
+
+    return data->m_unitFieldCreatedby;
+}
+
+WOWGUID GetTopOwner(WOWGUID guid) {
+    WOWGUID owner = WOWGUID();
+
+    for (uint32_t depth = 0; depth < MAX_OWNER_DEPTH && guid; depth++) {
+        CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(guid, TYPE_UNIT, __FILE__, __LINE__));
+
+        if (!unit) {
+            break;
+        }
+
+        WOWGUID next = DirectOwner(unit);
+
+        if (!next || next == guid) {
+            break;
+        }
+
+        owner = next;
+        guid = next;
+    }
+
+    return owner;
+}
+
+static int32_t Script_UnitOwnerGUID(lua_State* L) {
+    const char* text = lua_tolstring(L, 1, nullptr);
+    WOWGUID guid = WOWGUID();
+
+    if (!ParseGuidString(text, guid)) {
+        guid = GuidFromToken(text);
+    }
+
+    WOWGUID owner = GetTopOwner(guid);
+
+    if (!owner) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    char buffer[24];
+    snprintf(buffer, sizeof(buffer), "0x%016llX", static_cast<unsigned long long>(owner.m_guid));
+    lua_pushstring(L, buffer);
+    return 1;
+}
+
+class UnitOwnerModule : public Module {
+    public:
+    const char* Name() const override {
+        return "UnitOwner";
+    }
+
+    void OnInitializeGlobal() override {
+        Lua::RegisterFunction("UnitOwnerGUID", Script_UnitOwnerGUID);
+    }
+};
+
+Module* GetModule() {
+    static UnitOwnerModule module;
     return &module;
 }
 

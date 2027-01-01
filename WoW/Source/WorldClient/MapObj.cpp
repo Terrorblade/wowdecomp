@@ -1909,6 +1909,8 @@ void CMapObj::InitPtrs() {
     this->m_modern = false;
     this->m_groupFileIds = nullptr;
     this->m_groupFileIdCount = 0;
+    this->m_newLights = nullptr;
+    this->m_newLightCount = 0;
 }
 
 // VERIFY: 692709d1 manual

@@ -4,6 +4,7 @@
 #include "WoW/Common/AaBsp.h"
 #include "Engine/Source/Storm/H/storm.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
@@ -79,6 +80,10 @@ enum ROOT_CHUNK : uint32_t {
     ROOT_MFOG,
     ROOT_MCVP,
     ROOT_GFID,
+    ROOT_MNLD,
+    ROOT_MDDI,
+    ROOT_MAVG,
+    ROOT_MAVD,
     NUM_ROOT_CHUNKS,
 };
 
@@ -87,6 +92,7 @@ constexpr uint32_t s_rootTokens[NUM_ROOT_CHUNKS] = {
     WmoTag("MOSB"), WmoTag("MOSI"), WmoTag("MOPV"), WmoTag("MOPT"), WmoTag("MOPR"),
     WmoTag("MOVV"), WmoTag("MOVB"), WmoTag("MOLT"), WmoTag("MODS"), WmoTag("MODN"),
     WmoTag("MODI"), WmoTag("MODD"), WmoTag("MFOG"), WmoTag("MCVP"), WmoTag("GFID"),
+    WmoTag("MNLD"), WmoTag("MDDI"), WmoTag("MAVG"), WmoTag("MAVD"),
 };
 
 constexpr uint32_t s_groupTokens[SMOGroupChunks::NUM_CHUNKS] = {
@@ -98,6 +104,15 @@ constexpr uint32_t s_groupTokens[SMOGroupChunks::NUM_CHUNKS] = {
 
 constexpr uint8_t MOBA_LARGE_MATERIAL = 0x2;
 constexpr uint32_t GROUP_HEADER_OFFSET = 20;
+constexpr uint32_t MNLD_RECORD_SIZE = 0xB8;
+constexpr uint32_t MNLD_TYPE_POINT = 0;
+constexpr uint32_t MNLD_ANIMATE_OUTER_COLOR = 0x1;
+constexpr uint32_t AMBIENT_VOLUME_SIZE = 0x30;
+constexpr uint32_t AMBIENT_VOLUME_COLOR = 0x14;
+constexpr uint32_t AMBIENT_VOLUME_DOODAD_SET = 0x24;
+constexpr uint32_t MODD_KEEP_AMBIENT = 0x08000000;
+constexpr uint32_t MODD_ADD_AMBIENT = 0x10000000;
+constexpr uint32_t MODD_NO_DIRECT = 0x80000000;
 
 char s_emptyName[1] = { 0 };
 SMOHeader s_emptyHeader = {};
@@ -196,6 +211,263 @@ void NormalizeColorVertexAlpha(CMapObjGroup* group) {
 
     for (uint32_t i = firstExterior; i < static_cast<uint32_t>(group->m_colorVertexListSize); i++) {
         group->m_colorVertexList[i].a = alpha;
+    }
+}
+
+struct BakedLight {
+    C3Vector m_position;
+    float m_attenStart;
+    float m_attenEnd;
+    float m_blendEnd;
+    float m_inner[3];
+    float m_outer[3];
+};
+
+float ReadRecordFloat(const uint8_t* record, uint32_t offset) {
+    float value;
+    memcpy(&value, record + offset, sizeof(value));
+    return value;
+}
+
+uint32_t ReadRecordU32(const uint8_t* record, uint32_t offset) {
+    uint32_t value;
+    memcpy(&value, record + offset, sizeof(value));
+    return value;
+}
+
+void ReadLightColor(const uint8_t* bgra, float intensity, float out[3]) {
+    out[0] = bgra[2] / 255.0f * intensity;
+    out[1] = bgra[1] / 255.0f * intensity;
+    out[2] = bgra[0] / 255.0f * intensity;
+}
+
+float BoxDistanceSquared(const CAaBox& box, const C3Vector& point) {
+    float dx = point.x < box.b.x ? box.b.x - point.x : (point.x > box.t.x ? point.x - box.t.x : 0.0f);
+    float dy = point.y < box.b.y ? box.b.y - point.y : (point.y > box.t.y ? point.y - box.t.y : 0.0f);
+    float dz = point.z < box.b.z ? box.b.z - point.z : (point.z > box.t.z ? point.z - box.t.z : 0.0f);
+    return dx * dx + dy * dy + dz * dz;
+}
+
+// HoT: retail lights these roots with MNLD point lights at runtime and bakes little into MOCV or the doodad colors.
+// The lights are baked in here the way the retail shader adds them, sqrt(C * C + light), on top of the stock lighting.
+std::vector<BakedLight> CollectNewLights(const CMapObj* mapObj, const CAaBox* bounds) {
+    std::vector<BakedLight> lights;
+
+    for (uint32_t i = 0; i < mapObj->m_newLightCount; i++) {
+        const uint8_t* record = mapObj->m_newLights + i * MNLD_RECORD_SIZE;
+
+        if (ReadRecordU32(record, 0x00) != MNLD_TYPE_POINT) {
+            continue;
+        }
+
+        bool gradient = (ReadRecordU32(record, 0x08) & MNLD_ANIMATE_OUTER_COLOR) != 0;
+        float intensity = ReadRecordFloat(record, 0x34);
+        BakedLight light;
+        light.m_position = C3Vector(ReadRecordFloat(record, 0x14), ReadRecordFloat(record, 0x18), ReadRecordFloat(record, 0x1C));
+        light.m_attenEnd = ReadRecordFloat(record, 0x30);
+        light.m_attenStart = gradient ? ReadRecordFloat(record, 0x3C) : ReadRecordFloat(record, 0x2C);
+        light.m_blendEnd = gradient ? ReadRecordFloat(record, 0x40) : light.m_attenEnd;
+        ReadLightColor(record + 0x10, intensity, light.m_inner);
+        ReadLightColor(gradient ? record + 0x38 : record + 0x10, intensity, light.m_outer);
+
+        if (!(light.m_attenEnd > 0.0f) || !std::isfinite(light.m_attenEnd) || !std::isfinite(intensity)) {
+            continue;
+        }
+
+        if (bounds && BoxDistanceSquared(*bounds, light.m_position) >= light.m_attenEnd * light.m_attenEnd) {
+            continue;
+        }
+
+        lights.push_back(light);
+    }
+
+    return lights;
+}
+
+// Without a normal the point is lit from every side at the average hemisphere facing.
+bool GatherNewLights(const std::vector<BakedLight>& lights, const C3Vector& position, const C3Vector* normal, float sum[3]) {
+    sum[0] = 0.0f;
+    sum[1] = 0.0f;
+    sum[2] = 0.0f;
+
+    for (const BakedLight& light : lights) {
+        float dx = light.m_position.x - position.x;
+        float dy = light.m_position.y - position.y;
+        float dz = light.m_position.z - position.z;
+        float distanceSquared = dx * dx + dy * dy + dz * dz;
+
+        if (distanceSquared >= light.m_attenEnd * light.m_attenEnd || distanceSquared <= 0.0f) {
+            continue;
+        }
+
+        float distance = std::sqrt(distanceSquared);
+        float facing = normal ? (dx * normal->x + dy * normal->y + dz * normal->z) / distance : 0.5f;
+
+        if (facing <= 0.0f) {
+            continue;
+        }
+
+        float span = light.m_attenEnd - light.m_attenStart;
+        float attenuation = span > 0.0f ? 1.0f - std::clamp((distance - light.m_attenStart) / span, 0.0f, 1.0f) : (distance <= light.m_attenStart ? 1.0f : 0.0f);
+        float blendSpan = light.m_attenStart - light.m_blendEnd;
+        float blend = blendSpan != 0.0f ? std::clamp((distance - light.m_blendEnd) / blendSpan, 0.0f, 1.0f) : (distance <= light.m_attenStart ? 1.0f : 0.0f);
+        blend = blend * blend * (3.0f - 2.0f * blend);
+
+        for (uint32_t c = 0; c < 3; c++) {
+            float lit = attenuation * (light.m_outer[c] + (light.m_inner[c] - light.m_outer[c]) * blend);
+            sum[c] += lit * lit * facing;
+        }
+    }
+
+    return sum[0] > 0.0f || sum[1] > 0.0f || sum[2] > 0.0f;
+}
+
+void BakeNewLights(CMapObjGroup* group) {
+    CMapObj* parent = group->m_parent;
+    uint32_t vertexCount = static_cast<uint32_t>(group->m_vertexListCount);
+    vertexCount = std::min(vertexCount, static_cast<uint32_t>(group->m_colorVertexListSize));
+    vertexCount = std::min(vertexCount, static_cast<uint32_t>(group->m_normalListCount));
+
+    if (!parent->m_newLightCount || !group->m_colorVertexList || !group->m_normalList || !vertexCount) {
+        return;
+    }
+
+    std::vector<BakedLight> lights = CollectNewLights(parent, &group->m_bbox);
+
+    if (lights.empty()) {
+        return;
+    }
+
+    std::vector<uint8_t> unlit(vertexCount, 0);
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(group->m_batchListCount); i++) {
+        const SMOBatch& batch = group->m_batchList[i];
+
+        if (!(parent->m_materialList[batch.m_texture].m_flags & SMOMaterial::F_UNLIT)) {
+            continue;
+        }
+
+        for (uint32_t v = batch.m_vertexStart; v <= batch.m_vertexEnd && v < vertexCount; v++) {
+            unlit[v] = 1;
+        }
+    }
+
+    uint32_t ambient = parent->m_header->m_ambColor;
+    float ambientColor[3] = { ((ambient >> 16) & 0xFF) / 255.0f, ((ambient >> 8) & 0xFF) / 255.0f, (ambient & 0xFF) / 255.0f };
+
+    for (uint32_t v = 0; v < vertexCount; v++) {
+        float sum[3];
+
+        if (unlit[v] || !GatherNewLights(lights, group->m_vertexList[v], &group->m_normalList[v], sum)) {
+            continue;
+        }
+
+        CImVector& color = group->m_colorVertexList[v];
+        uint8_t* channels[3] = { &color.r, &color.g, &color.b };
+
+        // The client draws 2 * MOCV plus the light, so half the retail increase goes into the byte.
+        for (uint32_t c = 0; c < 3; c++) {
+            float base = *channels[c] / 255.0f;
+            float current = ambientColor[c] + 2.0f * base;
+            float target = std::sqrt(current * current + sum[c]);
+            float value = base + (target - current) * 0.5f;
+            *channels[c] = static_cast<uint8_t>(std::min(255.0f, value * 255.0f + 0.5f));
+        }
+    }
+}
+
+// Retail takes the interior ambient from the first ambient volume of the default doodad set, then MAVD, then MOHD.
+CImVector ModernInteriorAmbient(const CMapObj* mapObj, const uint8_t* globals, uint32_t globalsSize, const uint8_t* volumes, uint32_t volumesSize) {
+    const uint8_t* pick = nullptr;
+
+    for (uint32_t i = 0; globals && i < globalsSize / AMBIENT_VOLUME_SIZE; i++) {
+        const uint8_t* record = globals + i * AMBIENT_VOLUME_SIZE;
+        uint16_t doodadSet;
+        memcpy(&doodadSet, record + AMBIENT_VOLUME_DOODAD_SET, sizeof(doodadSet));
+
+        if (!pick || doodadSet == 0) {
+            pick = record;
+        }
+
+        if (doodadSet == 0) {
+            break;
+        }
+    }
+
+    if (!pick && volumes && volumesSize >= AMBIENT_VOLUME_SIZE) {
+        pick = volumes;
+    }
+
+    CImVector color;
+
+    if (pick) {
+        memcpy(&color, pick + AMBIENT_VOLUME_COLOR, sizeof(color));
+    } else {
+        uint32_t ambient = mapObj->m_header->m_ambColor;
+        memcpy(&color, &ambient, sizeof(color));
+    }
+
+    return color;
+}
+
+// HoT: a modern doodad with flag 0x10 is lit by the WMO ambient plus its MODD color scaled by MDDI, where 3.3.5 uses the
+// MODD color alone and draws the many black ones pure black. The sum is written back so AdjustLightmap applies retail's
+// 0x70 direct floor and 0x60 ambient cap to it, then the MNLD lights near the doodad go on top.
+void PrepareModernDoodadColors(CMapObj* mapObj, CImVector ambient, const float* intensities, uint32_t intensityCount) {
+    if (!mapObj->m_doodadDefList || mapObj->m_doodadDefCount <= 0) {
+        return;
+    }
+
+    std::vector<BakedLight> lights = CollectNewLights(mapObj, nullptr);
+    float ambientColor[3] = { ambient.r / 255.0f, ambient.g / 255.0f, ambient.b / 255.0f };
+
+    for (int32_t i = 0; i < mapObj->m_doodadDefCount; i++) {
+        SMODoodadDef& def = mapObj->m_doodadDefList[i];
+        uint8_t* channels[3] = { &def.m_color.r, &def.m_color.g, &def.m_color.b };
+        float color[3] = { *channels[0] / 255.0f, *channels[1] / 255.0f, *channels[2] / 255.0f };
+        bool changed = false;
+
+        if ((def.m_flags & MODD_ADD_AMBIENT) && !(def.m_flags & MODD_KEEP_AMBIENT)) {
+            float scale = 0.0f;
+
+            if (!(def.m_flags & MODD_NO_DIRECT)) {
+                float intensity = static_cast<uint32_t>(i) < intensityCount ? intensities[i] : 1.0f;
+                scale = std::isfinite(intensity) ? std::max(intensity, 1.0f) : 1.0f;
+            }
+
+            float brightest = 0.0f;
+
+            for (uint32_t c = 0; c < 3; c++) {
+                color[c] = ambientColor[c] + color[c] * scale;
+                brightest = std::max(brightest, color[c]);
+            }
+
+            if (brightest > 1.0f) {
+                for (float& channel : color) {
+                    channel /= brightest;
+                }
+            }
+
+            changed = true;
+        }
+
+        float sum[3];
+
+        if (GatherNewLights(lights, def.m_position, nullptr, sum)) {
+            for (uint32_t c = 0; c < 3; c++) {
+                color[c] = std::sqrt(color[c] * color[c] + sum[c]);
+            }
+
+            changed = true;
+        }
+
+        if (!changed) {
+            continue;
+        }
+
+        for (uint32_t c = 0; c < 3; c++) {
+            *channels[c] = static_cast<uint8_t>(std::min(255.0f, color[c] * 255.0f + 0.5f));
+        }
     }
 }
 
@@ -460,6 +732,9 @@ void CMapObj::Load() {
     this->m_lightList = reinterpret_cast<SMOLight*>(chunk(ROOT_MOLT));
     this->m_ligtsCount = static_cast<int32_t>(sizes[ROOT_MOLT] / sizeof(SMOLight));
 
+    this->m_newLights = this->m_modern ? chunk(ROOT_MNLD) : nullptr;
+    this->m_newLightCount = this->m_newLights ? sizes[ROOT_MNLD] / MNLD_RECORD_SIZE : 0;
+
     this->m_doodadSetList = reinterpret_cast<SMODoodadSet*>(chunk(ROOT_MODS));
     this->m_doodadSetCount = sizes[ROOT_MODS] / sizeof(SMODoodadSet);
 
@@ -473,6 +748,12 @@ void CMapObj::Load() {
 
     this->m_doodadDefList = reinterpret_cast<SMODoodadDef*>(chunk(ROOT_MODD));
     this->m_doodadDefCount = this->m_doodadNameList ? static_cast<int32_t>(sizes[ROOT_MODD] / sizeof(SMODoodadDef)) : 0;
+
+    if (this->m_modern) {
+        CImVector ambient = ModernInteriorAmbient(this, chunk(ROOT_MAVG), sizes[ROOT_MAVG], chunk(ROOT_MAVD), sizes[ROOT_MAVD]);
+        const float* intensities = reinterpret_cast<const float*>(chunk(ROOT_MDDI));
+        PrepareModernDoodadColors(this, ambient, intensities, intensities ? sizes[ROOT_MDDI] / sizeof(float) : 0);
+    }
 
     this->m_fogList = reinterpret_cast<SMOFog*>(chunk(ROOT_MFOG));
     this->m_fogsCount = static_cast<int32_t>(sizes[ROOT_MFOG] / sizeof(SMOFog));
@@ -657,6 +938,10 @@ void CMapObjGroup::CreateOptionalDataPointers(const SMOGroupChunks& chunks) {
             this->FixColorVertexAlpha();
         } else if (parent->m_modern) {
             NormalizeColorVertexAlpha(this);
+        }
+
+        if (parent->m_modern) {
+            BakeNewLights(this);
         }
     }
 

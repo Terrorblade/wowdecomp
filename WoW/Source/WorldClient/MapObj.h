@@ -203,6 +203,9 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
     bool m_modern;
     uint32_t* m_groupFileIds;
     uint32_t m_groupFileIdCount;
+    // HoT: retail point lights (MNLD), baked into the group vertex colors and doodad colors as the root loads.
+    const uint8_t* m_newLights;
+    uint32_t m_newLightCount;
 
     CMapObj();
     ~CMapObj();

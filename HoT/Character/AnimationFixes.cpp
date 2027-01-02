@@ -429,6 +429,10 @@ static bool ShouldRouteToTorso(CGUnit_C* unit, int32_t animId) {
     return unit && IsMovingLowerBody(unit) && IsChanneling(unit) && IsChannelCast(animId) && unit->m_torsoKeyBone != -1;
 }
 
+bool MovesLowerBody(const CGUnit_C* unit) {
+    return IsMovingLowerBody(unit);
+}
+
 bool RouteChannelToTorso(CGUnit_C* unit, uint32_t animId) {
     return ShouldRouteToTorso(unit, static_cast<int32_t>(animId));
 }

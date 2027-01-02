@@ -222,7 +222,7 @@ bool RetailSpellVisualMissileRec::Read(SFileImpl* file, const char* stringBuffer
 }
 
 const char* RetailAnimKitRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKit.dbc";
+    return "DBFilesClient\\RetailAnimKit.dbc";
 }
 
 bool RetailAnimKitRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -230,7 +230,7 @@ bool RetailAnimKitRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailAnimKitSegmentRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitSegment.dbc";
+    return "DBFilesClient\\RetailAnimKitSegment.dbc";
 }
 
 bool RetailAnimKitSegmentRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -238,7 +238,7 @@ bool RetailAnimKitSegmentRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailAnimKitConfigRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitConfig.dbc";
+    return "DBFilesClient\\RetailAnimKitConfig.dbc";
 }
 
 bool RetailAnimKitConfigRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -246,7 +246,7 @@ bool RetailAnimKitConfigRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailAnimKitConfigBoneSetRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitConfigBoneSet.dbc";
+    return "DBFilesClient\\RetailAnimKitConfigBoneSet.dbc";
 }
 
 bool RetailAnimKitConfigBoneSetRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -254,7 +254,7 @@ bool RetailAnimKitConfigBoneSetRec::Read(SFileImpl* file, const char* stringBuff
 }
 
 const char* RetailAnimKitBoneSetRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitBoneSet.dbc";
+    return "DBFilesClient\\RetailAnimKitBoneSet.dbc";
 }
 
 bool RetailAnimKitBoneSetRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -276,7 +276,7 @@ bool RetailAnimKitBoneSetRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailAnimKitBoneSetAliasRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitBoneSetAlias.dbc";
+    return "DBFilesClient\\RetailAnimKitBoneSetAlias.dbc";
 }
 
 bool RetailAnimKitBoneSetAliasRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -284,7 +284,7 @@ bool RetailAnimKitBoneSetAliasRec::Read(SFileImpl* file, const char* stringBuffe
 }
 
 const char* RetailAnimKitPriorityRec::GetFilename() {
-    return "DBFilesClient\RetailAnimKitPriority.dbc";
+    return "DBFilesClient\\RetailAnimKitPriority.dbc";
 }
 
 bool RetailAnimKitPriorityRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -292,7 +292,7 @@ bool RetailAnimKitPriorityRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailGlobalCurveRec::GetFilename() {
-    return "DBFilesClient\RetailGlobalCurve.dbc";
+    return "DBFilesClient\\RetailGlobalCurve.dbc";
 }
 
 bool RetailGlobalCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -300,7 +300,7 @@ bool RetailGlobalCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailCurveRec::GetFilename() {
-    return "DBFilesClient\RetailCurve.dbc";
+    return "DBFilesClient\\RetailCurve.dbc";
 }
 
 bool RetailCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
@@ -308,7 +308,7 @@ bool RetailCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
 }
 
 const char* RetailCurvePointRec::GetFilename() {
-    return "DBFilesClient\RetailCurvePoint.dbc";
+    return "DBFilesClient\\RetailCurvePoint.dbc";
 }
 
 bool RetailCurvePointRec::Read(SFileImpl* file, const char* stringBuffer) {

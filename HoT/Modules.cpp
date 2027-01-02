@@ -1,3 +1,4 @@
+#include "HoT/Animation/AnimKit.h"
 #include "HoT/Character/AnimationFixes.h"
 #include "HoT/Character/HD/HDCharacters.h"
 #include "HoT/Character/PlayerRenderLimit.h"
@@ -52,6 +53,7 @@ std::vector<Module*>& Modules() {
         Editor::GetModule(),
         MSDF::GetModule(),
         Models::GetModule(),
+        AnimKit::GetModule(),
         Builtins::GetModule(),
         Dev::GetModule(),
         Profiler::GetModule(),

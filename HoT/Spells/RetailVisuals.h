@@ -64,6 +64,12 @@ uint32_t NewSeed();
 // Returns true when the effect belongs to a retail attach and its sequences were set up.
 bool OnEffectModelLoaded(CEffect* effect, CM2Model* model);
 
+// Frees the AnimKit state of an effect, called from the CEffect destructor.
+void OnEffectDestroyed(CEffect* effect);
+
+// Retail attach flag 0x2: a model synced to its owner's pose does not play the $HIT wound animation.
+bool SkipsWoundAnim(const SpellVisualKitModelAttachRec* attach);
+
 // Missiles made while a scope is open belong to that cast.
 class CastScope {
     public:

@@ -37,6 +37,9 @@ float MountSequenceSpeed(CGUnit_C* unit, uint32_t requestedAnim, uint32_t resolv
 // The animation to play when flying stops, -1 when the unit goes straight back to its ground animations.
 int32_t FlightLandAnim(CGUnit_C* unit);
 
+// True while the unit's movement flags animate its legs (walking, running, falling or swimming).
+bool MovesLowerBody(const CGUnit_C* unit);
+
 // True when ProcessAnimationEvent should play this animation on the torso bone.
 bool RouteChannelToTorso(CGUnit_C* unit, uint32_t animId);
 

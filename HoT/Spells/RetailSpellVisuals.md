@@ -17,7 +17,7 @@ These columns point into our own stock tables, so the import has to translate th
 | `MissileMotionID` | our `SpellMissileMotion.dbc` |
 | `SpellID` in RetailSpellXSpellVisual | our `Spell.dbc` |
 
-Animation IDs are used as they are. IDs above 505 only play on models that carry that sequence (modern M2s do), other models fall back through AnimationData. AnimKit IDs and Positioner IDs are kept but not used yet, write them as they are.
+Animation IDs are used as they are. IDs above 505 only play on models that carry that sequence (modern M2s do), other models fall back through AnimationData. AnimKit IDs are retail ids into the RetailAnimKit tables below, write them as they are. Positioner IDs are kept but not used yet.
 
 ## RetailSpellXSpellVisual.dbc
 
@@ -118,8 +118,8 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 | 19 | StartAnimID | -1 for none |
 | 20 | AnimID | -1 for none |
 | 21 | EndAnimID | -1 for none |
-| 22 | AnimKitID | |
-| 23 | Flags | 0x8: on an area trigger the model is sized like retail AreaTriggerComputeScale, shape radius divided by the effect's AreaEffectSize (retail EffectRadius) or else the model's bounding radius, then times Scale, and the effect name min and max do not clamp it. 0x1: the loop anim keeps the variation the start anim played. 0x80: the start anim plays variation 0, sped up or slowed so it ends when the row's end event fires (cast end, channel end, or an end that already fired). When the end is not known yet it plays at normal speed, retail divides by a garbage span there. 0x400: the scale is RetailGlobalCurve type 26 evaluated at the spell's first effect radius (following TRIGGER_MISSILE 32 and 148 into the triggered spell, 10 deep at most), replacing Scale and ScaleVariation when it is not 0. Other flags are not read yet |
+| 22 | AnimKitID | the kit drives the effect model instead of the start, loop and end anims. When the effect ends the kit's OneShotStopAnimKitID plays out first |
+| 23 | Flags | 0x8: on an area trigger the model is sized like retail AreaTriggerComputeScale, shape radius divided by the effect's AreaEffectSize (retail EffectRadius) or else the model's bounding radius, then times Scale, and the effect name min and max do not clamp it. 0x1: the loop anim keeps the variation the start anim played. 0x80: the start anim plays variation 0, sped up or slowed so it ends when the row's end event fires (cast end, channel end, or an end that already fired). When the end is not known yet it plays at normal speed, retail divides by a garbage span there. 0x2: the model copies its owner unit's pose every frame (retail AnimKitManagerSyncModel), plays no anims of its own and skips the $HIT wound animation. 0x20: the model hides when its AnimKit finishes. 0x400: the scale is RetailGlobalCurve type 26 evaluated at the spell's first effect radius (following TRIGGER_MISSILE 32 and 148 into the triggered spell, 10 deep at most), replacing Scale and ScaleVariation when it is not 0. Other flags are not read yet |
 | 24 | StartDelay | float, seconds |
 | 25 | StartDelayVariation | float, seconds (retail column Field_9_0_1_33978_021) |
 
@@ -130,7 +130,7 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 | 0 | ID | |
 | 1 | InitialAnimID | -1 for none |
 | 2 | LoopAnimID | -1 for none |
-| 3 | AnimKitID | |
+| 3 | AnimKitID | when set the kit plays on the unit and InitialAnimID and LoopAnimID are ignored, like retail CUnitDisplay. Bones the kit holds skip the stock unit animation calls, except that the full body set gives way to walking, running, falling and swimming |
 
 ## RetailSpellVisualMissile.dbc
 
@@ -157,3 +157,7 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 ## RetailGlobalCurve.dbc, RetailCurve.dbc, RetailCurvePoint.dbc
 
 Retail GlobalCurve, Curve and CurvePoint copied as they are, read by `HoT/DB/ParameterCurve` (a port of retail ParameterCurve_C). GlobalCurve is ID, CurveID, Type, Subtype. Curve is ID, Type, Flags. CurvePoint is ID, PosX, PosY, PosPreSquishX, PosPreSquishY, CurveID, OrderIndex. Curve Type 0 is linear, 1 cosine (catmull from 4 points), 2 bezier, 3 linear, 4 always 0, 5 step. Only GlobalCurve type 26 (area warning model scale, for attach flag 0x400) is read so far.
+
+## RetailAnimKit tables
+
+RetailAnimKit, RetailAnimKitSegment, RetailAnimKitConfig, RetailAnimKitConfigBoneSet, RetailAnimKitBoneSet, RetailAnimKitBoneSetAlias and RetailAnimKitPriority are the retail tables of the same names copied as they are, with the retail column order. `HoT/Animation/AnimKit` is a port of the retail AnimKit engine that plays them on a CM2Model, `HoT/Animation/UnitAnimKits` keeps one manager per unit. Retail animation replacement sets do not exist in 3.3.5, so segments never swap their anim through one. LowDefAnimKitID is not read.

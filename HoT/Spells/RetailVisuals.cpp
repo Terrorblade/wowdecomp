@@ -7,6 +7,8 @@
 #include <unordered_set>
 #include <vector>
 #include "HoT/Spells/RetailVisuals.h"
+#include "HoT/Animation/AnimKit.h"
+#include "HoT/Animation/UnitAnimKits.h"
 #include "HoT/Core/Log.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/DB/Custom.h"
@@ -94,7 +96,9 @@ static const uint32_t KIT_FLAG_LOOP_STAND = 0x20;
 static const uint32_t KIT_FLAG1_HIDE_TARGET_MINE = 0x1;
 static const uint32_t KIT_FLAG1_USE_DESTINATION = 0x4;
 static const uint32_t ATTACH_FLAG_KEEP_VARIATION = 0x1;
+static const uint32_t ATTACH_FLAG_SYNC_TO_OWNER = 0x2;
 static const uint32_t ATTACH_FLAG_SCALE_TO_AREA_TRIGGER = 0x8;
+static const uint32_t ATTACH_FLAG_HIDE_WHEN_KIT_ENDS = 0x20;
 static const uint32_t ATTACH_FLAG_STRETCH_TO_END = 0x80;
 static const uint32_t ATTACH_FLAG_AREA_WARNING_SCALE = 0x400;
 static const float SPELL_MOD_EPSILON = 2.3841858e-7f;
@@ -126,6 +130,7 @@ struct KitEntry {
     RetailSpellVisualKitRec m_row;
     std::vector<uint32_t> m_subs;
     bool m_hasAnim;
+    int32_t m_animKitID;
 };
 
 struct MissileEntry {
@@ -173,6 +178,7 @@ struct Play {
     bool m_stopped;
     bool m_follow;
     std::vector<SubState> m_subs;
+    AnimKit::AnimKitHandle m_animKit;
 };
 
 struct Impact {
@@ -302,6 +308,7 @@ static void BuildKits(Data* data) {
         KitEntry& kit = data->m_kits[rec->m_id];
         kit.m_row = *rec;
         kit.m_hasAnim = false;
+        kit.m_animKitID = 0;
 
         uint32_t primary = AddSubKit(data, 0.0f, 0.0f);
         kit.m_subs.push_back(primary);
@@ -369,7 +376,13 @@ static void BuildKits(Data* data) {
                 case KIT_EFFECT_ANIM: {
                     const RetailSpellVisualAnimRec* anim = g_retailSpellVisualAnimDB.GetRecord(effect->m_effect);
 
-                    if (!anim || primaryAnim) {
+                    if (!anim || primaryAnim || kit.m_animKitID) {
+                        break;
+                    }
+
+                    // CUnitDisplay plays the AnimKit instead of the two animation ids when the row has one.
+                    if (anim->m_animKitID > 0) {
+                        kit.m_animKitID = anim->m_animKitID;
                         break;
                     }
 
@@ -468,7 +481,7 @@ static void BuildVisuals(Data* data, const std::unordered_map<int32_t, std::vect
         visual->second.m_events.push_back(*rec);
         auto kit = data->m_kits.find(rec->m_spellVisualKitID);
 
-        if (rec->m_startEvent == EVENT_CAST && rec->m_targetType == TARGET_CASTER && kit != data->m_kits.end() && kit->second.m_hasAnim) {
+        if (rec->m_startEvent == EVENT_CAST && rec->m_targetType == TARGET_CASTER && kit != data->m_kits.end() && (kit->second.m_hasAnim || kit->second.m_animKitID)) {
             visual->second.m_castAnim = true;
         }
     }
@@ -811,8 +824,24 @@ static void StartPlay(Play& play, uint32_t now) {
 
 static void StopEffect(CEffect* effect);
 
+static void StartUnitKit(Play& play) {
+    if (play.m_kit->m_animKitID <= 0 || play.m_atPosition) {
+        return;
+    }
+
+    CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(play.m_owner, TYPE_UNIT, __FILE__, __LINE__));
+
+    if (unit) {
+        play.m_animKit = AnimKit::UnitPlayAnimKit(unit, play.m_kit->m_animKitID, static_cast<int32_t>(play.m_instance), !play.m_persistent);
+    }
+}
+
 static void StopPlay(Play& play) {
     play.m_stopped = true;
+
+    if (play.m_animKit.m_instID) {
+        AnimKit::UnitStopAnimKit(play.m_owner.m_guid, play.m_animKit);
+    }
     CGObject_C* object = ClntObjMgrObjectPtr(play.m_owner, TYPE_OBJECT, __FILE__, __LINE__);
 
     if (!object) {
@@ -972,6 +1001,10 @@ static void Update() {
                 if (!play.m_subs[s].m_played && !play.m_stopped && Reached(now, play.m_subs[s].m_at)) {
                     play.m_subs[s].m_played = true;
                     PlaySub(context, context.m_plays[i], s_data->m_subKits[play.m_kit->m_subs[s]]);
+
+                    if (s == 0) {
+                        StartUnitKit(context.m_plays[i]);
+                    }
                 }
             }
 
@@ -1228,6 +1261,167 @@ uint32_t NewSeed() {
 
 static void PlaySequence(CEffect* effect, uint32_t phase, uint32_t sequence, uint32_t variation = 0xFFFFFFFF, float speed = 1.0f);
 
+struct EffectKit {
+    AnimKit::CAnimKitManager* m_manager;
+    AnimKit::AnimKitHandle m_handle;
+    bool m_stopping;
+};
+
+static std::unordered_map<CEffect*, EffectKit> s_effectKits;
+static std::unordered_map<CEffect*, bool> s_syncedEffects;
+static std::unordered_set<CEffect*> s_finishedEffects;
+
+static void HideModel(CM2Model* model) {
+    if (model->m_attachParent) {
+        model->m_fFlags &= ~(0x80u | M2_ATTACHED_PARTICLES_ENABLED);
+    } else {
+        model->m_fFlags &= ~(static_cast<uint32_t>(M2_DRAW_ENABLED) | M2_PARTICLES_ENABLED);
+    }
+}
+
+// ObjectAttachedModelAnimKitFinished. A one shot or stopping effect is done, otherwise flag 0x20 hides the
+// model. Retail keeps it when the effect name dissolves, 3.3.5 effect names have no dissolve.
+static void EffectKitFinished(AnimKit::CAnimKitInst** inst, void* data) {
+    (void)inst;
+    CEffect* effect = reinterpret_cast<CEffect*>(static_cast<uintptr_t>(static_cast<const uint64_t*>(data)[0]));
+    auto found = s_effectKits.find(effect);
+
+    if (found == s_effectKits.end()) {
+        return;
+    }
+
+    found->second.m_handle = AnimKit::AnimKitHandle();
+    const AttachEntry* entry = AsEntry(effect->m_attachRec);
+
+    if (found->second.m_stopping || (effect->m_flags & CEffect::EFFECT_CALLBACK_LIFETIME)) {
+        s_finishedEffects.insert(effect);
+    } else if (entry && (entry->m_row.m_flags & ATTACH_FLAG_HIDE_WHEN_KIT_ENDS) && effect->m_model) {
+        HideModel(effect->m_model);
+    }
+}
+
+// ObjectAttachedModelInitAnimKitManager and PlayAnimKit: the attach AnimKit drives the effect model.
+static bool StartEffectKit(CEffect* effect, const AttachEntry* entry, CM2Model* model) {
+    if (entry->m_row.m_animKitID <= 0) {
+        return false;
+    }
+
+    if (s_effectKits.count(effect)) {
+        return true;
+    }
+
+    AnimKit::CAnimKitManager* manager = AnimKit::AnimKitManagerCreate();
+    AnimKit::AnimKitModelOptions options;
+    options.m_hookSequences = 1;
+    AnimKit::AnimKitManagerSetModel(manager, model, &options);
+    AnimKit::AnimKitParams params;
+    params.m_instanceID = static_cast<int32_t>(effect->m_visualInstance);
+    AnimKit::AnimKitHandle handle = AnimKit::AnimKitManagerPlay(manager, entry->m_row.m_animKitID, 0xFFFF, &params);
+
+    if (!handle.m_instID) {
+        AnimKit::AnimKitManagerDelete(manager);
+        return false;
+    }
+
+    uint64_t data[2] = { static_cast<uint64_t>(reinterpret_cast<uintptr_t>(effect)), 0 };
+    AnimKit::AnimKitManagerSetCallbackRef(manager, &handle, &EffectKitFinished, data);
+
+    // A one shot effect lets go of its kit so looping segments wind down and the kit finishes.
+    if (effect->m_flags & CEffect::EFFECT_CALLBACK_LIFETIME) {
+        AnimKit::AnimKitManagerRelease(manager, &handle);
+    }
+
+    s_effectKits[effect] = EffectKit{ manager, handle, false };
+    effect->m_visualPhase = PHASE_LOOP;
+    AnimKit::AnimKitManagerProcessDeferred(manager);
+    return true;
+}
+
+// ObjectAttachedModelStopAnimKit: the kit's OneShotStopAnimKit plays out before the effect goes.
+static bool StopEffectKit(CEffect* effect) {
+    auto found = s_effectKits.find(effect);
+
+    if (found == s_effectKits.end()) {
+        return false;
+    }
+
+    EffectKit& kit = found->second;
+    effect->m_visualPhase = PHASE_END;
+    kit.m_stopping = true;
+    uint64_t none[2] = { 0, 0 };
+    AnimKit::AnimKitManagerSetCallbackRef(kit.m_manager, &kit.m_handle, nullptr, none);
+    AnimKit::CAnimKitInst* inst = AnimKit::AnimKitManagerFindInst(kit.m_manager, &kit.m_handle);
+    AnimKit::AnimKitHandle next;
+
+    if (inst) {
+        AnimKit::AnimKitInstStop(inst, 1, &next);
+    }
+
+    if (next.m_instID) {
+        uint64_t data[2] = { static_cast<uint64_t>(reinterpret_cast<uintptr_t>(effect)), 0 };
+        AnimKit::AnimKitManagerSetCallbackRef(kit.m_manager, &next, &EffectKitFinished, data);
+        kit.m_handle = next;
+    } else {
+        effect->MoveToDestroyList();
+    }
+
+    return true;
+}
+
+// Flag 0x2: the model copies the owner unit's pose every frame, retail AnimKitManagerSyncModel.
+static void SyncEffects() {
+    for (auto& pair : s_syncedEffects) {
+        CEffect* effect = pair.first;
+
+        if (!effect->m_model || (effect->m_flags & CEffect::EFFECT_DESTROY_PENDING)) {
+            continue;
+        }
+
+        CGUnit_C* owner = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(effect->m_sourceGuid, TYPE_UNIT, __FILE__, __LINE__));
+        AnimKit::CAnimKitManager* manager = AnimKit::UnitAnimKitManager(owner, true);
+
+        if (manager && AnimKit::AnimKitManagerSyncModel(manager, effect->m_model, manager, pair.second)) {
+            pair.second = true;
+        }
+    }
+}
+
+static void FinishEffects() {
+    if (s_finishedEffects.empty()) {
+        return;
+    }
+
+    std::vector<CEffect*> finished(s_finishedEffects.begin(), s_finishedEffects.end());
+    s_finishedEffects.clear();
+
+    for (CEffect* effect : finished) {
+        if (!(effect->m_flags & CEffect::EFFECT_DESTROY_PENDING)) {
+            effect->MoveToDestroyList();
+        }
+    }
+}
+
+void OnEffectDestroyed(CEffect* effect) {
+    s_syncedEffects.erase(effect);
+    s_finishedEffects.erase(effect);
+    auto found = s_effectKits.find(effect);
+
+    if (found == s_effectKits.end()) {
+        return;
+    }
+
+    EffectKit kit = found->second;
+    s_effectKits.erase(found);
+    uint64_t none[2] = { 0, 0 };
+    AnimKit::AnimKitManagerSetCallbackRef(kit.m_manager, &kit.m_handle, nullptr, none);
+    AnimKit::AnimKitManagerDelete(kit.m_manager);
+}
+
+bool SkipsWoundAnim(const SpellVisualKitModelAttachRec* attach) {
+    const AttachEntry* entry = AsEntry(attach);
+    return entry && (entry->m_row.m_flags & ATTACH_FLAG_SYNC_TO_OWNER);
+}
+
 static void SequenceHandler(CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted, uint32_t time, uint64_t param);
 
 static bool HasSequence(CEffect* effect, int32_t sequence) {
@@ -1398,6 +1592,18 @@ bool OnEffectModelLoaded(CEffect* effect, CM2Model* model) {
         return false;
     }
 
+    if (StartEffectKit(effect, entry, model)) {
+        return true;
+    }
+
+    // ObjectAttachedModelSetSequenceCallback: a synced model takes no sequence callback, the owner's pose drives it.
+    if (entry->m_row.m_flags & ATTACH_FLAG_SYNC_TO_OWNER) {
+        s_syncedEffects.emplace(effect, false);
+        effect->m_visualPhase = PHASE_LOOP;
+        model->SetSequenceCallback(nullptr, 0);
+        return true;
+    }
+
     if (HasSequence(effect, entry->m_row.m_startAnimID)) {
         PlayStart(effect, entry, static_cast<uint32_t>(entry->m_row.m_startAnimID));
     } else if (HasSequence(effect, ANIM_BIRTH)) {
@@ -1411,6 +1617,15 @@ bool OnEffectModelLoaded(CEffect* effect, CM2Model* model) {
 
 static void StopEffect(CEffect* effect) {
     if (effect->m_visualPhase == PHASE_END && effect->m_model) {
+        return;
+    }
+
+    if (StopEffectKit(effect)) {
+        return;
+    }
+
+    if (s_syncedEffects.count(effect)) {
+        effect->MoveToDestroyList();
         return;
     }
 
@@ -1923,6 +2138,8 @@ class RetailVisualsModule : public Module {
 
     void OnIdle() override {
         Update();
+        SyncEffects();
+        FinishEffects();
     }
 };
 

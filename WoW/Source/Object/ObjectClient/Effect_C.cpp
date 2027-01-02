@@ -419,7 +419,7 @@ void CEffect::EffectEvent(CM2Model* model, uint32_t boneId, uint32_t eventId, ui
         if (!(effect->m_flags & EFFECT_DETACHED_SOUND)) {
             SI2::AttachToObject(&effect->m_soundKitObject, object->m_obj->m_guid);
         }
-    } else if (eventId == PlayWoundAnimKit_HIT && (object->m_obj->m_type & TYPE_UNIT)) {
+    } else if (eventId == PlayWoundAnimKit_HIT && (object->m_obj->m_type & TYPE_UNIT) && !HoT::RetailVisuals::SkipsWoundAnim(effect->m_attachRec)) { // HoT: retail spell visuals
         object->PlayWoundAnimKit(0);
     }
 }
@@ -794,6 +794,8 @@ void CEffect::MoveToDestroyList() {
 // VERIFY: 7b7099ce manual
 // OFFSET: 0x006F9EC0
 CEffect::~CEffect() {
+    HoT::RetailVisuals::OnEffectDestroyed(this); // HoT: retail spell visuals
+
     if (this->m_model) {
         if (this->m_model->m_attachParent) {
             this->m_model->DetachFromParent();

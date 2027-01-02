@@ -7,6 +7,7 @@
 #include "HoT/Features/Features.h"
 #include "HoT/Features/Items.h"
 #include "HoT/Features/Units.h"
+#include "HoT/Animation/UnitAnimKits.h"
 #include "HoT/Character/AnimationFixes.h"
 #include "HoT/Character/HandItemDisplay.h"
 #include "HoT/Character/HD/HDCharacters.h"
@@ -9440,6 +9441,10 @@ void CGUnit_C::SetKeyBoneSequence(CM2Model* model, uint32_t boneId, uint32_t seq
     HoT::Animation::OnSetKeyBoneSequence(this, model, boneId, sequenceId, time, blend, primary, force);
 
     if (!model) {
+        return;
+    }
+
+    if (HoT::AnimKit::UnitAnimKitHoldsBone(this, model, boneId)) { // HoT: retail AnimKits
         return;
     }
 

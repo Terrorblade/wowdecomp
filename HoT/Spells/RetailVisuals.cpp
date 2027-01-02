@@ -91,6 +91,7 @@ static const uint32_t KIT_FLAG_GROUP_SCOPE = 0x2000000 | 0x8000;
 static const uint32_t KIT_FLAG_LOOP_STAND = 0x20;
 static const uint32_t KIT_FLAG1_HIDE_TARGET_MINE = 0x1;
 static const uint32_t KIT_FLAG1_USE_DESTINATION = 0x4;
+static const uint32_t ATTACH_FLAG_SCALE_TO_AREA_TRIGGER = 0x8;
 static const uint32_t VISUAL_FLAG_FIRE_NOW = 0x4 | 0x10000000;
 static const uint32_t MISSILE_FLAG_FOLLOW_GROUND = 0x1;
 static const uint32_t MISSILE_FLAG_TARGET_HEIGHT = 0x8;
@@ -1097,6 +1098,11 @@ bool IsRetailAttach(const SpellVisualKitModelAttachRec* attach) {
 
 static const AttachEntry* AsEntry(const SpellVisualKitModelAttachRec* attach) {
     return IsRetailAttach(attach) ? reinterpret_cast<const AttachEntry*>(attach) : nullptr;
+}
+
+bool ScalesToAreaTrigger(const SpellVisualKitModelAttachRec* attach) {
+    const AttachEntry* entry = AsEntry(attach);
+    return entry && (entry->m_row.m_flags & ATTACH_FLAG_SCALE_TO_AREA_TRIGGER);
 }
 
 void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, C44Matrix& matrix, float facing) {

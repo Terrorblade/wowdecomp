@@ -119,7 +119,7 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 | 20 | AnimID | -1 for none |
 | 21 | EndAnimID | -1 for none |
 | 22 | AnimKitID | |
-| 23 | Flags | |
+| 23 | Flags | 0x8: on an area trigger the model is sized like retail AreaTriggerComputeScale, shape radius divided by the effect's AreaEffectSize (retail EffectRadius) or else the model's bounding radius, then times Scale, and the effect name min and max do not clamp it. Other flags are not read yet |
 | 24 | StartDelay | float, seconds |
 | 25 | StartDelayVariation | float, seconds (retail column Field_9_0_1_33978_021) |
 

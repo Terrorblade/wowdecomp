@@ -52,7 +52,8 @@ struct State {
 bool IsAreaTrigger(const CGDynamicObject_C* object);
 const State* Find(WOWGUID guid);
 int32_t VisualSpell(const CGDynamicObject_C* object);
-float ShapeRadius(const State& state);
+bool ShapeRadius(const State& state, float& radius);
+float ModelScale(const CGDynamicObject_C* object, float referenceRadius, float modelRadius);
 
 void OnStart(CGDynamicObject_C* object);
 void OnEnd(CGDynamicObject_C* object, bool destroyed);

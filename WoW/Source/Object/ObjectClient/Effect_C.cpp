@@ -1,4 +1,5 @@
 #include "Effect_C.h"
+#include "HoT/Spells/AreaTriggers.h"
 #include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include <cstring>
@@ -11,6 +12,7 @@
 #include "Engine/Source/Services/ParticleSystem2.h"
 #include "WoW/Source/DB/DBClient/DBClient.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
+#include "WoW/Source/Object/ObjectClient/DynamicObject_C.h"
 #include "WoW/Source/WorldClient/World.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/DB/Rec/SpellVisualEffectNameRec.h"
@@ -1062,13 +1064,22 @@ C44Matrix* CEffect::TransformPosition(C44Matrix* matrix, CGObject_C* object) {
     }
 
     float scale = 1.0f;
+    bool areaTrigger = object && (object->m_obj->m_type & TYPE_DYNAMICOBJECT) && HoT::RetailVisuals::ScalesToAreaTrigger(this->m_attachRec); // HoT: area triggers
+
+    if (areaTrigger) {
+        float modelRadius = (this->m_model && this->m_model->IsLoaded(0, 0)) ? this->m_model->m_shared->m_data->m_bounds.m_radius : 0.0f;
+        float referenceRadius = this->m_effectNameRec ? this->m_effectNameRec->m_areaEffectSize : 0.0f;
+        scale = HoT::AreaTriggers::ModelScale(static_cast<CGDynamicObject_C*>(object), referenceRadius, modelRadius);
+    }
 
     if ((this->m_flags & EFFECT_SCALE_TO_TARGET) && object) {
         float targetScale = CEffect::ComputeModelScaleFromTarget(object);
-        scale = object->GetTrueScale() * targetScale;
+        scale = scale * object->GetTrueScale() * targetScale; // HoT: area triggers
     }
 
-    if (this->m_effectNameRec) {
+    if (this->m_effectNameRec && areaTrigger) {
+        scale = scale * this->m_effectNameRec->m_scale; // HoT: area triggers, retail skips the clamp
+    } else if (this->m_effectNameRec) {
         float minScale = this->m_effectNameRec->m_minAllowedScale;
         float effectScale = scale * this->m_effectNameRec->m_scale;
         scale = this->m_effectNameRec->m_maxAllowedScale;

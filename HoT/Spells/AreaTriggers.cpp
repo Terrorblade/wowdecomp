@@ -55,20 +55,44 @@ int32_t VisualSpell(const CGDynamicObject_C* object) {
     return state && state->m_spellForVisuals > 0 ? state->m_spellForVisuals : static_cast<int32_t>(object->m_dynamicObject->m_spellID);
 }
 
-float ShapeRadius(const State& state) {
+// Retail AreaTriggerGetShapeRadius: the starting size of the shape. Retail lerps toward the
+// target size with a morph curve, and without one it stays on the start value.
+bool ShapeRadius(const State& state, float& radius) {
+    radius = 0.0f;
+
     switch (state.m_shape) {
         case SHAPE_SPHERE:
         case SHAPE_CYLINDER:
-            return std::max(state.m_shapeData[0], state.m_shapeData[1]);
+            radius = state.m_shapeData[0];
+            return true;
         case SHAPE_DISK:
-            return std::max(state.m_shapeData[2], state.m_shapeData[3]);
+            radius = state.m_shapeData[2];
+            return true;
         case SHAPE_BOX:
-            return std::sqrt(state.m_shapeData[0] * state.m_shapeData[0] + state.m_shapeData[1] * state.m_shapeData[1]);
-        case SHAPE_BOUNDED_PLANE:
-            return std::sqrt(state.m_shapeData[0] * state.m_shapeData[0] + state.m_shapeData[1] * state.m_shapeData[1]) * 0.5f;
+            radius = std::sqrt(state.m_shapeData[0] * state.m_shapeData[0] + state.m_shapeData[1] * state.m_shapeData[1] + state.m_shapeData[2] * state.m_shapeData[2]);
+            return true;
         default:
-            return 0.0f;
+            return false;
     }
+}
+
+// Retail AreaTriggerComputeScale. A model attached with the retail scale-to-trigger flag is
+// sized so its bounding radius, or the effect's reference radius when it has one, covers the
+// trigger shape. There are no scale curves here, so the curve factor is 1.
+float ModelScale(const CGDynamicObject_C* object, float referenceRadius, float modelRadius) {
+    float scale = 1.0f;
+    float radius = 0.0f;
+    const State* state = Find(object->m_obj->m_guid);
+
+    if (state && ShapeRadius(*state, radius)) {
+        if (referenceRadius > 0.0f) {
+            scale = radius / referenceRadius;
+        } else if (modelRadius > 0.0001f) {
+            scale = radius / modelRadius;
+        }
+    }
+
+    return std::max(scale, 0.01f);
 }
 
 static bool HasPlayers(const State* state) {

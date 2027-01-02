@@ -20,6 +20,7 @@ class SFileImpl;
 
 namespace HoT::Models {
 class ModernModel;
+class PhysicsDef;
 }
 
 class TextureComboList {
@@ -91,6 +92,9 @@ class CM2Shared {
     /* 01A0 */ TSLink<CM2Shared> m_updateLink;
     HoT::Models::ModernModel* m_modern;
     uint32_t m_maxBones;
+    // HoT: the parsed .phys shared by every instance, built on first use by CM2Model::InitializeLoaded.
+    HoT::Models::PhysicsDef* m_physics = nullptr;
+    bool m_physicsLoaded = false;
 
     static void LoadFailedCallback(void* param);
     static void LoadSucceededCallback(void* param);

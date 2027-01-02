@@ -46,6 +46,8 @@ static const uint32_t PARTICLE_TEXTURE_INDEX = 0x16;
 static const uint32_t PARTICLE_LAYER_SCALE = 0x2C;
 static const uint32_t PARTICLE_LAYER_SCROLL = 0x1DC;
 static const uint32_t EXP2_RECORD_SIZE = 0x1C;
+static const uint32_t EDGF_RECORD_SIZE = 0x18;
+static const uint16_t BATCH_FLAGS2_EDGE_FADE_PARAMS = 0x08;
 static const uint32_t PARTICLE_GRAVITY_TRACK = 0x84;
 static const uint32_t PARTICLE_ZSOURCE_TRACK = 0xF0;
 static const uint32_t TRACK_LOOP_INDEX = 0x02;
@@ -56,7 +58,6 @@ static const uint32_t CAMERA_FAR_CLIP = 0x08;
 static const uint32_t CAMERA_NEAR_CLIP = 0x0C;
 
 enum SkipMask : uint32_t {
-    SKIP_TXAC = 0x01,
     SKIP_LDV1 = 0x02,
     SKIP_SKID = 0x08,
     SKIP_PHYS_BONE = 0x10,
@@ -74,6 +75,11 @@ struct AnimFile {
     uint32_t m_fileDataId;
 };
 
+struct EdgeFade {
+    float m_params[3];
+    uint8_t m_material;
+};
+
 class ModernModel {
     public:
     ~ModernModel();
@@ -87,10 +93,18 @@ class ModernModel {
     std::vector<uint32_t> m_skinIds;
     std::vector<AnimFile> m_animIds;
     std::vector<uint32_t> m_boneIds;
+    uint32_t m_physFileId = 0;
+    std::vector<uint8_t> m_physData;
+    uint32_t m_skeletonFileId = 0;
     std::vector<uint16_t> m_sourceSequenceIds;
     std::vector<void*> m_allocations;
     std::string m_path;
     std::vector<uint8_t> m_exp2;
+    std::vector<uint8_t> m_txac;
+    std::vector<uint16_t> m_particleGeosets;
+    std::vector<uint32_t> m_geometryParticleIds;
+    std::vector<uint32_t> m_recursiveParticleIds;
+    std::vector<EdgeFade> m_edgeFades;
     std::vector<ModernParticle> m_particles;
     std::vector<ModernRibbon> m_ribbons;
 };
@@ -225,19 +239,70 @@ static bool ScanContainer(const uint8_t* buf, uint32_t size, Scan& scan, ModernM
                 model.m_skipMask |= SKIP_PHYS_BONE;
                 break;
             case Tag("PFID"):
+                if (chunkSize >= 4) {
+                    model.m_physFileId = Read32(payload);
+                }
+
+                model.m_skipMask |= SKIP_PHYS_BONE;
+                break;
+            case Tag("PFDC"):
+                model.m_physData.assign(payload, payload + chunkSize);
                 model.m_skipMask |= SKIP_PHYS_BONE;
                 break;
             case Tag("SKID"):
+                if (chunkSize >= 4) {
+                    model.m_skeletonFileId = Read32(payload);
+                }
+
                 model.m_skipMask |= SKIP_SKID;
                 break;
             case Tag("TXAC"):
-                model.m_skipMask |= SKIP_TXAC;
+                model.m_txac.assign(payload, payload + chunkSize);
                 break;
             case Tag("LDV1"):
                 model.m_skipMask |= SKIP_LDV1;
                 break;
             case Tag("EXP2"):
                 model.m_exp2.assign(payload, payload + chunkSize);
+                break;
+            case Tag("GPID"):
+                for (uint32_t i = 0; i < chunkSize / 4; i++) {
+                    model.m_geometryParticleIds.push_back(Read32(payload + i * 4));
+                }
+
+                break;
+            case Tag("RPID"):
+                for (uint32_t i = 0; i < chunkSize / 4; i++) {
+                    model.m_recursiveParticleIds.push_back(Read32(payload + i * 4));
+                }
+
+                break;
+            case Tag("EDGF"):
+                for (uint32_t i = 0; i < chunkSize / EDGF_RECORD_SIZE; i++) {
+                    EdgeFade fade;
+                    memcpy(fade.m_params, payload + i * EDGF_RECORD_SIZE, sizeof(fade.m_params));
+                    fade.m_material = payload[i * EDGF_RECORD_SIZE + 0x0E];
+
+                    if (std::isfinite(fade.m_params[0]) && std::isfinite(fade.m_params[1]) && std::isfinite(fade.m_params[2])) {
+                        model.m_edgeFades.push_back(fade);
+                    }
+                }
+
+                break;
+            case Tag("PGD1"):
+                if (chunkSize >= 8) {
+                    uint32_t count = Read32(payload);
+                    uint32_t arrayOffset = Read32(payload + 4);
+
+                    if (Fits(chunkSize, arrayOffset, count, sizeof(uint16_t))) {
+                        model.m_particleGeosets.resize(count);
+
+                        for (uint32_t i = 0; i < count; i++) {
+                            model.m_particleGeosets[i] = Read16(payload + arrayOffset + i * 2);
+                        }
+                    }
+                }
+
                 break;
             default:
                 model.m_skipMask |= SKIP_OTHER;
@@ -573,22 +638,36 @@ static void CaptureParticles(const uint8_t* buf, uint32_t size, const M2Data* he
     uint32_t textureCount = header->m_textures.m_count;
     model.m_particles.resize(count);
 
+    // TXAC holds two bytes per material and then two per particle, retail drops the chunk when the size is off.
+    const uint8_t* txac = nullptr;
+
+    if (model.m_txac.size() == 2ull * (header->m_materials.m_count + count)) {
+        txac = model.m_txac.data() + 2ull * header->m_materials.m_count;
+    }
+
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t* record = buf + header->m_particles.m_offset + i * PARTICLE_STRIDE_SOURCE;
         ModernParticle& particle = model.m_particles[i];
         particle.m_flags = Read32(record + PARTICLE_FLAGS);
 
-        if (particle.m_flags & MODERN_PARTICLE_MULTI_TEXTURE) {
+        // Refraction emitters read their one texture through the same three scrolled layer coordinates.
+        if (particle.m_flags & (MODERN_PARTICLE_MULTI_TEXTURE | MODERN_PARTICLE_REFRACTION)) {
             uint16_t packed = Read16(record + PARTICLE_TEXTURE_INDEX);
+            bool multi = (particle.m_flags & MODERN_PARTICLE_MULTI_TEXTURE) != 0;
 
             for (uint32_t layer = 0; layer < 2; layer++) {
-                uint16_t texture = (packed >> (5 * (layer + 1))) & 0x1F;
+                uint16_t texture = multi ? (packed >> (5 * (layer + 1))) & 0x1F : 0;
                 particle.m_layerTextures[layer] = texture < textureCount ? texture : 0;
                 particle.m_layerScale[layer] = DecodeFixed35(record[PARTICLE_LAYER_SCALE + layer]);
                 particle.m_scrollMid[layer][0] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + layer * 4));
                 particle.m_scrollMid[layer][1] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + layer * 4 + 2));
                 particle.m_scrollRange[layer][0] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + 8 + layer * 4));
                 particle.m_scrollRange[layer][1] = DecodeFixed69(Read16(record + PARTICLE_LAYER_SCROLL + 8 + layer * 4 + 2));
+            }
+
+            if (txac && (txac[i * 2] || txac[i * 2 + 1])) {
+                particle.m_layerModes[0] = txac[i * 2];
+                particle.m_layerModes[1] = txac[i * 2 + 1];
             }
         }
 
@@ -608,6 +687,8 @@ static void CaptureParticles(const uint8_t* buf, uint32_t size, const M2Data* he
 
     model.m_exp2.clear();
     model.m_exp2.shrink_to_fit();
+    model.m_txac.clear();
+    model.m_txac.shrink_to_fit();
 }
 
 // The source camera has no field of view float and an animated field of view track after the body.
@@ -806,8 +887,46 @@ void FinishModel(ModernModel* model, M2Data* data) {
         resolved++;
     }
 
+    // HoT: an emitter with nothing to bind to or draw with would index past the bone, texture or material tables.
+    if (!data->m_bones.m_count || !data->m_textures.m_count || !data->m_materials.m_count) {
+        data->m_ribbons.m_count = 0;
+    }
+
+    if (!data->m_bones.m_count || !data->m_textures.m_count) {
+        data->m_particles.m_count = 0;
+    }
+
+    for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
+        if (data->m_particles[i].m_boneIndex >= data->m_bones.m_count) {
+            data->m_particles[i].m_boneIndex = 0;
+        }
+    }
+
     for (uint32_t i = 0; i < data->m_ribbons.m_count; i++) {
         M2Ribbon* ribbon = &data->m_ribbons[i];
+
+        if (ribbon->m_boneIndex >= data->m_bones.m_count) {
+            ribbon->m_boneIndex = 0;
+        }
+
+        M2Array<uint16_t>* lists[2] = { &ribbon->m_textureIndices, &ribbon->m_materialIndices };
+
+        for (M2Array<uint16_t>* list : lists) {
+            if (list->m_count) {
+                continue;
+            }
+
+            uint16_t* first = static_cast<uint16_t*>(model->Alloc(list, sizeof(uint16_t)));
+
+            if (!first) {
+                data->m_ribbons.m_count = 0;
+                break;
+            }
+
+            *first = 0;
+            list->Set(first);
+            list->m_count = 1;
+        }
 
         if (data->m_textures.m_count) {
             for (uint32_t n = 0; n < ribbon->m_textureIndices.m_count; n++) {
@@ -885,6 +1004,47 @@ const ModernRibbon* GetRibbon(const ModernModel* model, uint32_t index) {
     }
 
     return &model->m_ribbons[index];
+}
+
+static const char* ParticleModelPath(const std::vector<uint32_t>& ids, uint32_t index) {
+    return index < ids.size() && ids[index] ? Fdid::ResolveModel(ids[index]) : nullptr;
+}
+
+const char* GeometryParticlePath(const ModernModel* model, uint32_t index) {
+    return model ? ParticleModelPath(model->m_geometryParticleIds, index) : nullptr;
+}
+
+const char* RecursiveParticlePath(const ModernModel* model, uint32_t index) {
+    return model ? ParticleModelPath(model->m_recursiveParticleIds, index) : nullptr;
+}
+
+uint16_t ParticleGeoset(const ModernModel* model, uint32_t index) {
+    return model && index < model->m_particleGeosets.size() ? model->m_particleGeosets[index] : 0;
+}
+
+void EdgeFadeParams(const ModernModel* model, const M2Batch* batch, float params[3]) {
+    params[0] = 0.72f;
+    params[1] = 0.385f;
+    params[2] = 1.22f;
+
+    if (!model || !batch || !(batch->m_geosetIndex & BATCH_FLAGS2_EDGE_FADE_PARAMS)) {
+        return;
+    }
+
+    for (const EdgeFade& fade : model->m_edgeFades) {
+        if (fade.m_material == batch->m_materialIndex) {
+            memcpy(params, fade.m_params, sizeof(fade.m_params));
+            return;
+        }
+    }
+}
+
+uint32_t PhysFileId(const ModernModel* model) {
+    return model ? model->m_physFileId : 0;
+}
+
+const std::vector<uint8_t>* PhysData(const ModernModel* model) {
+    return model && !model->m_physData.empty() ? &model->m_physData : nullptr;
 }
 
 const char* SkinFilePath(const ModernModel* model, uint32_t profile) {

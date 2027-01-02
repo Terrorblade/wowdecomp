@@ -64,7 +64,7 @@ def main():
 
     pixel_table = []
 
-    for combine, label in enumerate(("Mod", "TwoColor", "ThreeColor")):
+    for combine, label in enumerate(("Mod", "TwoColor", "ThreeColor", "Refraction")):
         name = "s_particleModernPixel%s" % label
         arrays[name] = compile_shader(PIXEL_SOURCE, "ps_3_0", ["/DCOMBINE=%d" % combine])
         pixel_table.append(name)
@@ -116,8 +116,8 @@ def main():
 
     lines.append("};")
     lines.append("")
-    lines.append("// HoT: modern emitter pixel shaders, indexed by Mod, 2ColorTex_3AlphaTex, 3ColorTex_3AlphaTex.")
-    lines.append("static const Variant s_modernPixel[3] = {")
+    lines.append("// HoT: modern emitter pixel shaders, indexed by Mod, 2ColorTex_3AlphaTex, 3ColorTex_3AlphaTex, Refraction.")
+    lines.append("static const Variant s_modernPixel[4] = {")
 
     for name in pixel_table:
         lines.append("    { \"HoT_%s\", %s, sizeof(%s) }," % (name[2:], name, name))

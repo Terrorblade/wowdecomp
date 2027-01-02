@@ -49,6 +49,7 @@ float4 c_emissive : register(c29);
 float4 c_fog : register(c30);
 float4 c_bones[192] : register(c31);
 float4 c_shadow[12] : register(c224);
+float4 c_edgeFade : register(c240);
 
 struct VsInput {
     float4 position : POSITION;
@@ -138,8 +139,9 @@ VsOutput main(VsInput input) {
 #endif
 
     float3 eye = normalize(viewPos.xyz);
-    float facingEye = saturate(dot(-eye, normal));
-    output.color = color * saturate(2.7 * facingEye * facingEye - 0.4);
+    float facingEye = min(abs(dot(-eye, normal)), 1.0);
+    float fade = pow(saturate((facingEye - c_edgeFade.x) * c_edgeFade.y), c_edgeFade.z);
+    output.color = color * float4(lerp(1.0, fade, c_edgeFade.w).xxx, fade);
 
 #if TEXMODE == 2
     float3 reflected = 2.0 * dot(eye, normal) * normal - eye;

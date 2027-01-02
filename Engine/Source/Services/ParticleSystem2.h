@@ -187,7 +187,8 @@ class CParticleEmitter2 {
     static CGxPool* s_cornerPool;
     static CGxShader* s_instancedShaders[60];
     static CGxShader* s_modernShaders[20];
-    static CGxShader* s_modernPixelShaders[3];
+    // HoT: Mod, 2ColorTex_3AlphaTex, 3ColorTex_3AlphaTex and Refraction.
+    static CGxShader* s_modernPixelShaders[4];
     // HoT: layered modern ribbons, the vertex shader then the 2 and 3 layer pixel shaders.
     static CGxShader* s_modernRibbonShaders[3];
     static uint32_t s_initCount;
@@ -320,6 +321,7 @@ class CParticleEmitter2 {
     void SetModern(const HoT::Models::ModernParticle* modern, CTexture* layer0, CTexture* layer1);
     int32_t UsesModernShader() const;
     int32_t IsModernMultiTexture() const;
+    int32_t IsModernRefraction() const;
     void SetModel(CM2Scene* scene, const char* name);
     void SetParticleColors(const CImVector& color0, const CImVector& color1, const CImVector& color2);
     void SetParticleStyle(int32_t head, int32_t tail, float tailLength, int32_t clampTail);
@@ -367,6 +369,8 @@ class CParticleEmitter2 {
         SCALE_VARIATION = 0x800000,
         SIMPLE_TRACKS = 0x1000000,
         UNKNOWN_02000000 = 0x2000000,
+        // HoT: set while the geoset a modern emitter belongs to (PGD1) is hidden.
+        GEOSET_HIDDEN = 0x4000000,
         EMISSION_ENABLED_MASK = 0x3,
         INITIAL_FLAGS = 0x6,
     };

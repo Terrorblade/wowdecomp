@@ -43,6 +43,7 @@
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "Engine/Source/Os/Processor.h"
 #include "HoT/Models/ModernM2.h"
+#include "HoT/Models/PhysicsBones.h"
 
 // STATIC: 0x00A45570
 // HoT: material blend 7 draws with the BlendAdd state.
@@ -4217,6 +4218,21 @@ void CM2Model::SetGeometryVisible(uint32_t first, uint32_t last, int32_t visible
         if (changed) {
             this->UnoptimizeVisibleGeometry();
         }
+
+        // HoT: a modern emitter tied to a geoset by PGD1 follows that geoset's visibility.
+        if (this->m_shared->m_modern) {
+            for (uint32_t i = 0; i < this->m_shared->m_data->m_particles.m_count; i++) {
+                uint32_t geoset = HoT::Models::ParticleGeoset(this->m_shared->m_modern, i);
+
+                if (geoset && first <= geoset && geoset <= last) {
+                    if (visible) {
+                        this->m_particleEmitters[i]->m_flags &= ~CParticleEmitter2::GEOSET_HIDDEN;
+                    } else {
+                        this->m_particleEmitters[i]->m_flags |= CParticleEmitter2::GEOSET_HIDDEN;
+                    }
+                }
+            }
+        }
     } else {
         CM2ModelCall* call = new (__FILE__, __LINE__) CM2ModelCall();
 
@@ -4557,7 +4573,7 @@ void CM2Model::AnimateParticlesMT() {
             M2AnimateTrack<uint8_t, uint8_t>(this, &this->m_bones[particleData->m_boneIndex], particleData->m_visibilityTrack, particle->m_visibilityTrack, visible);
         }
 
-        particle->m_emitting = particle->m_visibilityTrack.m_currentValue && (emitter->m_flags & CParticleEmitter2::USER_ENABLED);
+        particle->m_emitting = particle->m_visibilityTrack.m_currentValue && (emitter->m_flags & CParticleEmitter2::USER_ENABLED) && !(emitter->m_flags & CParticleEmitter2::GEOSET_HIDDEN);
         particle->m_active = particle->m_emitting || emitter->HasLiveParticles();
         this->m_fFlags |= static_cast<uint32_t>(particle->m_active) << M2_BIT_HAS_ACTIVE_PARTICLES;
 
@@ -5764,6 +5780,19 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         }
     }
 
+    // HoT: physics bones replace their animated matrices before attachments, particles and skinning read them.
+    if (this->m_physics) {
+        HoT::Models::PhysicsFrame frame;
+        frame.m_boneMatrices = this->m_boneMatrices;
+        frame.m_boneCount = data->m_bones.m_count;
+        frame.m_modelView = &this->m_matrixF4;
+        frame.m_view = &this->m_scene->m_view;
+        frame.m_viewInv = &this->m_scene->m_viewInv;
+        frame.m_time = this->m_scene->m_time;
+        frame.m_cameraDistanceSq = this->m_scaleSq;
+        HoT::Models::StepPhysics(this->m_physics, frame);
+    }
+
     for (uint32_t i = 0; i < data->m_colors.m_count; i++) {
         M2Color* colorData = &data->m_colors[i];
         M2ModelColor* color = &this->m_colors[i];
@@ -5950,7 +5979,7 @@ void CM2Model::AnimateParticleST(float deltaTime, uint32_t index) {
         } else {
             emitter->m_flags &= ~CParticleEmitter2::DATA_EMITTING;
         }
-    } else if (particle->m_visibilityTrack.m_currentValue && particle->m_emissionRateTrack.m_currentValue > 0.0f) {
+    } else if (particle->m_visibilityTrack.m_currentValue && particle->m_emissionRateTrack.m_currentValue > 0.0f && !(emitter->m_flags & CParticleEmitter2::GEOSET_HIDDEN)) {
         if (!particle->m_burstFired) {
             emitter->m_flags |= CParticleEmitter2::BURST_PENDING;
         }
@@ -6908,6 +6937,10 @@ CM2Model::~CM2Model() {
 
     this->DetachFromScene();
 
+    // HoT: the instance points into the shared model's physics def, so it goes before the release.
+    HoT::Models::DestroyPhysicsInstance(this->m_physics);
+    this->m_physics = nullptr;
+
     if (this->m_shared) {
         this->FreeExternalResources();
         this->FreeInternalResources();
@@ -7363,16 +7396,17 @@ int32_t CM2Model::InitializeLoaded() {
 
     for (uint32_t i = 0; i < data->m_particles.m_count; i++) {
         switch (data->m_particles[i].m_emitterType) {
-            case M2Particle::PET_PLANE:
-                emitterBytes += sizeof(CPlaneParticleEmitter);
-                break;
-
             case M2Particle::PET_SPHERE:
                 emitterBytes += sizeof(CSphereParticleEmitter);
                 break;
 
             case M2Particle::PET_SPLINE:
                 emitterBytes += sizeof(CSplineParticleEmitter);
+                break;
+
+            // HoT: an unknown emitter type (retail bone emitters are 4) builds as a plane, it left the slot unset before.
+            default:
+                emitterBytes += sizeof(CPlaneParticleEmitter);
                 break;
         }
     }
@@ -7420,6 +7454,16 @@ int32_t CM2Model::InitializeLoaded() {
 
         for (uint32_t i = 0; i < data->m_bones.m_count; i++) {
             this->m_boneMatrices[i].Identity();
+        }
+
+        // HoT: physics bones for a modern model with a .phys, parsed once per shared model on the main thread.
+        if (this->m_shared->m_modern && !this->m_physics) {
+            if (!this->m_shared->m_physicsLoaded) {
+                this->m_shared->m_physicsLoaded = true;
+                this->m_shared->m_physics = HoT::Models::CreatePhysicsDef(this->m_shared->m_modern, data, this->m_shared->m_fileName);
+            }
+
+            this->m_physics = HoT::Models::CreatePhysicsInstance(this->m_shared->m_physics);
         }
     }
 
@@ -7663,15 +7707,15 @@ int32_t CM2Model::InitializeLoaded() {
             M2Particle* particleData = &data->m_particles[i];
             M2ModelParticle* particle = &this->m_particles[i];
 
-            if (particleData->m_emitterType == M2Particle::PET_PLANE) {
-                this->m_particleEmitters[i] = new (emitterMemory) CPlaneParticleEmitter();
-                emitterMemory += sizeof(CPlaneParticleEmitter);
-            } else if (particleData->m_emitterType == M2Particle::PET_SPHERE) {
+            if (particleData->m_emitterType == M2Particle::PET_SPHERE) {
                 this->m_particleEmitters[i] = new (emitterMemory) CSphereParticleEmitter();
                 emitterMemory += sizeof(CSphereParticleEmitter);
             } else if (particleData->m_emitterType == M2Particle::PET_SPLINE) {
                 this->m_particleEmitters[i] = new (emitterMemory) CSplineParticleEmitter();
                 emitterMemory += sizeof(CSplineParticleEmitter);
+            } else {
+                this->m_particleEmitters[i] = new (emitterMemory) CPlaneParticleEmitter();
+                emitterMemory += sizeof(CPlaneParticleEmitter);
             }
 
             CParticleEmitter2* emitter = this->m_particleEmitters[i];
@@ -7905,12 +7949,24 @@ int32_t CM2Model::InitializeLoaded() {
                 static_cast<CSplineParticleEmitter*>(emitter)->SetSpline(particleData->m_spline.Data(), particleData->m_spline.m_count);
             }
 
-            if (particleData->m_geometryMdl.m_offset && *particleData->m_geometryMdl.Data()) {
-                emitter->SetModel(this->m_scene, particleData->m_geometryMdl.Data());
+            // HoT: modern files name these models by FileDataID in GPID and RPID instead of inline.
+            const char* geometryModel = HoT::Models::GeometryParticlePath(this->m_shared->m_modern, i);
+            const char* recursionModel = HoT::Models::RecursiveParticlePath(this->m_shared->m_modern, i);
+
+            if (!geometryModel && particleData->m_geometryMdl.m_offset && *particleData->m_geometryMdl.Data()) {
+                geometryModel = particleData->m_geometryMdl.Data();
             }
 
-            if (particleData->m_recursionMdl.m_offset && *particleData->m_recursionMdl.Data()) {
-                emitter->CreateChildEmittersFromModel(this->m_scene, particleData->m_recursionMdl.Data());
+            if (!recursionModel && particleData->m_recursionMdl.m_offset && *particleData->m_recursionMdl.Data()) {
+                recursionModel = particleData->m_recursionMdl.Data();
+            }
+
+            if (geometryModel) {
+                emitter->SetModel(this->m_scene, geometryModel);
+            }
+
+            if (recursionModel) {
+                emitter->CreateChildEmittersFromModel(this->m_scene, recursionModel);
             }
 
             emitter->DetermineIfSimple();

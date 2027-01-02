@@ -44,6 +44,10 @@ template <class T>
 class M2ModelTrack;
 class M2ModelBoneSeq;
 class M2SequenceFallback;
+
+namespace HoT::Models {
+class PhysicsInstance;
+}
 class M2ModelCamera;
 class M2ModelColor;
 class M2ModelLight;
@@ -281,6 +285,8 @@ class CM2Model {
     /* 02E4 */ uint32_t m_hitTestGroup;
     /* 02E8 */ uint32_t m_handle;
     /* 02EC */ uint32_t unused_02EC;
+    // HoT: simulated physics bones of a modern model with a .phys, null for everything else.
+    HoT::Models::PhysicsInstance* m_physics = nullptr;
 
     enum DEBUG_BOUNDS : uint32_t {
         DEBUG_BOUNDS_NONE = 0,

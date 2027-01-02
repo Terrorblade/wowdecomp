@@ -85,6 +85,8 @@ class CRibbonEmitter {
     uint32_t m_layerCount;
     // HoT: texture matrices of layers 0 to 2, two rows each, packed like CShaderEffect::SetTexMtx.
     float m_layerTexMtx[3][8];
+    // HoT: retail starts layers 1 and 2 at a random texture offset per emitter.
+    float m_layerRandom[2][2];
 
     CRibbonEmitter();
     ~CRibbonEmitter();

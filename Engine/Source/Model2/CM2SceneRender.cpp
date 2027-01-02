@@ -21,6 +21,7 @@
 #include "Engine/Source/Tempest/C4Vector.h"
 #include "Engine/Source/Tempest/CMath.h"
 #include "Engine/Source/Tempest/CImVector.h"
+#include "HoT/Models/EdgeFade.h"
 #include "HoT/Models/ModernM2.h"
 
 // STATIC: 0x00A45390
@@ -484,6 +485,10 @@ void CM2SceneRender::DrawBatch() {
     int32_t sharedVertices = this->m_curModel->m_shared->m_data->m_bones.m_count == 1 && (this->m_cache->m_flags & CM2Cache::CACHE_SINGLE_BONE_SHARED_VERTICES);
     this->SetBatchVertices(sharedVertices);
     CShaderEffect::SetShaders(this->m_curElement->m_vertexPermute, this->m_curElement->m_pixelPermute);
+
+    if (CShaderEffect::s_enableShaders && (this->m_curBatch->m_flags & M2Batch::EDGE_FADE)) {
+        HoT::Models::SetEdgeFadeConstants(this->m_curShared->m_modern, this->m_curBatch, this->m_curMaterial->m_blendMode == M2BLEND_NO_ALPHA_ADD);
+    }
 
     // HoT: pulls a decal lying on liquid toward the camera by a hair of depth, so the surface under it cannot win the depth test.
     bool liquidDecal = (this->m_curElement->m_flags & M2Element::LIQUID_DECAL) != 0;

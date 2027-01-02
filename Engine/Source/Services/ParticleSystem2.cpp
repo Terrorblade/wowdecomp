@@ -71,7 +71,7 @@ CGxShader* CParticleEmitter2::s_instancedShaders[60];
 
 CGxShader* CParticleEmitter2::s_modernShaders[20];
 
-CGxShader* CParticleEmitter2::s_modernPixelShaders[3];
+CGxShader* CParticleEmitter2::s_modernPixelShaders[4];
 
 CGxShader* CParticleEmitter2::s_modernRibbonShaders[3];
 
@@ -299,6 +299,61 @@ static float SampleModernCutoff(const HoT::Models::ModernParticle* modern, float
 }
 
 // HoT: each layer starts at a random offset and scrolls at mid + range * [-1, 1], both drawn from the particle seed so no state is kept.
+static CGxTex* s_refractionCopy = nullptr;
+static C2iVector s_refractionSize = { 0, 0 };
+static int32_t s_refractionFrame = -1;
+
+static void DestroyRefractionCopy() {
+    if (s_refractionCopy) {
+        GxTexDestroy(s_refractionCopy);
+        s_refractionCopy = nullptr;
+    }
+
+    s_refractionFrame = -1;
+}
+
+static void RefractionCopyCallback(EGxTexCommand command, uint32_t width, uint32_t height, uint32_t depth, uint32_t mipLevel, void* userArg, uint32_t& texelStrideInBytes, const void*& texels) {
+}
+
+// HoT: the back buffer as it stands at the first refraction draw of a frame, or null when drawing off screen.
+static CGxTex* RefractionSceneCopy() {
+    CGxTex* renderTarget = nullptr;
+    g_theGxDevicePtr->DeviceGetRenderTarget(GxBuffers_Color, renderTarget);
+
+    if (renderTarget) {
+        return nullptr;
+    }
+
+    C2iVector size = g_theGxDevicePtr->m_format.m_size;
+
+    if (size.x <= 0 || size.y <= 0) {
+        return nullptr;
+    }
+
+    if (!s_refractionCopy || size.x != s_refractionSize.x || size.y != s_refractionSize.y) {
+        DestroyRefractionCopy();
+
+        CGxTexFlags flags(GxTex_Linear, 0, 0, 0, 0, 1, 1, 0, 0, 0);
+
+        if (!GxTexCreate(static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y), GxTex_Argb8888, flags, nullptr, RefractionCopyCallback, s_refractionCopy) || !s_refractionCopy) {
+            s_refractionCopy = nullptr;
+            return nullptr;
+        }
+
+        s_refractionSize = size;
+    }
+
+    if (s_refractionFrame != g_theGxDevicePtr->m_frameCount) {
+        if (!GxTexStretch(s_refractionCopy, nullptr, nullptr, 0, 0)) {
+            return nullptr;
+        }
+
+        s_refractionFrame = g_theGxDevicePtr->m_frameCount;
+    }
+
+    return s_refractionCopy;
+}
+
 static void ModernLayerOffsets(const HoT::Models::ModernParticle* modern, const CParticle2& particle, C2Vector* layers) {
     CRndSeed seed(particle.m_randomSeed * 0x9E3779B1u + 0x7F4A7C15u);
 
@@ -368,6 +423,10 @@ void CParticleEmitter2::SetModern(const HoT::Models::ModernParticle* modern, CTe
     }
 }
 
+int32_t CParticleEmitter2::IsModernRefraction() const {
+    return this->m_modern && (this->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_REFRACTION) && !(this->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE);
+}
+
 int32_t CParticleEmitter2::IsModernMultiTexture() const {
     return this->m_modern && (this->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE) && this->m_layerTextures[0] && this->m_layerTextures[1];
 }
@@ -377,7 +436,7 @@ int32_t CParticleEmitter2::UsesModernShader() const {
         return 0;
     }
 
-    return this->IsModernMultiTexture() || this->m_modern->m_colorMult != 1.0f || this->m_modern->m_alphaMult != 1.0f || !this->m_modern->m_cutoffTimes.empty();
+    return this->IsModernMultiTexture() || this->IsModernRefraction() || this->m_modern->m_colorMult != 1.0f || this->m_modern->m_alphaMult != 1.0f || !this->m_modern->m_cutoffTimes.empty();
 }
 
 // HoT: the modern shaders are vs_3_0 and ps_3_0 bytecode, the same rule as the retail liquids.
@@ -570,7 +629,7 @@ void CParticleEmitter2::Init() {
                 CParticleEmitter2::s_modernShaders[i] = CreateParticleShader(GxSh_Vertex, ParticleShaderCode::s_modernVariants[i]);
             }
 
-            for (uint32_t i = 0; i < 3; i++) {
+            for (uint32_t i = 0; i < 4; i++) {
                 CParticleEmitter2::s_modernPixelShaders[i] = CreateParticleShader(GxSh_Pixel, ParticleShaderCode::s_modernPixel[i]);
             }
 
@@ -631,6 +690,8 @@ void CParticleEmitter2::Destroy() {
             shader = nullptr;
         }
     }
+
+    DestroyRefractionCopy();
 
     for (CGxShader*& shader : CParticleEmitter2::s_modernRibbonShaders) {
         if (shader) {
@@ -1086,35 +1147,61 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
     uint32_t localLights = CShaderEffect::s_localLightCount > 4 ? 4 : CShaderEffect::s_localLightCount;
     uint32_t variant = (lit ? 30 : 0) + (CShaderEffect::s_lightEnabled ? 1 : 0) + 2 * localLights + 10 * shadow;
     int32_t modern = emitter->UsesModernShader() && CParticleEmitter2::ModernShadersAvailable();
+    CGxTex* sceneCopy = nullptr;
+
+    if (modern && emitter->IsModernRefraction()) {
+        sceneCopy = CParticleEmitter2::s_modernPixelShaders[3] ? RefractionSceneCopy() : nullptr;
+
+        if (!sceneCopy) {
+            g_theGxDevicePtr->PrimInstances(0, 0);
+            return;
+        }
+
+        g_theGxDevicePtr->RsPush();
+    }
 
     if (modern) {
         uint32_t combine = 0;
-        float layerScale[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        float layerModes[4] = { 1.0f, 1.0f, 3.0f, 3.0f };
 
         if (emitter->IsModernMultiTexture()) {
             combine = (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_THREE_COLOR) ? 2 : 1;
-            layerScale[0] = layerScale[1] = emitter->m_modern->m_layerScale[0];
-            layerScale[2] = layerScale[3] = emitter->m_modern->m_layerScale[1];
+            layerModes[0] = emitter->m_modern->m_layerScale[0];
+            layerModes[1] = emitter->m_modern->m_layerScale[1];
+            layerModes[2] = emitter->m_modern->m_layerModes[0];
+            layerModes[3] = emitter->m_modern->m_layerModes[1];
             g_theGxDevicePtr->RsSet(GxRs_Texture1, TextureGetGxTex(emitter->m_layerTextures[0], 0, nullptr));
             g_theGxDevicePtr->RsSet(GxRs_Texture2, TextureGetGxTex(emitter->m_layerTextures[1], 0, nullptr));
         }
 
-        float alphaTest = 1.0f / 255.0f;
-
-        if (emitter->m_params.m_materialBlend == GxBlend_Opaque) {
-            alphaTest = -1.0f;
-        } else if (emitter->m_params.m_materialBlend == GxBlend_AlphaKey) {
-            alphaTest = 128.0f / 255.0f;
-        }
-
+        float alphaTest = emitter->m_params.m_materialBlend == GxBlend_Opaque ? -1.0f : 1.0f / 255.0f;
+        float alphaKey = emitter->m_params.m_materialBlend == GxBlend_AlphaKey ? 128.0f / 255.0f : 0.0f;
         float fogAlphaTest[4] = { CShaderEffect::s_fogColorAlphaRef.x, CShaderEffect::s_fogColorAlphaRef.y, CShaderEffect::s_fogColorAlphaRef.z, alphaTest };
-        float multipliers[4] = { emitter->m_modern->m_colorMult, emitter->m_modern->m_alphaMult, 0.0f, 0.0f };
+        float multipliers[4] = { emitter->m_modern->m_colorMult, emitter->m_modern->m_alphaMult, 1.0f, alphaKey };
 
-        // HoT: multi-texture emitters combine their layers as Modx2, or Modx4 with flag 0x20000000, the layer art is authored around mid gray.
+        // HoT: retail scales the layer product x4 (rgb with flag 0x40000000, alpha with 0x20000000) or x2, and keys alpha on the scaled product.
         if (combine) {
-            multipliers[0] *= (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MODX4) ? 4.0f : 2.0f;
+            float colorScale = (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_THREE_COLOR) ? 4.0f : 2.0f;
+            float alphaScale = (emitter->m_modern->m_flags & HoT::Models::MODERN_PARTICLE_MODX4) ? 4.0f : 2.0f;
+            multipliers[0] *= colorScale;
+            multipliers[1] *= alphaScale;
+            multipliers[2] = alphaScale;
         }
-        GxShaderConstantsSet(GxSh_Vertex, 36, layerScale, 1);
+        // HoT: retail's SceneOcclusionComposite passes a one pixel tap, eta 100 / 133 and the projection x and y scales.
+        if (sceneCopy) {
+            combine = 3;
+            layerModes[0] = emitter->m_modern->m_layerScale[0];
+            layerModes[1] = emitter->m_modern->m_layerScale[1];
+            const CGxMatrixStack& projection = g_theGxDevicePtr->m_xforms[GxXform_Projection];
+            const C44Matrix& proj = projection.m_mtx[projection.m_level];
+            float refraction[8] = { 1.0f / static_cast<float>(s_refractionSize.x), 1.0f / static_cast<float>(s_refractionSize.y), 100.0f / 133.0f, 0.0f, proj.a0, proj.b1, 0.0f, 0.0f };
+            GxShaderConstantsSet(GxSh_Pixel, 35, refraction, 2);
+            g_theGxDevicePtr->RsSet(GxRs_Texture1, sceneCopy);
+            g_theGxDevicePtr->RsSet(GxRs_BlendingMode, GxBlend_Alpha);
+            g_theGxDevicePtr->RsSet(GxRs_DepthWrite, 0);
+        }
+
+        GxShaderConstantsSet(GxSh_Pixel, 34, layerModes, 1);
         GxShaderConstantsSet(GxSh_Pixel, 32, fogAlphaTest, 1);
         GxShaderConstantsSet(GxSh_Pixel, 33, multipliers, 1);
         g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_modernShaders[(lit ? 10 : 0) + (CShaderEffect::s_lightEnabled ? 1 : 0) + 2 * localLights]);
@@ -1139,6 +1226,10 @@ void CParticleEmitter2::RenderParticleInstances(CGxBuf* buf, uint32_t instanceCo
     if (modern) {
         GxRsSet(GxRs_Texture1, nullptr);
         GxRsSet(GxRs_Texture2, nullptr);
+    }
+
+    if (sceneCopy) {
+        g_theGxDevicePtr->RsPop();
     }
 }
 
@@ -1826,8 +1917,8 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
 
     const HoT::Models::ModernParticle* modern = this->m_modern;
 
-    // HoT: refraction emitters only distort the scene behind them, with no scene copy to sample they draw nothing.
-    if (modern && (modern->m_flags & HoT::Models::MODERN_PARTICLE_REFRACTION) && !(modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE)) {
+    // HoT: refraction emitters only bend the scene behind them, so without the refraction shader they draw nothing.
+    if (this->IsModernRefraction() && (!CParticleEmitter2::ModernShadersAvailable() || !CParticleEmitter2::s_modernPixelShaders[3])) {
         return 0;
     }
 
@@ -1857,7 +1948,7 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
             }
         }
 
-        if (modern->m_flags & HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE) {
+        if (modern->m_flags & (HoT::Models::MODERN_PARTICLE_MULTI_TEXTURE | HoT::Models::MODERN_PARTICLE_REFRACTION)) {
             ModernLayerOffsets(modern, particle, layers);
         }
 
@@ -1947,6 +2038,12 @@ int32_t CParticleEmitter2::BuildVertex(const CParticle2& particle, ParticleVerte
                 float cosAngle = cos(angle);
                 axisU = C3Vector(cosAngle * scale.x, sinAngle * scale.x, 0.0f);
                 axisV = C3Vector(-sinAngle * scale.y, cosAngle * scale.y, 0.0f);
+
+                // HoT: a modern emitter with this flag spins its quads about the bottom edge instead of the center.
+                if (modern && (modern->m_flags & HoT::Models::MODERN_PARTICLE_SPIN_ABOUT_EDGE)) {
+                    center.x += axisV.x;
+                    center.y += axisV.y;
+                }
             }
         }
 

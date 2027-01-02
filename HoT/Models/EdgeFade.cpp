@@ -3,10 +3,14 @@
 #include "HoT/Models/EdgeFade.h"
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxDevice/CGxShader.h"
+#include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/ShaderEffect/ShaderEffect.h"
 #include "HoT/Models/EdgeFadeShaderCode.h"
+#include "HoT/Models/ModernM2.h"
 
 namespace HoT::Models {
+
+static const uint32_t EDGE_FADE_CONSTANT = 240;
 
 static CGxDevice* s_registeredDevice = nullptr;
 static bool s_available = false;
@@ -69,6 +73,22 @@ const char* EdgeFadeVertexShader(const char* stockName) {
     }
 
     return stockName;
+}
+
+void SetEdgeFadeConstants(const ModernModel* model, const M2Batch* batch, int32_t fadeColor) {
+    float params[3];
+    EdgeFadeParams(model, batch, params);
+
+    // Retail ramps the facing linearly from params[1] to params[0] and raises it to params[2].
+    float range = params[0] - params[1];
+
+    if (range < 1.0e-6f && range > -1.0e-6f) {
+        range = 1.0e-6f;
+    }
+
+    float exponent = params[2] > 0.0f ? params[2] : 1.0f;
+    float constants[4] = { params[1], 1.0f / range, exponent, fadeColor ? 1.0f : 0.0f };
+    GxShaderConstantsSet(GxSh_Vertex, EDGE_FADE_CONSTANT, constants, 1);
 }
 
 }

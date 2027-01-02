@@ -28,6 +28,7 @@
 #include "Engine/Source/Os/OsMemory.h"
 #include "HoT/Models/EdgeFade.h"
 #include "HoT/Models/ModernM2.h"
+#include "HoT/Models/PhysicsBones.h"
 #include "WoW/Source/Object/ObjectClient/Types.h"
 
 // STATIC: 0x00A45644
@@ -190,22 +191,55 @@ int32_t M2Init(uint8_t* base, uint32_t size, const M2Data& data, M2Array<M2Array
     return 1;
 }
 
+// HoT: an array that runs past its buffer reads as empty instead of pointing outside it.
+template <class T>
+static bool FitsBuffer(const M2Array<T>& array, uint32_t size) {
+    return !array.m_count || (array.m_offset <= size && static_cast<uint64_t>(array.m_count) * sizeof(T) <= static_cast<uint64_t>(size) - array.m_offset);
+}
+
+template <class T>
+static void RelocateChecked(M2Array<T>& array, const uint8_t* base, uint32_t size) {
+    if (!FitsBuffer(array, size)) {
+        array.m_count = 0;
+    }
+
+    array.Relocate(base);
+}
+
+// HoT: times and keys of one sequence are kept or emptied together, and times never outnumber keys.
+template <class T>
+static void RelocateSequenceKeys(M2Array<uint32_t>& times, M2Array<T>& keys, const uint8_t* base, uint32_t size) {
+    if (!FitsBuffer(times, size) || !FitsBuffer(keys, size)) {
+        times.m_count = 0;
+        keys.m_count = 0;
+    } else if (times.m_count > keys.m_count) {
+        times.m_count = keys.m_count;
+    }
+
+    times.Relocate(base);
+    keys.Relocate(base);
+}
+
 // INLINED
 int32_t M2Init(uint8_t* base, uint32_t size, const M2Data& data, M2TrackBase& track) {
     if (s_sequenceIndex == 0xFFFFFFFF) {
         if (track.m_loopIndex == 0xFFFF) {
+            if (!FitsBuffer(track.m_sequenceTimes, size)) {
+                return 0;
+            }
+
             track.m_sequenceTimes.Relocate(base);
 
-            for (uint32_t i = 0; i < track.m_sequenceTimes.m_count; i++) {
+            for (uint32_t i = 0; i < track.m_sequenceTimes.m_count && i < data.m_sequences.m_count; i++) {
                 if (data.m_sequences[i].m_flags & 0x20) {
-                    track.m_sequenceTimes[i].Relocate(base);
+                    RelocateChecked(track.m_sequenceTimes[i], base, size);
                 }
             }
         } else if (!M2Init(base, size, data, track.m_sequenceTimes)) {
             return 0;
         }
     } else if (s_sequenceIndex < track.m_sequenceTimes.m_count) {
-        track.m_sequenceTimes[s_sequenceIndex].Relocate(s_sequenceData);
+        RelocateChecked(track.m_sequenceTimes[s_sequenceIndex], s_sequenceData, s_sequenceSize);
     }
 
     return 1;
@@ -216,36 +250,28 @@ template <class T>
 int32_t M2Init(uint8_t* base, uint32_t size, const M2Data& data, M2Track<T>& track) {
     if (s_sequenceIndex == 0xFFFFFFFF) {
         if (track.m_loopIndex == 0xFFFF) {
-            track.m_sequenceTimes.Relocate(base);
-
-            for (uint32_t i = 0; i < track.m_sequenceTimes.m_count; i++) {
-                if (data.m_sequences[i].m_flags & 0x20) {
-                    track.m_sequenceTimes[i].Relocate(base);
-                }
+            // HoT: the outer arrays are bounded, and a times list longer than its keys list is cut to it.
+            if (!FitsBuffer(track.m_sequenceTimes, size) || !FitsBuffer(track.m_sequenceKeys, size)) {
+                return 0;
             }
-        } else if (!M2Init(base, size, data, track.m_sequenceTimes)) {
-            return 0;
-        }
 
-        if (track.m_loopIndex == 0xFFFF) {
+            if (track.m_sequenceTimes.m_count > track.m_sequenceKeys.m_count) {
+                track.m_sequenceTimes.m_count = track.m_sequenceKeys.m_count;
+            }
+
+            track.m_sequenceTimes.Relocate(base);
             track.m_sequenceKeys.Relocate(base);
 
-            for (uint32_t i = 0; i < track.m_sequenceTimes.m_count; i++) {
+            for (uint32_t i = 0; i < track.m_sequenceTimes.m_count && i < data.m_sequences.m_count; i++) {
                 if (data.m_sequences[i].m_flags & M2Sequence::LOADED) {
-                    track.m_sequenceKeys[i].Relocate(base);
+                    RelocateSequenceKeys(track.m_sequenceTimes[i], track.m_sequenceKeys[i], base, size);
                 }
             }
-        } else if (!M2Init(base, size, data, track.m_sequenceKeys)) {
+        } else if (!M2Init(base, size, data, track.m_sequenceTimes) || !M2Init(base, size, data, track.m_sequenceKeys)) {
             return 0;
         }
-    } else {
-        if (s_sequenceIndex < track.m_sequenceTimes.m_count) {
-            track.m_sequenceTimes[s_sequenceIndex].Relocate(s_sequenceData);
-        }
-
-        if (s_sequenceIndex < track.m_sequenceKeys.m_count) {
-            track.m_sequenceKeys[s_sequenceIndex].Relocate(s_sequenceData);
-        }
+    } else if (s_sequenceIndex < track.m_sequenceTimes.m_count && s_sequenceIndex < track.m_sequenceKeys.m_count) {
+        RelocateSequenceKeys(track.m_sequenceTimes[s_sequenceIndex], track.m_sequenceKeys[s_sequenceIndex], s_sequenceData, s_sequenceSize);
     }
 
     return 1;
@@ -1808,6 +1834,7 @@ int32_t M2Init(uint8_t* base, uint32_t size, M2Data& data) {
 int32_t CM2Shared::FinishLoadingLowPrioritySequence(uint32_t sequenceIndex, uint8_t* buffer, uint32_t size) {
     s_sequenceIndex = sequenceIndex;
     s_sequenceData = buffer;
+    s_sequenceSize = size;
 
     int32_t result = M2Init(reinterpret_cast<uint8_t*>(this->m_data), this->m_fileSize, *this->m_data);
     M2Sequence* sequence = &this->m_data->m_sequences[sequenceIndex];
@@ -2205,6 +2232,9 @@ CM2Shared::~CM2Shared() {
         }
     }
 
+    // HoT: the physics def outlives every instance, CM2Model frees its own before releasing the shared model.
+    HoT::Models::DestroyPhysicsDef(this->m_physics);
+    this->m_physics = nullptr;
     HoT::Models::Destroy(this->m_modern);
     this->m_modern = nullptr;
 

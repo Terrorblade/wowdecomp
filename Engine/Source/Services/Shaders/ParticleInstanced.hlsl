@@ -16,7 +16,7 @@
 #define SHADOW 0
 #endif
 
-// HoT: modern (MD21) emitters, two scrolled layer coordinates and the EXP2 alpha cutoff for ParticleModernPixel.hlsl.
+// HoT: modern (MD21) emitters, the two layer scroll positions, the quad corner and the EXP2 alpha cutoff for ParticleModernPixel.hlsl.
 #ifndef MODERN
 #define MODERN 0
 #endif
@@ -40,7 +40,6 @@ float4 c_emissive : register(c29);
 float4 c_fog : register(c30);
 float4 c_worldView[3] : register(c31);
 float4 c_particleNormal : register(c35);
-float4 c_layerScale : register(c36);
 float4 c_shadow[12] : register(c224);
 
 struct VsIn {
@@ -63,7 +62,8 @@ struct VsOut {
     float2 texCoord : TEXCOORD0;
 #if MODERN
     float4 layers : TEXCOORD1;
-    float2 cutoffFog : TEXCOORD2;
+    float4 cutoffFog : TEXCOORD2;
+    float depth : TEXCOORD3;
 #endif
 #if SHADOW >= 1
     float3 shadowPosition : TEXCOORD1;
@@ -100,8 +100,9 @@ VsOut main(VsIn input) {
     output.texCoord = float2(dot(c_texMtx[0].xyw, uv1), dot(c_texMtx[1].xyw, uv1));
 
 #if MODERN
-    output.layers = float4(corner01 * c_layerScale.xy + input.layer0, corner01 * c_layerScale.zw + input.layer1Cutoff.xy);
-    output.cutoffFog = float2(input.layer1Cutoff.z, fog);
+    output.layers = float4(input.layer0, input.layer1Cutoff.xy);
+    output.cutoffFog = float4(input.layer1Cutoff.z, fog, corner01);
+    output.depth = abs(p.z);
 #else
     output.fog = fog;
 #endif

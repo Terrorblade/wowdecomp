@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include "Engine/Source/Services/RibbonEmitter.h"
 #include "Engine/Source/Base/Handle.h"
@@ -403,6 +404,7 @@ CRibbonEmitter::CRibbonEmitter() {
     this->m_texCoords.maxY = 0.0f;
     this->m_flags &= ~CRibbonEmitter::CONSTRUCTOR_RESET_MASK;
     this->m_layerCount = 1;
+    memset(this->m_layerRandom, 0, sizeof(this->m_layerRandom));
 
     for (uint32_t i = 0; i < 3; i++) {
         this->SetLayerTransform(i, nullptr);
@@ -442,8 +444,13 @@ void CRibbonEmitter::Initialize(float edgesPerSecond, float edgeLifetime, const 
     this->m_edgeLifetime = edgeLifetime;
     this->m_color = color;
     this->m_materials = materials;
-    // HoT: only modern files list fewer materials than textures, the rest are layers of the first material's pass.
-    this->m_layerCount = materials.m_count == 1 && textures.m_count > 1 ? (textures.m_count < 3 ? textures.m_count : 3) : 1;
+    // HoT: retail layers a one material ribbon only when it has a third texture, two textures draw the first alone.
+    this->m_layerCount = materials.m_count == 1 && textures.m_count >= 3 ? 3 : 1;
+
+    for (uint32_t i = 0; i < 2; i++) {
+        this->m_layerRandom[i][0] = this->m_layerCount > 1 ? static_cast<float>(rand()) / (static_cast<float>(RAND_MAX) + 1.0f) : 0.0f;
+        this->m_layerRandom[i][1] = this->m_layerCount > 1 ? static_cast<float>(rand()) / (static_cast<float>(RAND_MAX) + 1.0f) : 0.0f;
+    }
     DuplicateTextures(textures, this->m_textures);
     this->m_textureTypes = textureTypes;
     this->m_texCoords = texCoords;
@@ -576,7 +583,7 @@ void CRibbonEmitter::SetLayerTransform(uint32_t layer, const C44Matrix* matrix) 
     rows[7] = matrix->d1;
 }
 
-// HoT: draws the layers as one pass of the first material, the texture product scaled x2 for two layers and x4 for three.
+// HoT: draws the three layers as one pass of the first material, the texture product scaled x4 like retail's gpuribbon.
 int32_t CRibbonEmitter::RenderLayered(CGxBatch* batch) {
     CGxShader* pixelShader = CParticleEmitter2::s_modernRibbonShaders[this->m_layerCount - 1];
 
@@ -638,8 +645,16 @@ int32_t CRibbonEmitter::RenderLayered(CGxBatch* batch) {
     float fogAlphaTest[4] = { CShaderEffect::s_fogColorAlphaRef.x, CShaderEffect::s_fogColorAlphaRef.y, CShaderEffect::s_fogColorAlphaRef.z, alphaTest };
     float multipliers[4] = { scale, scale, 0.0f, 0.0f };
 
+    float layerMtx[2][8];
+    memcpy(layerMtx, this->m_layerTexMtx[1], sizeof(layerMtx));
+
+    for (uint32_t i = 0; i < 2; i++) {
+        layerMtx[i][3] += this->m_layerRandom[i][0];
+        layerMtx[i][7] += this->m_layerRandom[i][1];
+    }
+
     GxShaderConstantsSet(GxSh_Vertex, 6, this->m_layerTexMtx[0], 2);
-    GxShaderConstantsSet(GxSh_Vertex, 36, this->m_layerTexMtx[1], 4);
+    GxShaderConstantsSet(GxSh_Vertex, 36, layerMtx[0], 4);
     GxShaderConstantsSet(GxSh_Pixel, 32, fogAlphaTest, 1);
     GxShaderConstantsSet(GxSh_Pixel, 33, multipliers, 1);
     g_theGxDevicePtr->RsSet(GxRs_VertexShader, CParticleEmitter2::s_modernRibbonShaders[0]);

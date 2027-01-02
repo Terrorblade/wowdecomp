@@ -335,8 +335,9 @@ void CEffect::Release() {
 // OFFSET: 0x006F7C40
 void CEffect::InitFromUnit(C3Vector position, uint32_t time, int32_t spellId, const SpellVisualKitRec* kit, const SpellVisualEffectNameRec* effectName, const WOWGUID* guid, uint32_t flags, void (*callback)(CM2Model*, uint32_t, uint32_t, int32_t, uint32_t, uint64_t), uint32_t a9, const SpellVisualKitModelAttachRec* attach, WOWGUID transport) {
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(*guid, TYPE_UNIT, __FILE__, __LINE__));
+    CGObject_C* source = unit ? unit : ClntObjMgrObjectPtr(*guid, TYPE_DYNAMICOBJECT, __FILE__, __LINE__); // HoT: area triggers
 
-    if (!unit) {
+    if (!source) {
         return;
     }
 
@@ -349,7 +350,7 @@ void CEffect::InitFromUnit(C3Vector position, uint32_t time, int32_t spellId, co
     this->m_spellId = spellId;
     this->m_startTime = time;
     this->m_fadeTime = a9;
-    this->m_facing = unit->GetSmoothFacing();
+    this->m_facing = unit ? unit->GetSmoothFacing() : source->GetFacing(); // HoT: area triggers
     this->m_attachRec = attach;
     this->m_model = World::s_m2Scene->CreateModel(this->m_effectNameRec->m_fileName, 0);
 
@@ -364,7 +365,7 @@ void CEffect::InitFromUnit(C3Vector position, uint32_t time, int32_t spellId, co
         }
     }
 
-    this->LinkTo(&unit->m_effectList);
+    this->LinkTo(&source->m_effectList); // HoT: area triggers
 }
 
 // VERIFY: 2e373253 auto

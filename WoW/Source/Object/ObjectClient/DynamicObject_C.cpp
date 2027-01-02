@@ -1,4 +1,5 @@
 #include "DynamicObject_C.h"
+#include "Effect_C.h"
 #include "HoT/Spells/AreaTriggers.h"
 #include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
@@ -428,6 +429,12 @@ int32_t CGDynamicObject_C::GetModelFileName(const char** name) const {
 // OFFSET: 0x007051B0
 void CGDynamicObject_C::UpdateDisplay(uint32_t time) {
     HoT::AreaTriggers::Update(this); // HoT: area triggers
+
+    for (CEffect* effect = this->m_effectList; effect; ) { // HoT: area triggers
+        CEffect* next = effect->m_next;
+        effect->EffectUpdate();
+        effect = next;
+    }
 
     if (!(this->m_stateFlags & CGDynamicObject_C::SPELL_IN_TRANSIT) || Spell_C_IsSpellInTransit(this->m_dynamicObject->m_caster, this->m_dynamicObject->m_spellID, this->m_dynamicObject->m_castTime)) {
         return;

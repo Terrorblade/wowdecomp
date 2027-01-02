@@ -20,6 +20,16 @@ WowClientDB<RetailSpellVisualKitRec> g_retailSpellVisualKitDB;
 WowClientDB<RetailSpellVisualKitEffectRec> g_retailSpellVisualKitEffectDB;
 WowClientDB<RetailSpellVisualKitModelAttachRec> g_retailSpellVisualKitModelAttachDB;
 WowClientDB<RetailSpellVisualAnimRec> g_retailSpellVisualAnimDB;
+WowClientDB<RetailAnimKitRec> g_retailAnimKitDB;
+WowClientDB<RetailAnimKitSegmentRec> g_retailAnimKitSegmentDB;
+WowClientDB<RetailAnimKitConfigRec> g_retailAnimKitConfigDB;
+WowClientDB<RetailAnimKitConfigBoneSetRec> g_retailAnimKitConfigBoneSetDB;
+WowClientDB<RetailAnimKitBoneSetRec> g_retailAnimKitBoneSetDB;
+WowClientDB<RetailAnimKitBoneSetAliasRec> g_retailAnimKitBoneSetAliasDB;
+WowClientDB<RetailAnimKitPriorityRec> g_retailAnimKitPriorityDB;
+WowClientDB<RetailGlobalCurveRec> g_retailGlobalCurveDB;
+WowClientDB<RetailCurveRec> g_retailCurveDB;
+WowClientDB<RetailCurvePointRec> g_retailCurvePointDB;
 WowClientDB<RetailSpellVisualMissileRec> g_retailSpellVisualMissileDB;
 
 template <class T>
@@ -211,6 +221,100 @@ bool RetailSpellVisualMissileRec::Read(SFileImpl* file, const char* stringBuffer
     return ReadRow(file, this);
 }
 
+const char* RetailAnimKitRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKit.dbc";
+}
+
+bool RetailAnimKitRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailAnimKitSegmentRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitSegment.dbc";
+}
+
+bool RetailAnimKitSegmentRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailAnimKitConfigRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitConfig.dbc";
+}
+
+bool RetailAnimKitConfigRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailAnimKitConfigBoneSetRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitConfigBoneSet.dbc";
+}
+
+bool RetailAnimKitConfigBoneSetRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailAnimKitBoneSetRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitBoneSet.dbc";
+}
+
+bool RetailAnimKitBoneSetRec::Read(SFileImpl* file, const char* stringBuffer) {
+    uint32_t nameOffset;
+
+    bool ok = ReadValue(file, this->m_id)
+        && ReadValue(file, nameOffset)
+        && ReadValue(file, this->m_boneDataID)
+        && ReadValue(file, this->m_parentAnimKitBoneSetID)
+        && ReadValue(file, this->m_altAnimKitBoneSetID)
+        && ReadValue(file, this->m_altBoneDataID);
+
+    if (!ok) {
+        return false;
+    }
+
+    this->m_name = StringAt(stringBuffer, nameOffset);
+    return true;
+}
+
+const char* RetailAnimKitBoneSetAliasRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitBoneSetAlias.dbc";
+}
+
+bool RetailAnimKitBoneSetAliasRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailAnimKitPriorityRec::GetFilename() {
+    return "DBFilesClient\RetailAnimKitPriority.dbc";
+}
+
+bool RetailAnimKitPriorityRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailGlobalCurveRec::GetFilename() {
+    return "DBFilesClient\RetailGlobalCurve.dbc";
+}
+
+bool RetailGlobalCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailCurveRec::GetFilename() {
+    return "DBFilesClient\RetailCurve.dbc";
+}
+
+bool RetailCurveRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailCurvePointRec::GetFilename() {
+    return "DBFilesClient\RetailCurvePoint.dbc";
+}
+
+bool RetailCurvePointRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
 static_assert(sizeof(SpellClassMaskExtensionRec) == SpellClassMaskExtensionRec::s_rowSize);
 static_assert(sizeof(SpellCustomAttrRec) == SpellCustomAttrRec::s_rowSize);
 static_assert(sizeof(HDDisplaySwapRec) == HDDisplaySwapRec::s_rowSize);
@@ -224,6 +328,15 @@ static_assert(sizeof(RetailSpellVisualKitEffectRec) == RetailSpellVisualKitEffec
 static_assert(sizeof(RetailSpellVisualKitModelAttachRec) == RetailSpellVisualKitModelAttachRec::s_rowSize);
 static_assert(sizeof(RetailSpellVisualAnimRec) == RetailSpellVisualAnimRec::s_rowSize);
 static_assert(sizeof(RetailSpellVisualMissileRec) == RetailSpellVisualMissileRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitRec) == RetailAnimKitRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitSegmentRec) == RetailAnimKitSegmentRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitConfigRec) == RetailAnimKitConfigRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitConfigBoneSetRec) == RetailAnimKitConfigBoneSetRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitBoneSetAliasRec) == RetailAnimKitBoneSetAliasRec::s_rowSize);
+static_assert(sizeof(RetailAnimKitPriorityRec) == RetailAnimKitPriorityRec::s_rowSize);
+static_assert(sizeof(RetailGlobalCurveRec) == RetailGlobalCurveRec::s_rowSize);
+static_assert(sizeof(RetailCurveRec) == RetailCurveRec::s_rowSize);
+static_assert(sizeof(RetailCurvePointRec) == RetailCurvePointRec::s_rowSize);
 
 template <class T>
 static void LoadOptional(WowClientDB<T>& db) {
@@ -249,6 +362,16 @@ void LoadCustomTables() {
     LoadOptional(g_retailSpellVisualKitModelAttachDB);
     LoadOptional(g_retailSpellVisualAnimDB);
     LoadOptional(g_retailSpellVisualMissileDB);
+    LoadOptional(g_retailAnimKitDB);
+    LoadOptional(g_retailAnimKitSegmentDB);
+    LoadOptional(g_retailAnimKitConfigDB);
+    LoadOptional(g_retailAnimKitConfigBoneSetDB);
+    LoadOptional(g_retailAnimKitBoneSetDB);
+    LoadOptional(g_retailAnimKitBoneSetAliasDB);
+    LoadOptional(g_retailAnimKitPriorityDB);
+    LoadOptional(g_retailGlobalCurveDB);
+    LoadOptional(g_retailCurveDB);
+    LoadOptional(g_retailCurvePointDB);
 }
 
 uint32_t GetSpellCustomAttributes(int32_t spellId) {

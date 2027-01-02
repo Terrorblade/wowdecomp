@@ -132,6 +132,7 @@ class CEffect {
     uint32_t m_visualInstance; // HoT: retail spell visuals
     uint32_t m_visualSeed;
     uint32_t m_visualPhase;
+    int32_t m_visualVariation;
 
     CEffect();
     ~CEffect();

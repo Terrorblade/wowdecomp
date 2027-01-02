@@ -43,7 +43,7 @@ bool IsRetailAttach(const SpellVisualKitModelAttachRec* attach);
 // Retail SpellVisualKitModelAttach flag 0x8: on an area trigger the model is sized to the
 // trigger shape and the effect name scale window does not clamp it.
 bool ScalesToAreaTrigger(const SpellVisualKitModelAttachRec* attach);
-void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, C44Matrix& matrix, float facing);
+void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, uint32_t spellId, C44Matrix& matrix, float facing);
 
 // Effects created while a scope is open belong to that kit instance.
 class InstanceScope {

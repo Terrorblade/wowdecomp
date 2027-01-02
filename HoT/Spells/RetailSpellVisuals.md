@@ -119,7 +119,7 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 | 20 | AnimID | -1 for none |
 | 21 | EndAnimID | -1 for none |
 | 22 | AnimKitID | |
-| 23 | Flags | 0x8: on an area trigger the model is sized like retail AreaTriggerComputeScale, shape radius divided by the effect's AreaEffectSize (retail EffectRadius) or else the model's bounding radius, then times Scale, and the effect name min and max do not clamp it. Other flags are not read yet |
+| 23 | Flags | 0x8: on an area trigger the model is sized like retail AreaTriggerComputeScale, shape radius divided by the effect's AreaEffectSize (retail EffectRadius) or else the model's bounding radius, then times Scale, and the effect name min and max do not clamp it. 0x1: the loop anim keeps the variation the start anim played. 0x80: the start anim plays variation 0, sped up or slowed so it ends when the row's end event fires (cast end, channel end, or an end that already fired). When the end is not known yet it plays at normal speed, retail divides by a garbage span there. 0x400: the scale is RetailGlobalCurve type 26 evaluated at the spell's first effect radius (following TRIGGER_MISSILE 32 and 148 into the triggered spell, 10 deep at most), replacing Scale and ScaleVariation when it is not 0. Other flags are not read yet |
 | 24 | StartDelay | float, seconds |
 | 25 | StartDelayVariation | float, seconds (retail column Field_9_0_1_33978_021) |
 
@@ -153,3 +153,7 @@ Types the client plays today: 2 model attach (Effect is a RetailSpellVisualKitMo
 | 18 | MissileMotionID | ours |
 | 19 | AnimKitID | |
 | 20 | DecayTimeAfterImpact | ms |
+
+## RetailGlobalCurve.dbc, RetailCurve.dbc, RetailCurvePoint.dbc
+
+Retail GlobalCurve, Curve and CurvePoint copied as they are, read by `HoT/DB/ParameterCurve` (a port of retail ParameterCurve_C). GlobalCurve is ID, CurveID, Type, Subtype. Curve is ID, Type, Flags. CurvePoint is ID, PosX, PosY, PosPreSquishX, PosPreSquishY, CurveID, OrderIndex. Curve Type 0 is linear, 1 cosine (catmull from 4 points), 2 bezier, 3 linear, 4 always 0, 5 step. Only GlobalCurve type 26 (area warning model scale, for attach flag 0x400) is read so far.

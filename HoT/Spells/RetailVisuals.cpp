@@ -10,6 +10,7 @@
 #include "HoT/Core/Log.h"
 #include "HoT/Core/Modules.h"
 #include "HoT/DB/Custom.h"
+#include "HoT/DB/ParameterCurve.h"
 #include "HoT/DB/Tables.h"
 #include "Engine/Source/Model2/Attachment.h"
 #include "Engine/Source/Model2/M2Model.h"
@@ -31,6 +32,7 @@
 #include "WoW/Source/Object/ObjectClient/Types.h"
 #include "WoW/Source/Object/ObjectClient/Unit_C.h"
 #include "WoW/Source/ObjectMgrClient/ObjectMgrClient.h"
+#include "WoW/Source/WorldClient/FrameTime.h"
 
 namespace HoT::RetailVisuals {
 
@@ -91,7 +93,12 @@ static const uint32_t KIT_FLAG_GROUP_SCOPE = 0x2000000 | 0x8000;
 static const uint32_t KIT_FLAG_LOOP_STAND = 0x20;
 static const uint32_t KIT_FLAG1_HIDE_TARGET_MINE = 0x1;
 static const uint32_t KIT_FLAG1_USE_DESTINATION = 0x4;
+static const uint32_t ATTACH_FLAG_KEEP_VARIATION = 0x1;
 static const uint32_t ATTACH_FLAG_SCALE_TO_AREA_TRIGGER = 0x8;
+static const uint32_t ATTACH_FLAG_STRETCH_TO_END = 0x80;
+static const uint32_t ATTACH_FLAG_AREA_WARNING_SCALE = 0x400;
+static const float SPELL_MOD_EPSILON = 2.3841858e-7f;
+static const int32_t AREA_WARNING_MAX_DEPTH = 10;
 static const uint32_t VISUAL_FLAG_FIRE_NOW = 0x4 | 0x10000000;
 static const uint32_t MISSILE_FLAG_FOLLOW_GROUND = 0x1;
 static const uint32_t MISSILE_FLAG_TARGET_HEIGHT = 0x8;
@@ -141,6 +148,7 @@ struct Data {
     std::unordered_map<int32_t, VisualEntry> m_visuals;
     std::unordered_map<int32_t, std::vector<RetailSpellXSpellVisualRec>> m_spells;
     std::vector<uint64_t> m_spellBits;
+    std::unordered_map<uint32_t, float> m_areaScales;
 };
 
 struct SubState {
@@ -1105,7 +1113,62 @@ bool ScalesToAreaTrigger(const SpellVisualKitModelAttachRec* attach) {
     return entry && (entry->m_row.m_flags & ATTACH_FLAG_SCALE_TO_AREA_TRIGGER);
 }
 
-void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, C44Matrix& matrix, float facing) {
+// SpellGetAreaWarningRadius: the first effect radius of the spell, following triggered missiles.
+static float AreaWarningRadius(uint32_t spellId, int32_t depth) {
+    SpellRec spell;
+
+    if (depth > AREA_WARNING_MAX_DEPTH || !g_spellDB.GetRecord(spellId, &spell)) {
+        return 0.0f;
+    }
+
+    for (int32_t index = 0; index < NUM_SPELL_EFFECTS; index++) {
+        if (!spell.m_effect[index]) {
+            continue;
+        }
+
+        if (spell.m_effect[index] == SPELL_EFFECT_TRIGGER_MISSILE || spell.m_effect[index] == SPELL_EFFECT_TRIGGER_MISSILE_SPELL_WITH_VALUE) {
+            float radius = AreaWarningRadius(static_cast<uint32_t>(spell.m_effectTriggerSpell[index]), depth + 1);
+
+            if (std::fabs(radius) >= SPELL_MOD_EPSILON) {
+                return radius;
+            }
+        }
+
+        const SpellRadiusRec* record = g_spellRadiusDB.GetRecord(spell.m_effectRadiusIndex[index]);
+
+        if (record && std::fabs(record->m_radius) >= SPELL_MOD_EPSILON) {
+            return record->m_radius;
+        }
+    }
+
+    return 0.0f;
+}
+
+// ObjectAttachedModelAreaScale: flag 0x400 sizes the model to the spell radius through GlobalCurve 26.
+static float AreaScale(const RetailSpellVisualKitModelAttachRec& row, uint32_t spellId) {
+    if (!(row.m_flags & ATTACH_FLAG_AREA_WARNING_SCALE)) {
+        return 0.0f;
+    }
+
+    auto found = s_data->m_areaScales.find(spellId);
+
+    if (found != s_data->m_areaScales.end()) {
+        return found->second;
+    }
+
+    float scale = 0.0f;
+    float radius = AreaWarningRadius(spellId, 0);
+
+    if (std::fabs(radius) >= SPELL_MOD_EPSILON) {
+        int32_t curve = ParameterCurve::GlobalCurve(ParameterCurve::GLOBAL_CURVE_AREA_WARNING_MODEL_SCALE);
+        scale = curve ? ParameterCurve::Evaluate(curve, radius) : 0.0f;
+    }
+
+    s_data->m_areaScales.emplace(spellId, scale);
+    return scale;
+}
+
+void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, uint32_t spellId, C44Matrix& matrix, float facing) {
     const AttachEntry* entry = AsEntry(attach);
 
     if (!entry) {
@@ -1125,10 +1188,16 @@ void ApplyAttach(const SpellVisualKitModelAttachRec* attach, uint32_t seed, C44M
     varied.m_roll = row.m_roll + row.m_rollVariation * Signed(seed, 6);
     CEffect::ApplyModelAttachRecToMatrix(&varied, matrix, facing);
 
-    float scale = row.m_scale + row.m_scaleVariation * Signed(seed, 7);
+    float scale = AreaScale(row, spellId);
 
-    if (scale <= 0.0f) {
-        scale = row.m_scale > 0.0f ? 0.001f : 1.0f;
+    if (std::fabs(scale) >= 0.001f) {
+        scale = std::max(scale, 0.001f);
+    } else {
+        scale = row.m_scale + row.m_scaleVariation * Signed(seed, 7);
+
+        if (scale <= 0.0f) {
+            scale = row.m_scale > 0.0f ? 0.001f : 1.0f;
+        }
     }
 
     if (scale != 1.0f) {
@@ -1157,7 +1226,7 @@ uint32_t NewSeed() {
     return s_seed;
 }
 
-static void PlaySequence(CEffect* effect, uint32_t phase, uint32_t sequence);
+static void PlaySequence(CEffect* effect, uint32_t phase, uint32_t sequence, uint32_t variation = 0xFFFFFFFF, float speed = 1.0f);
 
 static void SequenceHandler(CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted, uint32_t time, uint64_t param);
 
@@ -1177,10 +1246,22 @@ static int32_t LoopSequence(CEffect* effect, const AttachEntry* entry) {
     return ANIM_EFFECT_STAND;
 }
 
-static void PlaySequence(CEffect* effect, uint32_t phase, uint32_t sequence) {
+static void PlaySequence(CEffect* effect, uint32_t phase, uint32_t sequence, uint32_t variation, float speed) {
     effect->m_visualPhase = phase;
     effect->m_model->SetSequenceCallback(reinterpret_cast<void*>(&SequenceHandler), reinterpret_cast<uintptr_t>(effect));
-    effect->m_model->SetBoneSequence(0xFFFFFFFF, sequence, 0xFFFFFFFF, 0, 1.0f, 1, 1);
+    effect->m_model->SetBoneSequence(0xFFFFFFFF, sequence, variation, 0, speed, 1, 1);
+}
+
+// Flag 0x1: the loop keeps the variation the start anim played, when the loop anim has it.
+static int32_t KeptVariation(CEffect* effect, const AttachEntry* entry, uint32_t boneId, uint32_t loop) {
+    M2BoneSequenceInfo info;
+
+    if (!entry || !(entry->m_row.m_flags & ATTACH_FLAG_KEEP_VARIATION) || !effect->m_model->GetBoneSequenceInfo(boneId, info)) {
+        return -1;
+    }
+
+    uint32_t count = effect->m_model->FindSequenceVariationCount(effect->m_model->m_shared->m_data, loop);
+    return info.m_variationIndex < count ? static_cast<int32_t>(info.m_variationIndex) : -1;
 }
 
 static void PlayEnd(CEffect* effect, const AttachEntry* entry) {
@@ -1203,15 +1284,18 @@ static void SequenceHandler(CM2Model* model, uint32_t boneId, uint32_t sequenceI
     const AttachEntry* entry = AsEntry(effect->m_attachRec);
 
     switch (effect->m_visualPhase) {
-        case PHASE_START:
-            PlaySequence(effect, PHASE_LOOP, static_cast<uint32_t>(entry ? LoopSequence(effect, entry) : ANIM_EFFECT_STAND));
+        case PHASE_START: {
+            uint32_t loop = static_cast<uint32_t>(entry ? LoopSequence(effect, entry) : ANIM_EFFECT_STAND);
+            effect->m_visualVariation = KeptVariation(effect, entry, boneId, loop);
+            PlaySequence(effect, PHASE_LOOP, loop, static_cast<uint32_t>(effect->m_visualVariation));
             break;
+        }
 
         case PHASE_LOOP:
             if (effect->m_flags & CEffect::EFFECT_CALLBACK_LIFETIME) {
                 PlayEnd(effect, entry);
             } else {
-                PlaySequence(effect, PHASE_LOOP, sequenceId);
+                PlaySequence(effect, PHASE_LOOP, sequenceId, static_cast<uint32_t>(effect->m_visualVariation));
             }
 
             break;
@@ -1219,6 +1303,91 @@ static void SequenceHandler(CM2Model* model, uint32_t boneId, uint32_t sequenceI
         default:
             effect->MoveToDestroyList();
             break;
+    }
+}
+
+static const Play* FindPlay(uint32_t instance, const Context** owner) {
+    for (const auto& pair : s_contexts) {
+        for (const Play& play : pair.second.m_plays) {
+            if (play.m_instance == instance) {
+                *owner = &pair.second;
+                return &play;
+            }
+        }
+    }
+
+    return nullptr;
+}
+
+// ClientSpellCastGetEventTime for the end of a play: the time its end event fires, on the Now() clock.
+static bool PredictEnd(const Context& context, const Play& play, uint32_t& at) {
+    if (play.m_hasEnd) {
+        at = play.m_endAt;
+        return true;
+    }
+
+    CGUnit_C* caster = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(context.m_caster, TYPE_UNIT, __FILE__, __LINE__));
+
+    if (!caster) {
+        return false;
+    }
+
+    switch (play.m_event->m_endEvent) {
+        case EVENT_PRECAST_END:
+        case EVENT_CAST:
+            if (caster->m_castingSpellId != static_cast<uint32_t>(context.m_spellId) || !caster->m_castEndTime) {
+                return false;
+            }
+
+            at = Now() + static_cast<uint32_t>(static_cast<int32_t>(caster->m_castEndTime - FrameTime::s_curTimeMs));
+            return true;
+
+        case EVENT_CHANNEL_END:
+            if (caster->m_channelSpellId != static_cast<uint32_t>(context.m_spellId) || !caster->m_channelEndTime) {
+                return false;
+            }
+
+            at = caster->m_channelEndTime;
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+// Flag 0x80: the start anim plays variation 0, stretched so it ends when the play ends. Retail
+// divides by a garbage span when the end is unknown, we play it at normal speed instead.
+static bool StretchToEnd(CEffect* effect, const AttachEntry* entry, uint32_t anim, float& speed) {
+    const Context* context = nullptr;
+    const Play* play = (entry->m_row.m_flags & ATTACH_FLAG_STRETCH_TO_END) ? FindPlay(effect->m_visualInstance, &context) : nullptr;
+    uint32_t end = 0;
+
+    if (!play) {
+        return false;
+    }
+
+    speed = 1.0f;
+
+    if (PredictEnd(*context, *play, end)) {
+        int32_t span = static_cast<int32_t>(end - Now());
+        M2SequenceInfo info;
+        effect->m_model->GetSequenceInfo(anim, 0, info);
+
+        if (span > 0 && info.m_duration) {
+            speed = static_cast<float>(info.m_duration) / static_cast<float>(span);
+        }
+    }
+
+    return true;
+}
+
+static void PlayStart(CEffect* effect, const AttachEntry* entry, uint32_t anim) {
+    float speed = 1.0f;
+
+    if (StretchToEnd(effect, entry, anim, speed)) {
+        PlaySequence(effect, PHASE_START, anim, 0, speed);
+    } else {
+        PlaySequence(effect, PHASE_START, anim);
     }
 }
 
@@ -1230,9 +1399,9 @@ bool OnEffectModelLoaded(CEffect* effect, CM2Model* model) {
     }
 
     if (HasSequence(effect, entry->m_row.m_startAnimID)) {
-        PlaySequence(effect, PHASE_START, static_cast<uint32_t>(entry->m_row.m_startAnimID));
+        PlayStart(effect, entry, static_cast<uint32_t>(entry->m_row.m_startAnimID));
     } else if (HasSequence(effect, ANIM_BIRTH)) {
-        PlaySequence(effect, PHASE_START, ANIM_BIRTH);
+        PlayStart(effect, entry, ANIM_BIRTH);
     } else {
         PlaySequence(effect, PHASE_LOOP, static_cast<uint32_t>(LoopSequence(effect, entry)));
     }

@@ -381,6 +381,171 @@ class RetailSpellVisualMissileRec {
     bool Read(SFileImpl* file, const char* stringBuffer);
 };
 
+// Retail AnimKit tables, field for field with 12.1.7, see HoT/Animation/AnimKit.h.
+class RetailAnimKitRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ uint32_t m_oneShotDuration;
+    /* 0008 */ int32_t m_oneShotStopAnimKitID;
+    /* 000C */ int32_t m_lowDefAnimKitID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitSegmentRec {
+    public:
+    static const int32_t s_numColumns = 20;
+    static const int32_t s_rowSize = 80;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_parentAnimKitID;
+    /* 0008 */ int32_t m_orderIndex;
+    /* 000C */ int32_t m_animID;
+    /* 0010 */ uint32_t m_animStartTime;
+    /* 0014 */ int32_t m_animKitConfigID;
+    /* 0018 */ int32_t m_startCondition;
+    /* 001C */ int32_t m_startConditionParam;
+    /* 0020 */ uint32_t m_startConditionDelay;
+    /* 0024 */ int32_t m_endCondition;
+    /* 0028 */ uint32_t m_endConditionParam;
+    /* 002C */ uint32_t m_endConditionDelay;
+    /* 0030 */ float m_speed;
+    /* 0034 */ uint32_t m_segmentFlags;
+    /* 0038 */ int32_t m_forcedVariation;
+    /* 003C */ uint32_t m_overrideConfigFlags;
+    /* 0040 */ int32_t m_loopToSegmentIndex;
+    /* 0044 */ int32_t m_blendInTimeMs;
+    /* 0048 */ int32_t m_blendOutTimeMs;
+    /* 004C */ float m_field18;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitConfigRec {
+    public:
+    static const int32_t s_numColumns = 2;
+    static const int32_t s_rowSize = 8;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ uint32_t m_configFlags;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitConfigBoneSetRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_animKitBoneSetID;
+    /* 0008 */ int32_t m_animKitPriorityID;
+    /* 000C */ int32_t m_parentAnimKitConfigID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitBoneSetRec {
+    public:
+    static const int32_t s_numColumns = 6;
+    static const int32_t s_rowSize = 24;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ const char* m_name;
+    int32_t m_boneDataID;
+    int32_t m_parentAnimKitBoneSetID;
+    int32_t m_altAnimKitBoneSetID;
+    int32_t m_altBoneDataID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitBoneSetAliasRec {
+    public:
+    static const int32_t s_numColumns = 3;
+    static const int32_t s_rowSize = 12;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_boneDataID;
+    /* 0008 */ int32_t m_animKitBoneSetID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailAnimKitPriorityRec {
+    public:
+    static const int32_t s_numColumns = 2;
+    static const int32_t s_rowSize = 8;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_priority;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+// Retail curves, see HoT/DB/ParameterCurve.h.
+class RetailGlobalCurveRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_curveID;
+    /* 0008 */ int32_t m_type;
+    /* 000C */ int32_t m_subtype;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailCurveRec {
+    public:
+    static const int32_t s_numColumns = 3;
+    static const int32_t s_rowSize = 12;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_type;
+    /* 0008 */ uint32_t m_flags;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailCurvePointRec {
+    public:
+    static const int32_t s_numColumns = 7;
+    static const int32_t s_rowSize = 28;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ float m_pos[2];
+    /* 000C */ float m_posPreSquish[2];
+    /* 0014 */ int32_t m_curveID;
+    /* 0018 */ int32_t m_orderIndex;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
 extern WowClientDB<SpellClassMaskExtensionRec> g_spellClassMaskExtensionDB;
 extern WowClientDB<SpellCustomAttrRec> g_spellCustomAttrDB;
 extern WowClientDB<HDCharacterManifestRec> g_hdCharacterManifestDB;
@@ -397,6 +562,16 @@ extern WowClientDB<RetailSpellVisualKitEffectRec> g_retailSpellVisualKitEffectDB
 extern WowClientDB<RetailSpellVisualKitModelAttachRec> g_retailSpellVisualKitModelAttachDB;
 extern WowClientDB<RetailSpellVisualAnimRec> g_retailSpellVisualAnimDB;
 extern WowClientDB<RetailSpellVisualMissileRec> g_retailSpellVisualMissileDB;
+extern WowClientDB<RetailAnimKitRec> g_retailAnimKitDB;
+extern WowClientDB<RetailAnimKitSegmentRec> g_retailAnimKitSegmentDB;
+extern WowClientDB<RetailAnimKitConfigRec> g_retailAnimKitConfigDB;
+extern WowClientDB<RetailAnimKitConfigBoneSetRec> g_retailAnimKitConfigBoneSetDB;
+extern WowClientDB<RetailAnimKitBoneSetRec> g_retailAnimKitBoneSetDB;
+extern WowClientDB<RetailAnimKitBoneSetAliasRec> g_retailAnimKitBoneSetAliasDB;
+extern WowClientDB<RetailAnimKitPriorityRec> g_retailAnimKitPriorityDB;
+extern WowClientDB<RetailGlobalCurveRec> g_retailGlobalCurveDB;
+extern WowClientDB<RetailCurveRec> g_retailCurveDB;
+extern WowClientDB<RetailCurvePointRec> g_retailCurvePointDB;
 
 void LoadCustomTables();
 

@@ -281,6 +281,16 @@ const std::vector<Table>& ClientTables() {
         Make(g_retailSpellVisualKitModelAttachDB),
         Make(g_retailSpellVisualAnimDB),
         Make(g_retailSpellVisualMissileDB),
+        Make(g_retailAnimKitDB),
+        Make(g_retailAnimKitSegmentDB),
+        Make(g_retailAnimKitConfigDB),
+        Make(g_retailAnimKitConfigBoneSetDB),
+        Make(g_retailAnimKitBoneSetDB),
+        Make(g_retailAnimKitBoneSetAliasDB),
+        Make(g_retailAnimKitPriorityDB),
+        Make(g_retailGlobalCurveDB),
+        Make(g_retailCurveDB),
+        Make(g_retailCurvePointDB),
     };
 
     return tables;

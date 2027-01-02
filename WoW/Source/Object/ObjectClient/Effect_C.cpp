@@ -317,6 +317,7 @@ CEffect::CEffect() {
     this->m_visualInstance = HoT::RetailVisuals::CurrentInstance(); // HoT: retail spell visuals
     this->m_visualSeed = this->m_visualInstance ? HoT::RetailVisuals::NewSeed() : 0;
     this->m_visualPhase = 0;
+    this->m_visualVariation = -1;
 }
 
 // VERIFY: c30a71c8 auto
@@ -1098,7 +1099,7 @@ C44Matrix* CEffect::TransformPosition(C44Matrix* matrix, CGObject_C* object) {
     matrix->Scale(scale);
 
     if (this->m_attachRec) {
-        HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, *matrix, (this->m_flags & EFFECT_FIXED_FACING) ? this->m_facing : facing); // HoT: retail spell visuals
+        HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, this->m_spellId, *matrix, (this->m_flags & EFFECT_FIXED_FACING) ? this->m_facing : facing); // HoT: retail spell visuals
     }
 
     return matrix;
@@ -1190,7 +1191,7 @@ int32_t CEffect::UpdateAttachment() {
         C44Matrix transform;
 
         if (this->m_attachRec) {
-            HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, transform, 0.0f); // HoT: retail spell visuals
+            HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, this->m_spellId, transform, 0.0f); // HoT: retail spell visuals
         }
 
         transform.Scale(scale);

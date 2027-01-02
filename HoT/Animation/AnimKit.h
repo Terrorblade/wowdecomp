@@ -344,6 +344,8 @@ void AnimKitManagerSetIdle(CAnimKitManager* manager);
 void AnimKitManagerSetPending(CAnimKitManager* manager, uint32_t flags);
 int32_t AnimKitManagerGetTime(CAnimKitManager* manager);
 bool AnimKitManagerSyncModel(CAnimKitManager* manager, CM2Model* target, CAnimKitManager* owner, bool synced);
+// HoT: sets the bone sets held by kits on the model again, for when other code wrote over them.
+void AnimKitManagerReapplyHeld(CAnimKitManager* manager);
 bool AnimKitManagerApplyClonePose(CAnimKitManager* manager, const CloneEffectPose* pose, const CloneEffectPose* previous);
 
 // Playing and controlling kits through handles.

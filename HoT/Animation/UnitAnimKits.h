@@ -21,8 +21,12 @@ void UnitStopAnimKit(uint64_t guid, AnimKitHandle& handle);
 // The unit's manager, made on first use when create is set.
 CAnimKitManager* UnitAnimKitManager(CGUnit_C* unit, bool create);
 
-// True when a kit holds the bone set of boneId, or a set above it, on the unit's own model.
-bool UnitAnimKitHoldsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId);
+// True when a kit holds the bone set of boneId, or a set above it, on the unit's own model, so the
+// stock call is skipped. The full body set gives way while the legs move.
+bool UnitAnimKitClaimsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId);
+
+// Called from CGUnit_C::AnimEndCallback, the unit keeps its sequence callback and the manager hears ends through it.
+void UnitAnimKitSequenceEnded(CGUnit_C* unit, CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted);
 
 // Per frame: follows model swaps, frees managers of units that are gone, refreshes base animations.
 void UnitAnimKitsUpdate();

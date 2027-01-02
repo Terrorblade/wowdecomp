@@ -5987,6 +5987,23 @@ static void AnimKitSyncBoneFlags(CM2Model* source, CM2Model* target, uint32_t bo
     }
 }
 
+void AnimKitManagerReapplyHeld(CAnimKitManager* manager) {
+    bool any = false;
+
+    for (AnimKitBoneSetInst& boneSet : manager->m_boneSets) {
+        for (AnimKitSegmentBoneSetInst* bone : boneSet.m_bones) {
+            if (bone) {
+                bone->m_flags |= 2;
+                any = true;
+            }
+        }
+    }
+
+    if (any) {
+        AnimKitManagerEvaluate(manager, 0);
+    }
+}
+
 bool AnimKitManagerSyncModel(CAnimKitManager* manager, CM2Model* target, CAnimKitManager* owner, bool synced) {
     if (!target) {
         return false;

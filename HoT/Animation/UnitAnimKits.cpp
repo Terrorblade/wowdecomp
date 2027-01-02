@@ -18,6 +18,7 @@ struct UnitEntry {
     CAnimKitManager* m_manager;
     CM2Model* m_model;
     uint32_t m_kits;
+    bool m_yielded;
 };
 
 static std::unordered_map<uint64_t, UnitEntry> s_units;
@@ -46,8 +47,9 @@ static void BindModel(UnitEntry& entry, CM2Model* model) {
         return;
     }
 
+    // The unit's own AnimEndCallback stays on the model and forwards to the manager, see UnitAnimKitSequenceEnded.
     AnimKitModelOptions options;
-    options.m_hookSequences = 1;
+    options.m_hookSequences = 0;
     AnimKitManagerSetModel(entry.m_manager, model, &options);
     entry.m_model = model;
 }
@@ -65,7 +67,7 @@ CAnimKitManager* UnitAnimKitManager(CGUnit_C* unit, bool create) {
             return nullptr;
         }
 
-        found = s_units.emplace(guid, UnitEntry{ AnimKitManagerCreate(), nullptr, 0 }).first;
+        found = s_units.emplace(guid, UnitEntry{ AnimKitManagerCreate(), nullptr, 0, false }).first;
     }
 
     BindModel(found->second, unit->m_worldModel);
@@ -118,7 +120,19 @@ static bool HeldSlot(const CAnimKitManager* manager, uint32_t slot) {
     return boneSet.m_bones[0] || boneSet.m_bones[1];
 }
 
-bool UnitAnimKitHoldsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId) {
+void UnitAnimKitSequenceEnded(CGUnit_C* unit, CM2Model* model, uint32_t boneId, uint32_t sequenceId, int32_t interrupted) {
+    if (s_units.empty() || !unit) {
+        return;
+    }
+
+    auto found = s_units.find(unit->m_obj->m_guid.m_guid);
+
+    if (found != s_units.end() && found->second.m_model == model) {
+        AnimKitManagerOnSequenceStop(found->second.m_manager, boneId, static_cast<uint16_t>(sequenceId), interrupted, 1);
+    }
+}
+
+bool UnitAnimKitClaimsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId) {
     if (s_units.empty() || !unit) {
         return false;
     }
@@ -129,7 +143,7 @@ bool UnitAnimKitHoldsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId) {
         return false;
     }
 
-    const CAnimKitManager* manager = found->second.m_manager;
+    UnitEntry& entry = found->second;
     int32_t set = (boneId == ROOT_BONE || boneId == KEY_BONE_ROOT) ? FULL_BODY : AnimKitResolveBoneSetForBone(boneId);
     const AnimKitBoneSetInfo* info = set >= 0 ? AnimKitBoneSetGetInfo(static_cast<uint32_t>(set)) : nullptr;
 
@@ -137,21 +151,31 @@ bool UnitAnimKitHoldsBone(CGUnit_C* unit, CM2Model* model, uint32_t boneId) {
         return false;
     }
 
-    // Retail movement outranks the full body part of a spell kit, so the legs keep running under it.
+    // Retail movement outranks the full body part of a spell kit, so the legs keep moving under it.
     bool moving = HoT::Animation::MovesLowerBody(unit);
     uint32_t mask = info->m_ancestors | (1u << static_cast<uint32_t>(set));
+    bool held = false;
 
-    for (uint32_t slot = 0; slot < 32; slot++) {
-        if (!(mask & (1u << slot)) || (moving && slot == FULL_BODY)) {
+    for (uint32_t slot = 0; slot < 32 && !held; slot++) {
+        if (!(mask & (1u << slot)) || !HeldSlot(entry.m_manager, slot)) {
             continue;
         }
 
-        if (HeldSlot(manager, slot)) {
-            return true;
+        if (moving && slot == FULL_BODY) {
+            entry.m_yielded = true;
+            continue;
         }
+
+        held = true;
     }
 
-    return false;
+    // The stock call that took the full body while moving is still on the model, so the kit takes it back.
+    if (held && entry.m_yielded) {
+        entry.m_yielded = false;
+        AnimKitManagerReapplyHeld(entry.m_manager);
+    }
+
+    return held;
 }
 
 void UnitAnimKitsUpdate() {

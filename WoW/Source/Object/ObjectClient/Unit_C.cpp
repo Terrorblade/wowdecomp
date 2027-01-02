@@ -9444,7 +9444,7 @@ void CGUnit_C::SetKeyBoneSequence(CM2Model* model, uint32_t boneId, uint32_t seq
         return;
     }
 
-    if (HoT::AnimKit::UnitAnimKitHoldsBone(this, model, boneId)) { // HoT: retail AnimKits
+    if (HoT::AnimKit::UnitAnimKitClaimsBone(this, model, boneId)) { // HoT: retail AnimKits
         return;
     }
 
@@ -14694,6 +14694,8 @@ void CGUnit_C::AnimEndCallback(CM2Model* model, uint32_t boneId, uint32_t sequen
     CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(WOWGUID{ param }, TYPE_UNIT, __FILE__, __LINE__));
 
     if (unit) {
+        HoT::AnimKit::UnitAnimKitSequenceEnded(unit, model, boneId, sequenceId, interrupted); // HoT: retail AnimKits
+
         if (!unit->m_mountModel && unit->m_vehicle && unit->m_vehicle->m_vehicleRec && unit->m_vehicle->IsBoneAnimPlaying(boneId)) {
             unit->m_vehicle->BoneAnimEndHandler(model, boneId, sequenceId, interrupted, time);
         } else {

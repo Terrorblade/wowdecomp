@@ -76,6 +76,8 @@ struct LoadingScreenFit {
     float m_aspect;
     float m_minVisible;
     bool m_stretch;
+    // HoT: retail art masks its letterbox and stray atlas marks in alpha, so it blends over the black clear.
+    bool m_blend;
 };
 
 // HoT: images probed next to LoadingScreens.FileName, retail Narrow, WideScreen and WideScreen169 plus an ultrawide one.
@@ -476,6 +478,10 @@ static bool PaintSimpleBackground(float minU, float maxU) {
     CImVector color;
     *reinterpret_cast<uint32_t*>(&color) = COLOR_WHITE_ARGB;
 
+    if (s_fit.m_blend) {
+        GxRsSet(GxRs_BlendingMode, GxBlend_Alpha);
+    }
+
     GxPrimLockVertexPtrs(4, vertices, sizeof(C3Vector), nullptr, 0, &color, 0, nullptr, 0, texCoords, sizeof(C2Vector), nullptr, 0);
     g_theGxDevicePtr->RsSet(GxRs_Texture0, TextureGetGxTex(s_simpleBackgroundTexture, 1, nullptr));
     GxDrawLockedElements(GxPrim_TriangleStrip, 4, s_indices);
@@ -596,7 +602,9 @@ static LoadingScreenFit LoadingScreenArtFit(int32_t art, const char* path) {
 
     for (int32_t i = LOADINGSCREEN_ART_NARROW; i < LOADINGSCREEN_ART_ULTRAWIDE; i++) {
         if (fabsf(aspect - s_artFits[i].m_aspect) <= s_artFits[i].m_aspect * 0.02f) {
-            return s_artFits[i];
+            LoadingScreenFit snapped = s_artFits[i];
+            snapped.m_blend = true;
+            return snapped;
         }
     }
 
@@ -604,6 +612,7 @@ static LoadingScreenFit LoadingScreenArtFit(int32_t art, const char* path) {
     fit.m_aspect = aspect;
     fit.m_minVisible = aspect > s_wide169Aspect ? s_wide169Aspect / aspect : 1.0f;
     fit.m_stretch = false;
+    fit.m_blend = true;
 
     return fit;
 }

@@ -11651,11 +11651,19 @@ void CGUnit_C::MoveEventHappened(uint32_t msgId) {
             } else {
                 this->PlayUnitSound(UNITSOUNDTYPE_JUMPEND, 1);
 
-                if (!this->GetVehicleRec() || !this->m_vehicle->HasHighPriorityAnim()) {
-                    this->PlayBaseAnimation(ANIM_JUMP_LAND_RUN, PLAY_NONE);
-                }
-
+                // HoT: cleared first so the ground animation picked below is not held back by the takeoff bit.
                 this->m_animationState &= ~UNIT_ANIM_FLAG_JUMP_START;
+
+                if (!this->GetVehicleRec() || !this->m_vehicle->HasHighPriorityAnim()) {
+                    // HoT: retail flight mounts touch down into JumpEnd or straight into their ground animations, not JumpLandRun.
+                    int32_t land = HoT::Animation::FlightLandAnim(this);
+
+                    if (land != -1) {
+                        this->PlayBaseAnimation(static_cast<uint32_t>(land), PLAY_NONE);
+                    } else {
+                        this->UpdateBaseAnimation(false, ALL);
+                    }
+                }
             }
 
             break;

@@ -23,6 +23,7 @@ static const uint32_t ANY_VARIATION = 0xFFFFFFFF;
 
 static const uint32_t MOVE_BACKWARD = 0x00000002;
 static const uint32_t MOVE_DIRECTIONAL = 0x0000000F;
+static const uint32_t MOVE_WALKING = 0x00000100;
 static const uint32_t MOVE_FALLING = 0x00003000;
 static const uint32_t MOVE_SWIMMING = 0x00200000;
 static const uint32_t MOVE_FLYING = 0x02000000;
@@ -38,6 +39,7 @@ enum AnimId : int32_t {
     ANIMATION_ATTACK_2H = 18,
     ANIMATION_ATTACK_2H_LOOSE = 19,
     ANIMATION_JUMP_START = 37,
+    ANIMATION_JUMP_END = 39,
     ANIMATION_FALL = 40,
     ANIMATION_SWIM_IDLE = 41,
     ANIMATION_SWIM = 42,
@@ -59,6 +61,7 @@ enum AnimId : int32_t {
     ANIMATION_CHANNEL_CAST_DIRECTED = 124,
     ANIMATION_CHANNEL_CAST_OMNI = 125,
     ANIMATION_SPRINT = 143,
+    ANIMATION_JUMP_LAND_RUN = 187,
     ANIMATION_FLY = 135,
     ANIMATION_HOVER = 193,
     ANIMATION_FLY_STAND = 229,
@@ -781,6 +784,36 @@ float MountSequenceSpeed(CGUnit_C* unit, uint32_t requestedAnim, uint32_t resolv
     }
 
     return unit->m_movementData.GetBaseSpeed(0) / fabsf(info.m_moveSpeed);
+}
+
+static bool HasMountFlightSet(CM2Model* model) {
+    for (int32_t id = ANIMATION_MOUNT_FLIGHT_IDLE; id <= ANIMATION_MOUNT_FLIGHT_WALK_BACKWARDS; id += 2) {
+        if (HasDirectSequence(model, id)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Stock plays JumpLandRun on every landing, which retail flight mounts author as a sprint alias or a ground leap, so they
+// pick like PlayFallLandAnimation: JumpEnd when still (ModernM2 loads MountFlightLand as JumpEnd, as retail touches down).
+int32_t FlightLandAnim(CGUnit_C* unit) {
+    if (!unit || !unit->m_mountModel || !HasMountFlightSet(unit->m_mountModel)) {
+        return ANIMATION_JUMP_LAND_RUN;
+    }
+
+    uint32_t flags = MoveFlags(unit);
+
+    if (!(flags & MOVE_DIRECTIONAL)) {
+        return ANIMATION_JUMP_END;
+    }
+
+    if (!(flags & (MOVE_BACKWARD | MOVE_WALKING)) && !unit->IsRunning()) {
+        return ANIMATION_JUMP_LAND_RUN;
+    }
+
+    return -1;
 }
 
 void InvalidateSpellScan() {

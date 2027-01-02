@@ -34,6 +34,9 @@ uint32_t ResolveAnimForModel(CGUnit_C* unit, uint32_t& animId, CM2Model* model);
 
 float MountSequenceSpeed(CGUnit_C* unit, uint32_t requestedAnim, uint32_t resolvedAnim, float speed);
 
+// The animation to play when flying stops, -1 when the unit goes straight back to its ground animations.
+int32_t FlightLandAnim(CGUnit_C* unit);
+
 // True when ProcessAnimationEvent should play this animation on the torso bone.
 bool RouteChannelToTorso(CGUnit_C* unit, uint32_t animId);
 

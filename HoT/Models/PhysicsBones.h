@@ -22,6 +22,8 @@ struct PhysicsFrame {
     const C44Matrix* m_viewInv = nullptr;
     uint32_t m_time = 0;
     float m_cameraDistanceSq = 0.0f;
+    // Retail CM2Model flag 0x1000000, set here when the model or a parent it hangs from is mirrored.
+    bool m_mirrored = false;
 };
 
 // Parses the PFDC bytes or the PFID file of a modern model, or returns null when it has no dynamic bodies or the data is bad.

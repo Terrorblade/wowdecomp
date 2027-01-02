@@ -5790,6 +5790,11 @@ void CM2Model::AnimateMT(const C44Matrix* view, const C3Vector& diffuse, const C
         frame.m_viewInv = &this->m_scene->m_viewInv;
         frame.m_time = this->m_scene->m_time;
         frame.m_cameraDistanceSq = this->m_scaleSq;
+
+        for (CM2Model* model = this; model && !frame.m_mirrored; model = model->m_attachParent) {
+            frame.m_mirrored = model->m_worldTransform.Determinant() < 0.0f;
+        }
+
         HoT::Models::StepPhysics(this->m_physics, frame);
     }
 

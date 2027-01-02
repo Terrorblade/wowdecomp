@@ -1,7 +1,9 @@
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <malloc.h>
 #include "Engine/Source/Base/Handle.h"
+#include "Engine/Source/BLPFile/Types.h"
 #include "Engine/Source/Base/CDataStore.h"
 #include "Engine/Source/Base/Coordinate.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
@@ -65,6 +67,48 @@ static float s_normalAspect = 4.0f / 3.0f;
 
 // STATIC: 0x00AB63B8
 static float s_wideAspect = 1.6f;
+
+// HoT: the widest aspect retail draws a loading screen at before it pillarboxes.
+static const float s_wide169Aspect = 16.0f / 9.0f;
+
+// HoT: how the chosen image meets the screen, retail LoadingScreenAspectScale and its 16:9 crop in one place.
+struct LoadingScreenFit {
+    float m_aspect;
+    float m_minVisible;
+    bool m_stretch;
+};
+
+// HoT: images probed next to LoadingScreens.FileName, retail Narrow, WideScreen and WideScreen169 plus an ultrawide one.
+enum LoadingScreenArt {
+    LOADINGSCREEN_ART_NARROW = 0,
+    LOADINGSCREEN_ART_WIDE = 1,
+    LOADINGSCREEN_ART_WIDE169 = 2,
+    LOADINGSCREEN_ART_ULTRAWIDE = 3,
+    LOADINGSCREEN_ART_COUNT = 4,
+};
+
+static const char* s_artSuffixes[LOADINGSCREEN_ART_COUNT] = { "", "Wide", "Wide169", "UltraWide" };
+
+// HoT: 16:10 art stretches up to 16:9 and 16:9 art crops down to 16:10, as retail draws them.
+static const LoadingScreenFit s_artFits[LOADINGSCREEN_ART_COUNT] = {
+    { 4.0f / 3.0f, 1.0f, false },
+    { 1.6f, 1.0f, true },
+    { 16.0f / 9.0f, 0.9f, false },
+    { 64.0f / 27.0f, (16.0f / 9.0f) / (64.0f / 27.0f), false },
+};
+
+// HoT: the order images are tried in for a 4:3, 16:10, 16:9 and wider screen.
+static const int32_t s_artOrder[4][LOADINGSCREEN_ART_COUNT] = {
+    { LOADINGSCREEN_ART_NARROW, LOADINGSCREEN_ART_WIDE, LOADINGSCREEN_ART_WIDE169, LOADINGSCREEN_ART_ULTRAWIDE },
+    { LOADINGSCREEN_ART_WIDE, LOADINGSCREEN_ART_NARROW, LOADINGSCREEN_ART_WIDE169, LOADINGSCREEN_ART_ULTRAWIDE },
+    { LOADINGSCREEN_ART_WIDE169, LOADINGSCREEN_ART_WIDE, LOADINGSCREEN_ART_NARROW, LOADINGSCREEN_ART_ULTRAWIDE },
+    { LOADINGSCREEN_ART_ULTRAWIDE, LOADINGSCREEN_ART_WIDE169, LOADINGSCREEN_ART_WIDE, LOADINGSCREEN_ART_NARROW },
+};
+
+// HoT: the ship screen's world map tiles cover 1002x668, retail draws them at that aspect.
+static const LoadingScreenFit s_shipFit = { 1.5f, 1.0f, false };
+
+static LoadingScreenFit s_fit = { 4.0f / 3.0f, 1.0f, false };
 
 // STATIC: 0x00AB63BC
 static int32_t s_simpleMapID = -1;
@@ -368,9 +412,49 @@ static void ProgressBarSendKeepAlive(uint32_t time) {
     s_nextPingTime = time + 30000;
 }
 
+// HoT: sets the viewport to the aspect the image is drawn at and gives the horizontal texture range left after cropping.
+static void LoadingScreenSetViewport(const LoadingScreenFit& fit, float* minU, float* maxU) {
+    float screen = CoordinateGetAspectRatio();
+    float viewAspect = fit.m_aspect;
+    float visible = 1.0f;
+
+    if (fit.m_stretch) {
+        viewAspect = screen < fit.m_aspect ? fit.m_aspect : (screen > s_wide169Aspect ? s_wide169Aspect : screen);
+    } else if (screen < fit.m_aspect) {
+        float narrowest = fit.m_aspect * fit.m_minVisible;
+        viewAspect = screen > narrowest ? screen : narrowest;
+        visible = viewAspect / fit.m_aspect;
+    }
+
+    float scale = CoordinateGetAspectCompensation() / (viewAspect / s_normalAspect);
+
+    float left = 0.0f;
+    float width = 1.0f;
+    float bottom = 0.0f;
+    float height = 1.0f;
+
+    if (scale > 1.0f) {
+        width = 1.0f / scale;
+        left = (1.0f - width) * 0.5f;
+    } else if (scale < 1.0f) {
+        height = scale;
+        bottom = (1.0f - scale) * 0.5f;
+    }
+
+    GxXformSetViewport(left, width + left, bottom, height + bottom, 0.0f, 1.0f);
+
+    if (minU) {
+        *minU = (1.0f - visible) * 0.5f;
+    }
+
+    if (maxU) {
+        *maxU = 1.0f - (1.0f - visible) * 0.5f;
+    }
+}
+
 // VERIFY: 575b0c08 manual
 // OFFSET: 0x004085A0
-static bool PaintSimpleBackground() {
+static bool PaintSimpleBackground(float minU, float maxU) {
     if (!s_simpleBackgroundTexture) {
         return false;
     }
@@ -382,10 +466,17 @@ static bool PaintSimpleBackground() {
         C3Vector(1.0f, 1.0f, 0.0f),
     };
 
+    C2Vector texCoords[4] = {
+        C2Vector(minU, 1.0f),
+        C2Vector(maxU, 1.0f),
+        C2Vector(minU, 0.0f),
+        C2Vector(maxU, 0.0f),
+    };
+
     CImVector color;
     *reinterpret_cast<uint32_t*>(&color) = COLOR_WHITE_ARGB;
 
-    GxPrimLockVertexPtrs(4, vertices, sizeof(C3Vector), nullptr, 0, &color, 0, nullptr, 0, s_texCoord, sizeof(C2Vector), nullptr, 0);
+    GxPrimLockVertexPtrs(4, vertices, sizeof(C3Vector), nullptr, 0, &color, 0, nullptr, 0, texCoords, sizeof(C2Vector), nullptr, 0);
     g_theGxDevicePtr->RsSet(GxRs_Texture0, TextureGetGxTex(s_simpleBackgroundTexture, 1, nullptr));
     GxDrawLockedElements(GxPrim_TriangleStrip, 4, s_indices);
     GxPrimUnlockVertexPtrs();
@@ -460,6 +551,99 @@ static void PaintLoadingBar(const BackgroundImage* images, int32_t count, CTextu
     }
 }
 
+// HoT: <name><suffix><extension>, built the way the stock Wide name was.
+static void LoadingScreenArtPath(char* path, uint32_t size, const char* fileName, const char* suffix) {
+    const char* extension = OsPathFindExtensionWithDot(fileName);
+    uint32_t base = static_cast<uint32_t>(extension - fileName);
+    SStrCopy(path, fileName, base + 1 < size ? base + 1 : size);
+    SStrPack(path, suffix, size);
+    SStrPack(path, extension, size);
+}
+
+// HoT: a retail image is not a power of two in size and carries its aspect in its pixels.
+static bool LoadingScreenReadBlpSize(const char* path, uint32_t& width, uint32_t& height) {
+    SFileImpl* file = nullptr;
+
+    if (!SFile::OpenEx(nullptr, path, 0, &file) || !file) {
+        return false;
+    }
+
+    uint32_t header[5] = {};
+    uint32_t bytesRead = 0;
+    int32_t read = SFileReadFile(file, header, sizeof(header), &bytesRead, nullptr, 0);
+    SFileCloseFile(file);
+
+    if (!read || bytesRead != sizeof(header) || header[0] != BLP_MAGIC_BLP2 || !header[3] || !header[4]) {
+        return false;
+    }
+
+    width = header[3];
+    height = header[4];
+
+    return true;
+}
+
+// HoT: a non power of two image is drawn at its own aspect, snapped to the retail image it matches within 2%.
+static LoadingScreenFit LoadingScreenArtFit(int32_t art, const char* path) {
+    uint32_t width = 0;
+    uint32_t height = 0;
+
+    if (!LoadingScreenReadBlpSize(path, width, height) || (!(width & (width - 1)) && !(height & (height - 1)))) {
+        return s_artFits[art];
+    }
+
+    float aspect = static_cast<float>(width) / static_cast<float>(height);
+
+    for (int32_t i = LOADINGSCREEN_ART_NARROW; i < LOADINGSCREEN_ART_ULTRAWIDE; i++) {
+        if (fabsf(aspect - s_artFits[i].m_aspect) <= s_artFits[i].m_aspect * 0.02f) {
+            return s_artFits[i];
+        }
+    }
+
+    LoadingScreenFit fit;
+    fit.m_aspect = aspect;
+    fit.m_minVisible = aspect > s_wide169Aspect ? s_wide169Aspect / aspect : 1.0f;
+    fit.m_stretch = false;
+
+    return fit;
+}
+
+// HoT: tries the images that exist in the order that suits the screen, a trial client requests one that is not local and moves on.
+static void LoadingScreenLoadArt(const LoadingScreensRec* screenRec, CStatus& status) {
+    char paths[LOADINGSCREEN_ART_COUNT][260];
+    bool present[LOADINGSCREEN_ART_COUNT];
+
+    for (int32_t art = 0; art < LOADINGSCREEN_ART_COUNT; art++) {
+        LoadingScreenArtPath(paths[art], sizeof(paths[art]), screenRec->m_fileName, s_artSuffixes[art]);
+        present[art] = (art != LOADINGSCREEN_ART_WIDE || screenRec->m_hasWideScreen) && SFile::FileExistsInArchives(paths[art]);
+    }
+
+    float screen = CoordinateGetAspectRatio();
+    int32_t order = screen > s_wide169Aspect + 0.001f ? 3 : (screen > s_wideAspect + 0.001f ? 2 : (screen >= s_normalAspect + 0.001f ? 1 : 0));
+
+    for (int32_t i = 0; i < LOADINGSCREEN_ART_COUNT; i++) {
+        int32_t art = s_artOrder[order][i];
+
+        if (!present[art]) {
+            continue;
+        }
+
+        if (SFile::IsTrial() && SFile::FileIsLocal(paths[art], 6) != SFILE_LOCAL_YES) {
+            SFile::MakeFileLocal(paths[art], 6, false);
+            continue;
+        }
+
+        CGxTexFlags flags;
+        s_simpleBackgroundTexture = TextureCreate(paths[art], flags, &status, 1);
+
+        if (s_simpleBackgroundTexture) {
+            s_fit = LoadingScreenArtFit(art, paths[art]);
+            s_usingWideScreen = art != LOADINGSCREEN_ART_NARROW;
+            return;
+        }
+    }
+}
+
 // VERIFY: e5620ae9 manual
 // OFFSET: 0x00409ED0
 static bool LoadSimpleBackgroundTexture() {
@@ -472,48 +656,14 @@ static bool LoadSimpleBackgroundTexture() {
         if (screenRec) {
             s_usingWideScreen = false;
             s_simpleBackgroundTexture = nullptr;
-
-            if (CoordinateGetAspectRatio() >= s_normalAspect + 0.001f && screenRec->m_hasWideScreen) {
-                char* path = static_cast<char*>(alloca(strlen(screenRec->m_fileName) + 32));
-                const char* extension = strchr(screenRec->m_fileName, '.');
-                strcpy(path, screenRec->m_fileName);
-
-                if (extension) {
-                    path[extension - screenRec->m_fileName] = '\0';
-                }
-
-                strcat(path, "Wide");
-
-                if (extension) {
-                    strcat(path, extension);
-                }
-
-                if (SFile::FileExistsInArchives(path)) {
-                    if (!SFile::IsTrial() || SFile::FileIsLocal(path, 6) == SFILE_LOCAL_YES) {
-                        CGxTexFlags flags;
-                        s_simpleBackgroundTexture = TextureCreate(path, flags, &status, 1);
-
-                        if (s_simpleBackgroundTexture) {
-                            s_usingWideScreen = true;
-                        }
-                    } else {
-                        SFile::MakeFileLocal(path, 6, false);
-                    }
-                }
-            }
-
-            if (!s_simpleBackgroundTexture && SFile::FileExistsInArchives(screenRec->m_fileName)) {
-                if (!SFile::IsTrial() || SFile::FileIsLocal(screenRec->m_fileName, 6) == SFILE_LOCAL_YES) {
-                    CGxTexFlags flags;
-                    s_simpleBackgroundTexture = TextureCreate(screenRec->m_fileName, flags, &status, 1);
-                } else {
-                    SFile::MakeFileLocal(screenRec->m_fileName, 6, false);
-                }
-            }
+            s_fit = s_artFits[LOADINGSCREEN_ART_NARROW];
+            LoadingScreenLoadArt(screenRec, status);
         }
     }
 
     if (!s_simpleBackgroundTexture) {
+        s_usingWideScreen = false;
+        s_fit = s_artFits[LOADINGSCREEN_ART_NARROW];
         CGxTexFlags flags;
         s_simpleBackgroundTexture = TextureCreate("Interface\\Glues\\loading", flags, &status, 1);
     }
@@ -569,24 +719,9 @@ static void LoadingScreenPaint(void* param, const RECTF* rect, const RECTF* visi
     *reinterpret_cast<uint32_t*>(&black) = 0xFF000000;
     GxSceneClear(GxBufferBit_Color, black);
 
-    float aspect = CoordinateGetAspectCompensation();
-    float ratio = s_usingWideScreen ? s_wideAspect / s_normalAspect : 1.0f;
-    float scale = aspect / ratio;
-
-    float left = 0.0f;
-    float width = 1.0f;
-    float bottom = 0.0f;
-    float height = 1.0f;
-
-    if (scale > 1.0f) {
-        width = 1.0f / scale;
-        left = (1.0f - width) * 0.5f;
-    } else if (scale < 1.0f) {
-        height = scale;
-        bottom = (1.0f - scale) * 0.5f;
-    }
-
-    GxXformSetViewport(left, width + left, bottom, height + bottom, 0.0f, 1.0f);
+    float minU = 0.0f;
+    float maxU = 1.0f;
+    LoadingScreenSetViewport(s_dynamicElements.Count() ? s_shipFit : s_fit, &minU, &maxU);
 
     C44Matrix view;
     C44Matrix projection;
@@ -610,7 +745,7 @@ static void LoadingScreenPaint(void* param, const RECTF* rect, const RECTF* visi
     GxRsSet(GxRs_Fog, 0);
 
     if (!PaintBackgroundImage()) {
-        PaintSimpleBackground();
+        PaintSimpleBackground(minU, maxU);
 
         if (s_vertexShader[0]->Valid() && s_pixelShader[0]->Valid()) {
             GxShaderConstantsSet(GxSh_Vertex, 0, &transform.a0, 4);
@@ -975,25 +1110,7 @@ static void LoadingScreenMiniPaint(void* param, const RECTF* rect, const RECTF* 
     GxXformViewport(minX, maxX, minY, maxY, minZ, maxZ);
 
     GxXformSetViewport(0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f);
-
-    float aspect = CoordinateGetAspectCompensation();
-    float ratio = s_usingWideScreen ? s_wideAspect / s_normalAspect : 1.0f;
-    float scale = aspect / ratio;
-
-    float left = 0.0f;
-    float width = 1.0f;
-    float bottom = 0.0f;
-    float height = 1.0f;
-
-    if (scale > 1.0f) {
-        width = 1.0f / scale;
-        left = (1.0f - width) * 0.5f;
-    } else if (scale < 1.0f) {
-        height = scale;
-        bottom = (1.0f - scale) * 0.5f;
-    }
-
-    GxXformSetViewport(left, width + left, bottom, height + bottom, 0.0f, 1.0f);
+    LoadingScreenSetViewport(s_fit, nullptr, nullptr);
 
     C44Matrix view;
     C44Matrix projection;

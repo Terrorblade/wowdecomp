@@ -799,6 +799,257 @@ int32_t LoadBlpWithAlias(char* fileName, int32_t flags, MipBits** images) {
     return result;
 }
 
+// HoT: retail BLPs are often not a power of two in size.
+static bool TextureIsPow2(uint32_t value) {
+    return value && !(value & (value - 1));
+}
+
+static uint32_t TextureNearestPow2(uint32_t value) {
+    uint32_t lower = 1;
+
+    while (lower <= value / 2) {
+        lower <<= 1;
+    }
+
+    return value - lower <= (lower << 1) - value ? lower : lower << 1;
+}
+
+// HoT: the power of two size a texture is resampled to when the device cannot take its own size.
+static void TextureFitPow2(uint32_t& width, uint32_t& height) {
+    uint32_t maxSize = g_theGxDevicePtr->Caps().m_texMaxSize[GxTex_2d];
+    width = TextureNearestPow2(width);
+    height = TextureNearestPow2(height);
+
+    while (width > maxSize || height > maxSize) {
+        width >>= 1;
+        height >>= 1;
+    }
+
+    width = width < 8 ? 8 : width;
+    height = height < 8 ? 8 : height;
+}
+
+// HoT: the level count ITexWHDStartEnd latches for a texture made with these flags, TextureAllocGxTex clears generateMipMaps.
+static uint32_t TextureGxLevelCount(EGxTexFormat format, uint32_t width, uint32_t height, const CGxTexFlags& flags) {
+    if ((flags.m_filter == GxTex_Nearest || flags.m_filter == GxTex_Linear) && !flags.m_forceMipTracking) {
+        return 1;
+    }
+
+    bool compressed = format >= GxTex_Dxt1 && format <= GxTex_Dxt5;
+    uint32_t size = compressed ? (width < height ? width : height) : (width > height ? width : height);
+    uint32_t count = 1;
+
+    while (compressed ? size > 4 : size > 1) {
+        size >>= 1;
+        count++;
+    }
+
+    return count;
+}
+
+// HoT: how many levels the file really holds from this one down.
+static uint32_t TextureBlpLevelsFrom(const CBLPFile& image, uint32_t level) {
+    if (!image.IsValidMip(level)) {
+        return 0;
+    }
+
+    uint32_t total = image.HasMips() ? image.m_numLevels : 1;
+    uint32_t count = 0;
+
+    while (level + count < total && level + count < BLP_MIP_SLOTS && image.m_header.m_mipSizes[level + count]) {
+        count++;
+    }
+
+    return count;
+}
+
+// HoT: D3D9 conditional NPOT (m_texNonPow2 set) only samples clamped, unmipped, uncompressed textures correctly.
+static bool TextureNonPow2Usable(uint32_t width, uint32_t height, EGxTexFormat format, const CGxTexFlags& flags) {
+    const CGxCaps& caps = g_theGxDevicePtr->Caps();
+
+    bool compressed = format >= GxTex_Dxt1 && format <= GxTex_Dxt5;
+
+    if (caps.m_texTarget[GxTex_NonPow2] != 1 || width < 8 || height < 8 || width > caps.m_texMaxSize[GxTex_NonPow2] || height > caps.m_texMaxSize[GxTex_NonPow2]) {
+        return false;
+    }
+
+    // HoT: a failed DXT create makes D3D9 swap that format for every later texture, so only whole block sizes go to the device.
+    if (compressed && ((width | height) & 3)) {
+        return false;
+    }
+
+    if (!caps.m_texNonPow2) {
+        return true;
+    }
+
+    return !flags.m_wrapU && !flags.m_wrapV && !compressed && TextureGxLevelCount(format, width, height, flags) == 1;
+}
+
+// HoT: the source texels and weights one texel of an area (shrinking) or linear (growing) resample reads.
+static void TextureResampleTaps(uint32_t sourceSize, uint32_t destSize, uint32_t stride, uint32_t* first, uint32_t* count, float* weights) {
+    float scale = static_cast<float>(sourceSize) / static_cast<float>(destSize);
+
+    for (uint32_t i = 0; i < destSize; i++) {
+        float* weight = weights + i * stride;
+
+        if (scale > 1.0f) {
+            float start = static_cast<float>(i) * scale;
+            float end = start + scale;
+            uint32_t from = static_cast<uint32_t>(start);
+            uint32_t taps = 0;
+            float sum = 0.0f;
+
+            for (uint32_t s = from; s < sourceSize && static_cast<float>(s) < end && taps < stride; s++) {
+                float lo = static_cast<float>(s) > start ? static_cast<float>(s) : start;
+                float hi = static_cast<float>(s + 1) < end ? static_cast<float>(s + 1) : end;
+                weight[taps++] = hi - lo;
+                sum += hi - lo;
+            }
+
+            if (!taps) {
+                from = sourceSize - 1;
+                weight[taps++] = 1.0f;
+                sum = 1.0f;
+            }
+
+            for (uint32_t t = 0; t < taps; t++) {
+                weight[t] /= sum;
+            }
+
+            first[i] = from;
+            count[i] = taps;
+        } else {
+            float center = (static_cast<float>(i) + 0.5f) * scale - 0.5f;
+            center = center < 0.0f ? 0.0f : center;
+            uint32_t from = static_cast<uint32_t>(center);
+
+            if (from + 1 >= sourceSize) {
+                first[i] = sourceSize - 1;
+                count[i] = 1;
+                weight[0] = 1.0f;
+            } else {
+                float frac = center - static_cast<float>(from);
+                first[i] = from;
+                count[i] = 2;
+                weight[0] = 1.0f - frac;
+                weight[1] = frac;
+            }
+        }
+    }
+}
+
+// HoT: decodes one BLP level to ARGB8888 and resamples it into s_mipBits, with a box filtered mip chain when mips is set.
+static int32_t TextureResampleBlp(CBLPFile& image, uint32_t sourceLevel, uint32_t width, uint32_t height, int32_t mips) {
+    uint8_t* source = nullptr;
+    uint32_t sourceStride = 0;
+
+    if (!image.Lock(PIXEL_ARGB8888, sourceLevel, source, sourceStride) || !source) {
+        return 0;
+    }
+
+    uint32_t sourceWidth = image.Width(sourceLevel);
+    uint32_t sourceHeight = image.Height(sourceLevel);
+    sourceStride = 4 * sourceWidth;
+
+    EnsureScratchMipBits(&s_mipBits, PIXEL_ARGB8888, width, height);
+    MippedImgSet(PIXEL_ARGB8888, width, height, s_mipBits);
+
+    uint32_t strideX = sourceWidth / width + 3;
+    uint32_t strideY = sourceHeight / height + 3;
+    uint32_t* firstX = static_cast<uint32_t*>(SMemAlloc(2 * width * sizeof(uint32_t), __FILE__, __LINE__, 0));
+    uint32_t* firstY = static_cast<uint32_t*>(SMemAlloc(2 * height * sizeof(uint32_t), __FILE__, __LINE__, 0));
+    float* weightX = static_cast<float*>(SMemAlloc(width * strideX * sizeof(float), __FILE__, __LINE__, 0));
+    float* weightY = static_cast<float*>(SMemAlloc(height * strideY * sizeof(float), __FILE__, __LINE__, 0));
+    float* row = static_cast<float*>(SMemAlloc(4 * sourceWidth * sizeof(float), __FILE__, __LINE__, 0));
+    uint32_t* countX = firstX + width;
+    uint32_t* countY = firstY + height;
+
+    TextureResampleTaps(sourceWidth, width, strideX, firstX, countX, weightX);
+    TextureResampleTaps(sourceHeight, height, strideY, firstY, countY, weightY);
+
+    uint8_t* dest = reinterpret_cast<uint8_t*>(s_mipBits[0].m_mip[0]);
+
+    for (uint32_t y = 0; y < height; y++) {
+        memset(row, 0, 4 * sourceWidth * sizeof(float));
+
+        for (uint32_t t = 0; t < countY[y]; t++) {
+            const uint8_t* line = source + (firstY[y] + t) * sourceStride;
+            float weight = weightY[y * strideY + t];
+
+            for (uint32_t x = 0; x < 4 * sourceWidth; x++) {
+                row[x] += static_cast<float>(line[x]) * weight;
+            }
+        }
+
+        for (uint32_t x = 0; x < width; x++) {
+            float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+            for (uint32_t t = 0; t < countX[x]; t++) {
+                const float* texel = row + 4 * (firstX[x] + t);
+                float weight = weightX[x * strideX + t];
+                sum[0] += texel[0] * weight;
+                sum[1] += texel[1] * weight;
+                sum[2] += texel[2] * weight;
+                sum[3] += texel[3] * weight;
+            }
+
+            for (uint32_t c = 0; c < 4; c++) {
+                float value = sum[c] + 0.5f;
+                dest[c] = value >= 255.0f ? 255 : (value <= 0.0f ? 0 : static_cast<uint8_t>(value));
+            }
+
+            dest += 4;
+        }
+    }
+
+    SMemFree(row, __FILE__, __LINE__, 0);
+    SMemFree(weightY, __FILE__, __LINE__, 0);
+    SMemFree(weightX, __FILE__, __LINE__, 0);
+    SMemFree(firstY, __FILE__, __LINE__, 0);
+    SMemFree(firstX, __FILE__, __LINE__, 0);
+    image.Unlock(sourceLevel);
+
+    if (mips) {
+        uint32_t levelWidth = width;
+        uint32_t levelHeight = height;
+        uint32_t levels = TextureCalcMipCount(width, height);
+
+        for (uint32_t level = 1; level < levels; level++) {
+            uint32_t nextWidth = levelWidth > 1 ? levelWidth >> 1 : 1;
+            uint32_t nextHeight = levelHeight > 1 ? levelHeight >> 1 : 1;
+            FullShrink(s_mipBits[level].m_mip[0], nextWidth, nextHeight, s_mipBits[level - 1].m_mip[0], levelWidth, levelHeight);
+            levelWidth = nextWidth;
+            levelHeight = nextHeight;
+        }
+    }
+
+    return 1;
+}
+
+// HoT: reloads a RESAMPLED texture after a device reset or eviction, at the size its Gx texture was made with.
+static int32_t LoadBlpResampled(CTexture* texture) {
+    char* fileName = texture->m_filename;
+    char* extension = &fileName[SStrLen(fileName)];
+    SStrCopy(extension, ".blp", sizeof(texture->m_filename) - (extension - fileName));
+
+    char buffer[260];
+    const char* name = TextureBuildAliasPath(buffer, fileName) ? buffer : fileName;
+
+    CBLPFile image;
+    int32_t result = image.Open(name, texture->m_flags & CTexture::UNKNOWN_2);
+
+    if (result) {
+        uint32_t width = texture->m_gxTexTarget == GxTex_CubeMap ? texture->m_gxWidth * GxTexCubeFaces_Last : texture->m_gxWidth;
+        uint32_t sourceLevel = TextureBlpLevelsFrom(image, texture->m_bestMip) ? texture->m_bestMip : 0;
+        int32_t mips = TextureGxLevelCount(GxTex_Argb8888, texture->m_gxWidth, texture->m_gxHeight, texture->m_gxTexFlags) > 1;
+        result = TextureResampleBlp(image, sourceLevel, width, texture->m_gxHeight, mips);
+    }
+
+    *extension = '\0';
+
+    return result;
+}
+
 // VERIFY: aac6b028 manual
 // OFFSET: 0x004B5E80
 void UpdateBlpTextureAsync(EGxTexCommand command, uint32_t width, uint32_t height, uint32_t face, uint32_t level, void* userArg, uint32_t& texelStrideInBytes, const void*& texels) {
@@ -806,9 +1057,13 @@ void UpdateBlpTextureAsync(EGxTexCommand command, uint32_t width, uint32_t heigh
 
     switch (command) {
         case GxTex_Lock:
-            if (!s_pumping && !LoadBlpWithAlias(texture->m_filename, texture->m_flags & CTexture::UNKNOWN_2, &s_mipBits)) {
-                GetDefaultTexture(width, height);
-                GetGlobalStatusObj().Add(STATUS_ERROR, "Texture %s not loaded -- replaced with default.\n", texture->m_filename);
+            if (!s_pumping) {
+                int32_t loaded = texture->m_flags & CTexture::RESAMPLED ? LoadBlpResampled(texture) : LoadBlpWithAlias(texture->m_filename, texture->m_flags & CTexture::UNKNOWN_2, &s_mipBits);
+
+                if (!loaded) {
+                    GetDefaultTexture(width, height);
+                    GetGlobalStatusObj().Add(STATUS_ERROR, "Texture %s not loaded -- replaced with default.\n", texture->m_filename);
+                }
             }
 
             break;
@@ -817,7 +1072,8 @@ void UpdateBlpTextureAsync(EGxTexCommand command, uint32_t width, uint32_t heigh
             if (texture->m_gxTexFormat < GxTex_Dxt1 || texture->m_gxTexFormat > GxTex_Dxt5) {
                 texelStrideInBytes = (width * s_texFormatBitDepth[texture->m_dataFormat]) >> 3;
             } else {
-                texelStrideInBytes = (width >> 2) * s_texFormatBytesPerBlock[texture->m_dataFormat];
+                // HoT: whole blocks, a non power of two level ends in a partial one.
+                texelStrideInBytes = ((width + 3) >> 2) * s_texFormatBytesPerBlock[texture->m_dataFormat];
 
                 if (texelStrideInBytes < s_texFormatBytesPerBlock[texture->m_dataFormat]) {
                     texelStrideInBytes = s_texFormatBytesPerBlock[texture->m_dataFormat];
@@ -1909,21 +2165,40 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
     EGxTexFormat gxTexFormat;
     TextureGetTextureFormats(pixelFormat, gxTexFormat, static_cast<PIXEL_FORMAT>(image.m_header.m_preferredFormat), image.m_header.m_alphaSize);
 
-    s_pumping = 1;
-    EnsureScratchMipBits(&s_mipBits, pixelFormat, width, height);
-
-    if (!image.LockChain2(texture->m_filename, pixelFormat, s_mipBits, texture->m_bestMip, 1)) {
-        s_pumping = 0;
-        texture->m_status.Add(STATUS_FATAL, "BLP Texture failure: \"%s\" decompression failed.\n", texture->m_filename);
-        return 0;
-    }
-
     uint32_t faceWidth = width;
     EGxTexTarget target = GxTex_2d;
 
     if (width == GxTexCubeFaces_Last * height) {
         target = GxTex_CubeMap;
         faceWidth = width / GxTexCubeFaces_Last;
+    }
+
+    // HoT: a level the file lacks or a size the device cannot take is resampled to ARGB8888 instead of failing to the green default.
+    uint32_t fileLevels = TextureBlpLevelsFrom(image, bestMip);
+    uint32_t sourceLevel = fileLevels ? bestMip : 0;
+    int32_t resample = !fileLevels;
+
+    if (target == GxTex_2d && (!TextureIsPow2(width) || !TextureIsPow2(height))) {
+        texture->m_flags &= ~CTexture::USE_ATLAS;
+
+        if (!resample && TextureNonPow2Usable(width, height, gxTexFormat, texture->m_gxTexFlags)) {
+            target = GxTex_NonPow2;
+        } else if (TextureNonPow2Usable(width, height, GxTex_Argb8888, texture->m_gxTexFlags)) {
+            target = GxTex_NonPow2;
+            resample = 1;
+        } else {
+            TextureFitPow2(width, height);
+            faceWidth = width;
+            resample = 1;
+        }
+    }
+
+    if (resample) {
+        pixelFormat = PIXEL_ARGB8888;
+        gxTexFormat = GxTex_Argb8888;
+    } else if (target == GxTex_NonPow2 && texture->m_gxTexFlags.m_filter > GxTex_Linear && fileLevels < TextureGxLevelCount(gxTexFormat, width, height, texture->m_gxTexFlags)) {
+        // HoT: the file has too few levels for a mip filter, which would sample levels nothing wrote.
+        texture->m_gxTexFlags.m_filter = GxTex_Linear;
     }
 
     texture->m_gxHeight = height;
@@ -1934,6 +2209,30 @@ int32_t PumpBlpTextureAsync(CTexture* texture, void* data) {
 
     if (faceWidth < 256 && image.m_numLevels == 1 && !texture->m_gxTexFlags.m_generateMipMaps) {
         texture->m_gxTexFlags.m_filter = GxTex_Nearest;
+    }
+
+    s_pumping = 1;
+
+    if (resample) {
+        int32_t mips = TextureGxLevelCount(GxTex_Argb8888, faceWidth, height, texture->m_gxTexFlags) > 1;
+
+        if (!TextureResampleBlp(image, sourceLevel, width, height, mips)) {
+            s_pumping = 0;
+            texture->m_status.Add(STATUS_FATAL, "BLP Texture failure: \"%s\" decompression failed.\n", texture->m_filename);
+            return 0;
+        }
+
+        texture->m_flags |= CTexture::RESAMPLED;
+    } else {
+        EnsureScratchMipBits(&s_mipBits, pixelFormat, width, height);
+
+        if (!image.LockChain2(texture->m_filename, pixelFormat, s_mipBits, texture->m_bestMip, 1)) {
+            s_pumping = 0;
+            texture->m_status.Add(STATUS_FATAL, "BLP Texture failure: \"%s\" decompression failed.\n", texture->m_filename);
+            return 0;
+        }
+
+        texture->m_flags &= ~CTexture::RESAMPLED;
     }
 
     if (texture->m_flags & CTexture::USE_ATLAS) {

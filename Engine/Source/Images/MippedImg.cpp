@@ -39,8 +39,9 @@ uint32_t CalcLevelSize(uint32_t level, uint32_t width, uint32_t height, uint32_t
             levelHeight = levelHeight > 4 ? levelHeight : 4;
             levelWidth = 6 * levelHeight;
         } else {
-            levelWidth = levelWidth > 4 ? levelWidth : 4;
-            levelHeight = levelHeight > 4 ? levelHeight : 4;
+            // HoT: whole blocks, a non power of two level ends in a partial one.
+            levelWidth = levelWidth > 4 ? (levelWidth + 3) & ~3u : 4;
+            levelHeight = levelHeight > 4 ? (levelHeight + 3) & ~3u : 4;
         }
     }
 

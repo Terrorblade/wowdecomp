@@ -57,6 +57,8 @@ class CTexture : public CHandleObject, public TSHashObject<CTexture, HASHKEY_TEX
         UNKNOWN_2 = 2,
         USE_ATLAS = 4,
         STREAMING_ASYNC = 0x20,
+        // HoT: the Gx texture holds an ARGB8888 resample of the file, so a reload has to resample again.
+        RESAMPLED = 0x100,
     };
 
     /* 0028 */ uint16_t m_flags;

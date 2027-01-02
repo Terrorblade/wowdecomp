@@ -185,8 +185,9 @@ static void Blit_Argb8888_Argb8888_A1(const C2iVector& size, const void* in, uin
 // VERIFY: 66b1bee5 auto
 // OFFSET: 0x006AC030
 static void Blit_Dxt1_Dxt1(const C2iVector& size, const void* in, uint32_t inStride, void* out, uint32_t outStride) {
-    int32_t width = size.x < 4 ? 4 : size.x;
-    int32_t blockRows = size.y >> 2;
+    // HoT: rounds up to whole blocks, a non power of two mip level ends in a partial block.
+    int32_t width = size.x < 4 ? 4 : (size.x + 3) & ~3;
+    int32_t blockRows = (size.y + 3) >> 2;
     if (blockRows < 1) {
         blockRows = 1;
     }
@@ -211,8 +212,9 @@ static void Blit_Dxt1_Dxt1(const C2iVector& size, const void* in, uint32_t inStr
 // VERIFY: 17c6637b auto
 // OFFSET: 0x006AC0B0
 static void Blit_Dxt35_Dxt35(const C2iVector& size, const void* in, uint32_t inStride, void* out, uint32_t outStride) {
-    int32_t width = size.x < 4 ? 4 : size.x;
-    int32_t blockRows = size.y >> 2;
+    // HoT: rounds up to whole blocks, a non power of two mip level ends in a partial block.
+    int32_t width = size.x < 4 ? 4 : (size.x + 3) & ~3;
+    int32_t blockRows = (size.y + 3) >> 2;
     if (blockRows < 1) {
         blockRows = 1;
     }
@@ -248,6 +250,9 @@ uint32_t CalcRowStride(BlitFormat format, uint32_t width, uint32_t height) {
             width = 6 * (height > 4 ? height : 4);
         } else if (width <= 4) {
             width = 4;
+        } else {
+            // HoT: a row of a non power of two DXT level ends in a partial block.
+            width = (width + 3) & ~3u;
         }
     }
 

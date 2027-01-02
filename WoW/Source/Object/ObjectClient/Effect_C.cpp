@@ -1,4 +1,5 @@
 #include "Effect_C.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include <cstring>
 #include <cmath>
@@ -311,6 +312,9 @@ CEffect::CEffect() {
     this->m_attachRec = nullptr;
     this->m_prevLink = nullptr;
     this->m_next = nullptr;
+    this->m_visualInstance = HoT::RetailVisuals::CurrentInstance(); // HoT: retail spell visuals
+    this->m_visualSeed = this->m_visualInstance ? HoT::RetailVisuals::NewSeed() : 0;
+    this->m_visualPhase = 0;
 }
 
 // VERIFY: c30a71c8 auto
@@ -370,6 +374,10 @@ void CEffect::CreateModelFromEffect(CM2Model* model, void* arg) {
 
     if (effect->m_flags & 0x400000) {
         effect->SetEmissionRateIgnoresDistance(1);
+    }
+
+    if (HoT::RetailVisuals::OnEffectModelLoaded(effect, model)) { // HoT: retail spell visuals
+        return;
     }
 
     model->SetBoneSequence(0xFFFFFFFF, ANIM_EFFECT_STAND, 0xFFFFFFFF, 0, 1.0f, 1, 1);
@@ -1078,7 +1086,7 @@ C44Matrix* CEffect::TransformPosition(C44Matrix* matrix, CGObject_C* object) {
     matrix->Scale(scale);
 
     if (this->m_attachRec) {
-        CEffect::ApplyModelAttachRecToMatrix(this->m_attachRec, *matrix, (this->m_flags & EFFECT_FIXED_FACING) ? this->m_facing : facing);
+        HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, *matrix, (this->m_flags & EFFECT_FIXED_FACING) ? this->m_facing : facing); // HoT: retail spell visuals
     }
 
     return matrix;
@@ -1170,7 +1178,7 @@ int32_t CEffect::UpdateAttachment() {
         C44Matrix transform;
 
         if (this->m_attachRec) {
-            CEffect::ApplyModelAttachRecToMatrix(this->m_attachRec, transform, 0.0f);
+            HoT::RetailVisuals::ApplyAttach(this->m_attachRec, this->m_visualSeed, transform, 0.0f); // HoT: retail spell visuals
         }
 
         transform.Scale(scale);

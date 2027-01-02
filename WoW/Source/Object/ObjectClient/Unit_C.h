@@ -576,7 +576,7 @@ class CGUnit_C : public CGObject_C, public CGUnit {
     int32_t ComputeMissileTrajectory(const SpellRec* spell, float* pitch, float* speed, C3Vector* launch, C3Vector* impact, float* time, C3Vector* points, uint32_t* count, int32_t preview);
     void GetMissileCollisionSphere(CAaSphere* sphere, const C2Vector& direction) const;
     void RecordMissileTrajectoryUpdate(uint8_t castId, const C3Vector* impact, float pitch, float speed, float time);
-    int32_t OverrideMissileFirePos(C3Vector* position, const SpellRec* spell);
+    int32_t OverrideMissileFirePos(C3Vector* position, const SpellRec* spell, const SpellVisualRec* missileVisual = nullptr);
     bool IsLocalClientControlled() const;
     void FreeComponent();
     uint32_t GetCombatReadyAnim() const;

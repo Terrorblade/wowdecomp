@@ -12,6 +12,7 @@
 #include "HoT/Character/HD/HDCharacters.h"
 #include "HoT/Character/PlayerRenderLimit.h"
 #include "HoT/Character/UnitFixes.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include "HoT/Editor/Customization/CustomizationEditor.h"
 #include "Engine/Source/Base/CDataStore.h"
@@ -2582,7 +2583,7 @@ int32_t CGUnit_C::GetSpellVisualKitAnim(uint32_t* anim, uint32_t* kitFlags) {
     const SpellVisualRec* visual = GetSpellVisual(&spellRec);
 
     if (!visual) {
-        return 0;
+        return HoT::RetailVisuals::GetKitAnim(this, spellRec.m_id, casting, (this->m_animationState & UNIT_ANIM_FLAG_PRECAST_START) != 0, anim) ? 1 : 0; // HoT: retail spell visuals
     }
 
     SpellVisualKitRec* kit = g_spellVisualKitDB.GetRecord(casting ? visual->m_precastKit : visual->m_channelKit);
@@ -16886,6 +16887,8 @@ store:
                 if (kit && kit->m_animID >= 0) {
                     this->m_mountAnimBehaviorId = kit->m_animID;
                 }
+            } else if (int32_t anim = HoT::RetailVisuals::GetMountAnim(this, spell->m_id); anim >= 0) { // HoT: retail spell visuals
+                this->m_mountAnimBehaviorId = anim;
             }
         } else if (spell->m_effectAura[i] == SPELL_AURA_INITIALIZE_IMAGES) {
             WOWGUID guid = this->m_obj->m_guid;
@@ -16908,6 +16911,7 @@ store:
     const SpellVisualRec* visual = GetSpellVisual(spell);
 
     if (!visual) {
+        HoT::RetailVisuals::OnAuraApplied(this, index, spell, this->m_auras[index].m_creator); // HoT: retail spell visuals
         return;
     }
 
@@ -16953,6 +16957,8 @@ void CGUnit_C::RemoveAuraEffect(uint32_t index, const SpellRec* spell) {
         return;
     }
 
+    HoT::RetailVisuals::OnAuraRemoved(this, index, spell ? spell->m_id : static_cast<int32_t>(this->m_handItemSpellIds[index])); // HoT: retail spell visuals
+
     if (this->m_obj->m_guid == ClntObjMgrGetActivePlayer()) {
         for (uint32_t i = 0; i < NUM_SPELL_EFFECTS; i++) {
             switch (spell->m_effectAura[i]) {
@@ -16973,6 +16979,8 @@ void CGUnit_C::RemoveAuraEffect(uint32_t index, const SpellRec* spell) {
                                 this->m_mountAnimBehaviorId = ANIM_MOUNT;
                             }
                         }
+                    } else if (int32_t anim = HoT::RetailVisuals::GetMountAnim(this, spell->m_id); anim >= 0 && this->m_mountAnimBehaviorId == anim) { // HoT: retail spell visuals
+                        this->m_mountAnimBehaviorId = ANIM_MOUNT;
                     }
 
                     break;
@@ -17125,6 +17133,7 @@ void CGUnit_C::SetUIChannelSpell(int32_t spellId, int32_t duration) {
 // OFFSET: 0x0073EB50
 void CGUnit_C::OnChannelSpellChanged(int32_t oldSpell) {
     if (oldSpell) {
+        HoT::RetailVisuals::OnChannelEnd(this, oldSpell); // HoT: retail spell visuals
         this->ReleaseAurasBySpell(oldSpell);
 
         float alpha = this->GetBaseAlpha();
@@ -18662,7 +18671,7 @@ void CGUnit_C::ReleaseMissiles(const C3Vector& position) {
 
         C3Vector overridePosition = C3Vector();
 
-        if (this->OverrideMissileFirePos(&overridePosition, &spell)) {
+        if (this->OverrideMissileFirePos(&overridePosition, &spell, this->m_missiles->m_retailVisual)) { // HoT: retail spell visuals
             this->m_missiles->FireMissiles(&overridePosition);
         } else {
             this->m_missiles->FireMissiles(&position);
@@ -18745,6 +18754,7 @@ void CGUnit_C::UpdateChannelEffects() {
     const SpellVisualRec* visual = GetSpellVisual(&spell);
 
     if (!visual) {
+        HoT::RetailVisuals::OnChannelStart(this, &spell); // HoT: retail spell visuals
         return;
     }
 
@@ -19319,7 +19329,7 @@ void CGUnit_C::CreateMissile(const WOWGUID* target, PendingSpellCastData* data, 
 
     missile->m_scale = scale;
     missile->m_soundKitID = visual->m_missileSound;
-    const SpellVisualRec* spellVisual = GetSpellVisual(&spell);
+    const SpellVisualRec* spellVisual = HoT::RetailVisuals::MissileMotionVisual(visual, GetSpellVisual(&spell)); // HoT: retail spell visuals
 
     if (spellVisual) {
         float height = spellVisual->m_missileFollowGroundHeight * 0.001f;
@@ -19572,7 +19582,7 @@ void CGUnit_C::CreateMissile(const SpellCastTargetPoint* point, PendingSpellCast
 
     missile->m_scale = scale;
     missile->m_soundKitID = visual->m_missileSound;
-    const SpellVisualRec* spellVisual = GetSpellVisual(&spell);
+    const SpellVisualRec* spellVisual = HoT::RetailVisuals::MissileMotionVisual(visual, GetSpellVisual(&spell)); // HoT: retail spell visuals
 
     if (spellVisual) {
         float height = spellVisual->m_missileFollowGroundHeight * 0.001f;
@@ -19761,7 +19771,7 @@ void CGUnit_C::CreateMissile(const TSStackArray<SpellCastTargetPoint>* points, P
 
     missile->m_scale = scale;
     missile->m_soundKitID = visual->m_missileSound;
-    const SpellVisualRec* spellVisual = GetSpellVisual(&spell);
+    const SpellVisualRec* spellVisual = HoT::RetailVisuals::MissileMotionVisual(visual, GetSpellVisual(&spell)); // HoT: retail spell visuals
 
     if (spellVisual) {
         float height = spellVisual->m_missileFollowGroundHeight * 0.001f;
@@ -22001,12 +22011,12 @@ void CreatureQueryCallback(int32_t id, const WOWGUID& guid, void* param, bool su
 
 // VERIFY: 8ffb4576 manual
 // OFFSET: 0x00720BF0
-int32_t CGUnit_C::OverrideMissileFirePos(C3Vector* position, const SpellRec* spell) {
+int32_t CGUnit_C::OverrideMissileFirePos(C3Vector* position, const SpellRec* spell, const SpellVisualRec* missileVisual) {
     if (!this->m_worldModel || !this->m_worldModel->IsLoaded(0, 0)) {
         return 0;
     }
 
-    const SpellVisualRec* visual = GetSpellVisual(spell);
+    const SpellVisualRec* visual = missileVisual ? missileVisual : GetSpellVisual(spell); // HoT: retail spell visuals
 
     if (!visual) {
         return 0;

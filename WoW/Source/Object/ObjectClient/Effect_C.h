@@ -129,6 +129,9 @@ class CEffect {
     /* 0104 */ CEffect** m_prevLink;
     /* 0108 */ CEffect* m_next;
     /* 010C */ uint32_t unused_010C;
+    uint32_t m_visualInstance; // HoT: retail spell visuals
+    uint32_t m_visualSeed;
+    uint32_t m_visualPhase;
 
     CEffect();
     ~CEffect();

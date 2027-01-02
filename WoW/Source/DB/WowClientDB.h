@@ -15,6 +15,9 @@ class SpellRec;
 // FIX: spell rows pick up overrides the server applies through spell modifiers, such as the power type.
 void Spell_C_ApplyRowOverrides(SpellRec* rec);
 
+// HoT: a partial row still hides the stock visual of a spell with a retail one.
+void Spell_C_HideRetailVisual(SpellRec* rec, uint32_t bytes);
+
 class ItemRec;
 
 // FIX: item rows also resolve from the server and the item cache, so items missing from Item.dbc work.
@@ -471,6 +474,10 @@ int32_t WowClientDB_RLE<T>::GetRecordPrefix(int32_t id, T* rec, uint32_t bytes) 
     }
 
     memcpy(rec, row, bytes);
+
+    if constexpr (std::is_same_v<T, SpellRec>) {
+        Spell_C_HideRetailVisual(rec, bytes);
+    }
 
     return 1;
 }

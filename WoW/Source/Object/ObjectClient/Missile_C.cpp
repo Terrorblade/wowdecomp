@@ -1,4 +1,5 @@
 #include "Missile_C.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include <cfloat>
 #include <cmath>
@@ -595,6 +596,7 @@ void CMissile::ClearTargetingEffects() {
 // VERIFY: 4f946d0f auto
 // OFFSET: 0x006FF6C0
 void CMissile::SetReadyToFire(CMissile** list) {
+    HoT::RetailVisuals::TagMissile(this); // HoT: retail spell visuals
     this->Link(list);
 }
 
@@ -911,6 +913,8 @@ void CMissile::BeginWaitingForModelFX(int32_t disableEffects) {
 // VERIFY: 55d630e5 manual
 // OFFSET: 0x00701F50
 CMissile::CMissile() {
+    this->m_retailCast = 0; // HoT: retail spell visuals
+    this->m_retailVisual = nullptr;
     this->m_speed = 0.0f;
     this->m_baseSpeed = 0.0f;
     this->m_casterGuid = WOWGUID();
@@ -1094,6 +1098,8 @@ CMissile* CMissile::CopyMissile(const CMissile* source) {
     missile->m_random[1] = source->m_random[1];
     missile->m_random[2] = source->m_random[2];
     missile->m_fizzleTime = source->m_fizzleTime;
+    missile->m_retailCast = source->m_retailCast; // HoT: retail spell visuals
+    missile->m_retailVisual = source->m_retailVisual;
     missile->m_model = World::s_m2Scene->DuplicateModel(source->m_model, 0);
     missile->m_targets.Set(source->m_targets.m_count, source->m_targets.m_data);
     missile->m_targetHitResults.Set(source->m_targetHitResults.m_count, source->m_targetHitResults.m_data);
@@ -1624,6 +1630,11 @@ void CMissile::ReachedTarget(CGUnit_C* target, const C3Vector* direction) {
 
     SI2::StopSound(&this->m_missileSound, 0, 0.15000001f, 1);
     this->m_flags &= ~MISSILE_FLAG_BALLISTIC_TRAJECTORY;
+
+    if (this->m_retailCast) {
+        HoT::RetailVisuals::OnMissileArrived(this, target); // HoT: retail spell visuals
+    }
+
     SpellRec spell;
 
     if (g_spellDB.GetRecord(this->m_spellID, &spell)) {
@@ -2007,6 +2018,10 @@ void CMissile::FireMissiles(const C3Vector* position) {
     this->m_launchPos = *position;
     this->m_position = *position;
     this->Link(&CMissile::s_inFlightMissileList);
+
+    if (this->m_retailCast) {
+        HoT::RetailVisuals::OnMissileFired(this); // HoT: retail spell visuals
+    }
 
     if (this->m_flags & MISSILE_FLAG_BALLISTIC_TRAJECTORY) {
         this->InitializeTrajectory();

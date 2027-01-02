@@ -205,6 +205,182 @@ class HandItemMirrorRec {
     bool Read(SFileImpl* file, const char* stringBuffer);
 };
 
+// Retail (12.x) spell visual tables, the layout is in HoT/Spells/RetailSpellVisuals.md.
+class RetailSpellXSpellVisualRec {
+    public:
+    static const int32_t s_numColumns = 6;
+    static const int32_t s_rowSize = 24;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_spellID;
+    /* 0008 */ int32_t m_spellVisualID;
+    /* 000C */ float m_probability;
+    /* 0010 */ int32_t m_priority;
+    /* 0014 */ int32_t m_difficultyID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualRec {
+    public:
+    static const int32_t s_numColumns = 19;
+    static const int32_t s_rowSize = 76;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ float m_missileCastOffset[3];
+    /* 0010 */ float m_missileImpactOffset[3];
+    /* 001C */ int32_t m_animEventSoundID;
+    /* 0020 */ uint32_t m_flags;
+    /* 0024 */ int32_t m_missileAttachment;
+    /* 0028 */ int32_t m_missileDestinationAttachment;
+    /* 002C */ int32_t m_missileCastPositionerID;
+    /* 0030 */ int32_t m_missileImpactPositionerID;
+    /* 0034 */ int32_t m_hostileSpellVisualID;
+    /* 0038 */ int32_t m_casterSpellVisualID;
+    /* 003C */ int32_t m_spellVisualMissileSetID;
+    /* 0040 */ int32_t m_damageNumberDelay;
+    /* 0044 */ int32_t m_lowViolenceSpellVisualID;
+    /* 0048 */ int32_t m_raidSpellVisualMissileSetID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualEventRec {
+    public:
+    static const int32_t s_numColumns = 12;
+    static const int32_t s_rowSize = 48;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_spellVisualID;
+    /* 0008 */ int32_t m_startEvent;
+    /* 000C */ int32_t m_endEvent;
+    /* 0010 */ int32_t m_startMinOffsetMs;
+    /* 0014 */ int32_t m_startMaxOffsetMs;
+    /* 0018 */ int32_t m_endMinOffsetMs;
+    /* 001C */ int32_t m_endMaxOffsetMs;
+    /* 0020 */ int32_t m_targetType;
+    /* 0024 */ int32_t m_spellVisualKitID;
+    /* 0028 */ int32_t m_startEmpowerStage;
+    /* 002C */ int32_t m_endEmpowerStage;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualKitRec {
+    public:
+    static const int32_t s_numColumns = 7;
+    static const int32_t s_rowSize = 28;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_clutterLevel;
+    /* 0008 */ int32_t m_fallbackSpellVisualKitID;
+    /* 000C */ int32_t m_delayMin;
+    /* 0010 */ int32_t m_delayMax;
+    /* 0014 */ uint32_t m_flags0;
+    /* 0018 */ uint32_t m_flags1;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualKitEffectRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_parentSpellVisualKitID;
+    /* 0008 */ int32_t m_effectType;
+    /* 000C */ int32_t m_effect;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualKitModelAttachRec {
+    public:
+    static const int32_t s_numColumns = 26;
+    static const int32_t s_rowSize = 104;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_parentSpellVisualKitID;
+    /* 0008 */ float m_offset[3];
+    /* 0014 */ float m_offsetVariation[3];
+    /* 0020 */ int32_t m_spellVisualEffectNameID;
+    /* 0024 */ int32_t m_attachmentID;
+    /* 0028 */ int32_t m_positionerID;
+    /* 002C */ float m_yaw;
+    /* 0030 */ float m_pitch;
+    /* 0034 */ float m_roll;
+    /* 0038 */ float m_yawVariation;
+    /* 003C */ float m_pitchVariation;
+    /* 0040 */ float m_rollVariation;
+    /* 0044 */ float m_scale;
+    /* 0048 */ float m_scaleVariation;
+    /* 004C */ int32_t m_startAnimID;
+    /* 0050 */ int32_t m_animID;
+    /* 0054 */ int32_t m_endAnimID;
+    /* 0058 */ int32_t m_animKitID;
+    /* 005C */ uint32_t m_flags;
+    /* 0060 */ float m_startDelay;
+    /* 0064 */ float m_startDelayVariation;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualAnimRec {
+    public:
+    static const int32_t s_numColumns = 4;
+    static const int32_t s_rowSize = 16;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_initialAnimID;
+    /* 0008 */ int32_t m_loopAnimID;
+    /* 000C */ int32_t m_animKitID;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
+class RetailSpellVisualMissileRec {
+    public:
+    static const int32_t s_numColumns = 21;
+    static const int32_t s_rowSize = 84;
+    static const bool s_generatedID = false;
+
+    /* 0000 */ int32_t m_id;
+    /* 0004 */ int32_t m_spellVisualMissileSetID;
+    /* 0008 */ float m_castOffset[3];
+    /* 0014 */ float m_impactOffset[3];
+    /* 0020 */ int32_t m_spellVisualEffectNameID;
+    /* 0024 */ int32_t m_soundKitID;
+    /* 0028 */ int32_t m_attachment;
+    /* 002C */ int32_t m_destinationAttachment;
+    /* 0030 */ int32_t m_castPositionerID;
+    /* 0034 */ int32_t m_impactPositionerID;
+    /* 0038 */ int32_t m_followGroundHeight;
+    /* 003C */ int32_t m_followGroundDropSpeed;
+    /* 0040 */ int32_t m_followGroundApproach;
+    /* 0044 */ uint32_t m_flags;
+    /* 0048 */ int32_t m_missileMotionID;
+    /* 004C */ int32_t m_animKitID;
+    /* 0050 */ int32_t m_decayTimeAfterImpact;
+
+    static const char* GetFilename();
+    bool Read(SFileImpl* file, const char* stringBuffer);
+};
+
 extern WowClientDB<SpellClassMaskExtensionRec> g_spellClassMaskExtensionDB;
 extern WowClientDB<SpellCustomAttrRec> g_spellCustomAttrDB;
 extern WowClientDB<HDCharacterManifestRec> g_hdCharacterManifestDB;
@@ -213,6 +389,14 @@ extern WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 extern WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
 extern WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
 extern WowClientDB<HandItemMirrorRec> g_handItemMirrorDB;
+extern WowClientDB<RetailSpellXSpellVisualRec> g_retailSpellXSpellVisualDB;
+extern WowClientDB<RetailSpellVisualRec> g_retailSpellVisualDB;
+extern WowClientDB<RetailSpellVisualEventRec> g_retailSpellVisualEventDB;
+extern WowClientDB<RetailSpellVisualKitRec> g_retailSpellVisualKitDB;
+extern WowClientDB<RetailSpellVisualKitEffectRec> g_retailSpellVisualKitEffectDB;
+extern WowClientDB<RetailSpellVisualKitModelAttachRec> g_retailSpellVisualKitModelAttachDB;
+extern WowClientDB<RetailSpellVisualAnimRec> g_retailSpellVisualAnimDB;
+extern WowClientDB<RetailSpellVisualMissileRec> g_retailSpellVisualMissileDB;
 
 void LoadCustomTables();
 

@@ -2,6 +2,7 @@
 #include "HoT/DB/Custom.h"
 #include "HoT/Profiler/Profiler.h"
 #include "HoT/Features/Features.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WoW/Source/Magic/Types.h"
@@ -944,6 +945,7 @@ bool PendingSpellCast::IsCharmedUnitCast() const {
 void ClearSpellCastState(CGUnit_C* unit, PendingSpellCast* cast, const SpellRec* spell) {
     unit->ClearCastingSpell(unit->m_castSpellId, unit->m_unit->m_unitChannelSpell == 0, true);
     unit->ClearEffectKit(cast->m_data.m_spellId, SPELL_VISUAL_KIT_PRECAST, 0, 0, 0);
+    HoT::RetailVisuals::OnPrecastEnd(unit, cast->m_data.m_spellId); // HoT: retail spell visuals
     const SpellVisualRec* visual = GetSpellVisual(spell);
 
     if (visual) {
@@ -1014,6 +1016,8 @@ void SpellVisualsHandleCastStart(CGUnit_C* unit, PendingSpellCastData* data, con
             unit->AttachPrecastMissileModel(visual, data->m_castCount);
         }
     }
+
+    HoT::RetailVisuals::OnPrecastStart(unit, data, spell); // HoT: retail spell visuals
 }
 
 // VERIFY: 98e97d79 manual
@@ -1415,7 +1419,15 @@ static void Spell_C_RelaxEquippedItemRequirements(SpellRec* spell) {
     }
 }
 
+void Spell_C_HideRetailVisual(SpellRec* rec, uint32_t bytes) {
+    if (bytes >= offsetof(SpellRec, m_spellVisualID) + sizeof(rec->m_spellVisualID)) {
+        HoT::RetailVisuals::HideStockVisual(rec);
+    }
+}
+
 void Spell_C_ApplyRowOverrides(SpellRec* rec) {
+    HoT::RetailVisuals::HideStockVisual(rec); // HoT: retail spell visuals
+
     if (s_suspendRowOverrides) {
         return;
     }
@@ -2486,6 +2498,25 @@ void PendingSpellCast::OnSpellGo(CDataStore* msg) {
                     unit->ReleaseMissiles();
                 }
             }
+        }
+    }
+
+    // HoT: retail spell visuals
+    if (uint32_t retailCast = HoT::RetailVisuals::OnSpellGo(unit, &spell, &this->m_data, hits, points)) {
+        if (spell.m_speed > 0.0f && !this->m_isTrajectoryCast && HoT::RetailVisuals::GetMissileCount(retailCast)) {
+            for (uint32_t i = 0; i < HoT::RetailVisuals::GetMissileCount(retailCast); i++) {
+                const SpellVisualRec* missileVisual = HoT::RetailVisuals::GetMissile(retailCast, i);
+                HoT::RetailVisuals::CastScope scope(retailCast, missileVisual);
+                CreateMissilesForTargets(hits, unit, &spell, missileVisual, ammoDisplayId, ammoInventoryType, &this->m_data, nullptr, nullptr, delay);
+
+                if (misses.m_count) {
+                    CreateMissilesForTargets(misses, unit, &spell, missileVisual, ammoDisplayId, ammoInventoryType, &this->m_data, &missReasons, &reflectResults, delay);
+                }
+
+                CreateMissilesForTargetPoints(points, unit, &spell, missileVisual, ammoDisplayId, ammoInventoryType, &this->m_data, delay);
+            }
+
+            HoT::RetailVisuals::OnMissilesCreated(retailCast, unit);
         }
     }
 

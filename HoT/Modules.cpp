@@ -28,6 +28,7 @@
 #include "HoT/Streaming/BackgroundDownloader.h"
 #include "HoT/Streaming/Channels.h"
 #include "HoT/Spells/AutoRepeatDeadzone.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include "HoT/Ui/Atlas.h"
 #include "HoT/Ui/ComboPoints.h"
@@ -95,6 +96,7 @@ std::vector<Module*>& Modules() {
         ActionRepeat::GetModule(),
         AutoRepeatDeadzone::GetModule(),
         SpellFade::GetModule(),
+        RetailVisuals::GetModule(),
         Atlas::GetModule(),
         ComboPoints::GetModule(),
         GlueScripts::GetModule(),

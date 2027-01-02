@@ -20,6 +20,8 @@ class CMapEntity;
 class CMissileCollision;
 class CM2Model;
 struct SimpleScriptIO;
+class SpellRec;
+class SpellVisualRec;
 
 enum MISSILE_FLAGS : uint32_t {
     MISSILE_FLAG_NONE                                 = 0x00000000u,
@@ -185,6 +187,8 @@ class CMissile {
     /* 01A0 */ C3Vector m_lastTransportPos;
     /* 01AC */ ChaserState m_transportOffset;
     /* 01C4 */ uint32_t unused_01C4;
+    uint32_t m_retailCast; // HoT: retail spell visuals
+    const SpellVisualRec* m_retailVisual;
 
     void AdjustTrajectoryDuration(uint32_t duration);
     void ApplyMotionScriptFunctionRotationAndScale(const SimpleScriptIO& io, C44Matrix& matrix);

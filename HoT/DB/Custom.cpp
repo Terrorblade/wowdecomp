@@ -13,6 +13,14 @@ WowClientDB<HDDisplaySwapRec> g_hdDisplaySwapDB;
 WowClientDB<HDHelmHideRec> g_hdHelmHideDB;
 WowClientDB<TransmogrificationCameraRec> g_transmogrificationCameraDB;
 WowClientDB<HandItemMirrorRec> g_handItemMirrorDB;
+WowClientDB<RetailSpellXSpellVisualRec> g_retailSpellXSpellVisualDB;
+WowClientDB<RetailSpellVisualRec> g_retailSpellVisualDB;
+WowClientDB<RetailSpellVisualEventRec> g_retailSpellVisualEventDB;
+WowClientDB<RetailSpellVisualKitRec> g_retailSpellVisualKitDB;
+WowClientDB<RetailSpellVisualKitEffectRec> g_retailSpellVisualKitEffectDB;
+WowClientDB<RetailSpellVisualKitModelAttachRec> g_retailSpellVisualKitModelAttachDB;
+WowClientDB<RetailSpellVisualAnimRec> g_retailSpellVisualAnimDB;
+WowClientDB<RetailSpellVisualMissileRec> g_retailSpellVisualMissileDB;
 
 template <class T>
 static bool ReadRow(SFileImpl* file, T* row) {
@@ -139,11 +147,83 @@ bool HandItemMirrorRec::Read(SFileImpl* file, const char* stringBuffer) {
     return true;
 }
 
+const char* RetailSpellXSpellVisualRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellXSpellVisual.dbc";
+}
+
+bool RetailSpellXSpellVisualRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisual.dbc";
+}
+
+bool RetailSpellVisualRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualEventRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualEvent.dbc";
+}
+
+bool RetailSpellVisualEventRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualKitRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualKit.dbc";
+}
+
+bool RetailSpellVisualKitRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualKitEffectRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualKitEffect.dbc";
+}
+
+bool RetailSpellVisualKitEffectRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualKitModelAttachRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualKitModelAttach.dbc";
+}
+
+bool RetailSpellVisualKitModelAttachRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualAnimRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualAnim.dbc";
+}
+
+bool RetailSpellVisualAnimRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
+const char* RetailSpellVisualMissileRec::GetFilename() {
+    return "DBFilesClient\\RetailSpellVisualMissile.dbc";
+}
+
+bool RetailSpellVisualMissileRec::Read(SFileImpl* file, const char* stringBuffer) {
+    return ReadRow(file, this);
+}
+
 static_assert(sizeof(SpellClassMaskExtensionRec) == SpellClassMaskExtensionRec::s_rowSize);
 static_assert(sizeof(SpellCustomAttrRec) == SpellCustomAttrRec::s_rowSize);
 static_assert(sizeof(HDDisplaySwapRec) == HDDisplaySwapRec::s_rowSize);
 static_assert(sizeof(HDHelmHideRec) == HDHelmHideRec::s_rowSize);
 static_assert(sizeof(TransmogrificationCameraRec) == TransmogrificationCameraRec::s_rowSize);
+static_assert(sizeof(RetailSpellXSpellVisualRec) == RetailSpellXSpellVisualRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualRec) == RetailSpellVisualRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualEventRec) == RetailSpellVisualEventRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualKitRec) == RetailSpellVisualKitRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualKitEffectRec) == RetailSpellVisualKitEffectRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualKitModelAttachRec) == RetailSpellVisualKitModelAttachRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualAnimRec) == RetailSpellVisualAnimRec::s_rowSize);
+static_assert(sizeof(RetailSpellVisualMissileRec) == RetailSpellVisualMissileRec::s_rowSize);
 
 template <class T>
 static void LoadOptional(WowClientDB<T>& db) {
@@ -161,6 +241,14 @@ void LoadCustomTables() {
     LoadOptional(g_hdHelmHideDB);
     LoadOptional(g_transmogrificationCameraDB);
     LoadOptional(g_handItemMirrorDB);
+    LoadOptional(g_retailSpellXSpellVisualDB);
+    LoadOptional(g_retailSpellVisualDB);
+    LoadOptional(g_retailSpellVisualEventDB);
+    LoadOptional(g_retailSpellVisualKitDB);
+    LoadOptional(g_retailSpellVisualKitEffectDB);
+    LoadOptional(g_retailSpellVisualKitModelAttachDB);
+    LoadOptional(g_retailSpellVisualAnimDB);
+    LoadOptional(g_retailSpellVisualMissileDB);
 }
 
 uint32_t GetSpellCustomAttributes(int32_t spellId) {

@@ -1,4 +1,5 @@
 #include "SpellVisuals.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include <new>
 #include <typeinfo>
@@ -470,6 +471,10 @@ void SpellVisualsComputeMountTransitionJumpVec(const MountTransitionObject* tran
 // VERIFY: 32467c5c manual
 // OFFSET: 0x007FA9F0
 uint32_t SpellVisualsGetModelAttachRecCount(uint32_t kitId) {
+    if (HoT::RetailVisuals::IsRetailKit(kitId)) { // HoT: retail spell visuals
+        return HoT::RetailVisuals::GetAttachCount(kitId);
+    }
+
     if (kitId < s_modelAttachLookup->m_count && s_modelAttachLookup->m_data[kitId]) {
         return s_modelAttachLookup->m_data[kitId]->m_count;
     }
@@ -662,6 +667,10 @@ void SpellVisualsCancelMountTransition(MountTransitionObject* transition) {
 // VERIFY: 1bb4ee05 auto
 // OFFSET: 0x007FAA20
 const SpellVisualKitModelAttachRec* SpellVisualsGetModelAttachRec(uint32_t kitId, uint32_t index) {
+    if (HoT::RetailVisuals::IsRetailKit(kitId)) { // HoT: retail spell visuals
+        return HoT::RetailVisuals::GetAttach(kitId, index);
+    }
+
     return s_modelAttachLookup->m_data[kitId]->m_data[index];
 }
 

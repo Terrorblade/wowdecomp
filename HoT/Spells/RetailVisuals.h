@@ -6,6 +6,7 @@
 
 class C44Matrix;
 class CEffect;
+class CGDynamicObject_C;
 class CGUnit_C;
 class CM2Model;
 class CMissile;
@@ -101,6 +102,10 @@ bool GetKitAnim(CGUnit_C* unit, int32_t spellId, bool casting, bool precastStart
 
 // The rider pose the aura applied kit of a retail mount visual plays, -1 when it has none.
 int32_t GetMountAnim(CGUnit_C* unit, int32_t spellId);
+
+void OnAreaTriggerStart(CGDynamicObject_C* object, int32_t spellId, bool hasPlayers);
+void OnAreaTriggerPlayersChanged(CGDynamicObject_C* object, bool hasPlayers);
+void OnAreaTriggerEnd(CGDynamicObject_C* object, bool destroyed);
 
 Module* GetModule();
 

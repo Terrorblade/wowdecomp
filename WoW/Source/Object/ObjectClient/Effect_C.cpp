@@ -1228,20 +1228,21 @@ void CEffect::EffectUpdate() {
 
     if ((this->m_flags & EFFECT_FOLLOW_SOURCE_POSITION) || ((this->m_flags & EFFECT_WORLD_SPACE) && this->m_transportGuid)) {
         CGUnit_C* unit = static_cast<CGUnit_C*>(ClntObjMgrObjectPtr(this->m_sourceGuid, TYPE_UNIT, __FILE__, __LINE__));
+        CGObject_C* source = unit ? unit : ClntObjMgrObjectPtr(this->m_sourceGuid, TYPE_DYNAMICOBJECT, __FILE__, __LINE__); // HoT: area triggers
 
-        if (unit && this->m_mapEntity && this->m_model) {
+        if (source && this->m_mapEntity && this->m_model) {
             if (this->m_flags & EFFECT_FOLLOW_SOURCE_POSITION) {
-                this->m_position = unit->GetRawPosition();
+                this->m_position = source->GetRawPosition();
 
-                if (unit->m_movement->m_flags & MOVEMENTFLAG_HOVER) {
+                if (unit && (unit->m_movement->m_flags & MOVEMENTFLAG_HOVER)) {
                     this->m_position.z -= unit->m_unit->m_unitFieldHoverheight;
                 }
 
-                this->m_transportGuid.m_guid = unit->GetTransportGUID();
+                this->m_transportGuid.m_guid = source->GetTransportGUID();
             }
 
             C44Matrix transform;
-            this->TransformPosition(&transform, unit);
+            this->TransformPosition(&transform, source);
             CAaBox box;
             CAaSphere sphere;
             C3Vector light;

@@ -69,7 +69,9 @@ Which retail visual a spell plays. If a spell has several rows, the highest Prio
 | 10 | StartEmpowerStage | |
 | 11 | EndEmpowerStage | |
 
-Events: 1 precast start, 2 precast end, 3 cast, 4 missile fired, 5 missile arrived, 6 impact, 7 aura applied, 8 aura removed, 9 and 10 area trigger start and end, 11 and 12 channel start and end, 13 never (a kit that is never stopped), 14 to 24 area trigger variants and empower stages, not played yet.
+Events: 1 precast start, 2 precast end, 3 cast, 4 missile fired, 5 missile arrived, 6 impact, 7 aura applied, 8 aura removed, 9 and 10 area trigger start and end, 11 and 12 channel start and end, 13 never (a kit that is never stopped), 14 and 15 area trigger occupied start and end, 16 and 17 area trigger empty start and end. 18 to 24 are empower stages and are not played yet.
+
+Area trigger rows (9, 10, 14 to 17) play on a dynamic object of type 3, the server's spell area trigger, and follow it as it moves. The server sends its state in SMSG_AREA_TRIGGER_UPDATE (1546): guid, uint32 field flags (0x400 is HasPlayers), int32 SpellForVisuals, uint8 shape, 8 float shape values, int32 total duration, uint32 elapsed, uint32 TimeToTargetScale, int32 AnimId, int32 AnimKitId, uint32 DecalPropertiesId, guid of the unit it is attached to, then uint8 path type. Path type 1 is a spline: uint32 time to target, uint32 time moved so far, uint8 point count and the points as xyz floats. When the trigger spawns the client plays the rows starting at 9 and ending at 10 or 13, then 14 if a player is inside or 16 if not. It swaps 14 and 16 when HasPlayers changes. On removal it ends them, so 10, 15 and 17 rows play as one shots. The visual comes from SpellForVisuals when set, otherwise from the spell that made the trigger.
 
 ## RetailSpellVisualKit.dbc
 

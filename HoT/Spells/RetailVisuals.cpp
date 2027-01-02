@@ -23,6 +23,7 @@
 #include "WoW/Source/Magic/MagicClient/PendingSpellCastData.h"
 #include "WoW/Source/Magic/MagicClient/SpellEnums.h"
 #include "WoW/Source/Magic/MagicClient/Spell_C.h"
+#include "WoW/Source/Object/ObjectClient/DynamicObject_C.h"
 #include "WoW/Source/Object/ObjectClient/Effect_C.h"
 #include "WoW/Source/Object/ObjectClient/Missile_C.h"
 #include "WoW/Source/Object/ObjectClient/Object_C.h"
@@ -44,9 +45,15 @@ enum Event : int32_t {
     EVENT_IMPACT = 6,
     EVENT_AURA_START = 7,
     EVENT_AURA_END = 8,
+    EVENT_AREATRIGGER_START = 9,
+    EVENT_AREATRIGGER_END = 10,
     EVENT_CHANNEL_START = 11,
     EVENT_CHANNEL_END = 12,
     EVENT_NEVER = 13,
+    EVENT_AREATRIGGER_OCCUPIED_START = 14,
+    EVENT_AREATRIGGER_OCCUPIED_END = 15,
+    EVENT_AREATRIGGER_EMPTY_START = 16,
+    EVENT_AREATRIGGER_EMPTY_END = 17,
     EVENT_COUNT = 25,
 };
 
@@ -68,6 +75,7 @@ enum Kind : int32_t {
     KIND_CAST,
     KIND_AURA,
     KIND_CHANNEL,
+    KIND_AREATRIGGER,
 };
 
 enum Phase : uint32_t {
@@ -91,6 +99,7 @@ static const uint32_t MISSILE_RELEASE_TIMEOUT_MS = 2000;
 static const uint32_t PRECAST_FAIL_GRACE_MS = 250;
 static const uint32_t CAST_LIFETIME_MS = 30000;
 static const uint32_t GONE_LIFETIME_MS = 30000;
+static const uint32_t AREATRIGGER_LINGER_MS = 3000;
 
 struct AttachEntry {
     SpellVisualKitModelAttachRec m_base;
@@ -153,6 +162,7 @@ struct Play {
     bool m_started;
     bool m_persistent;
     bool m_stopped;
+    bool m_follow;
     std::vector<SubState> m_subs;
 };
 
@@ -617,7 +627,26 @@ static void Schedule(Context& context, const RetailSpellVisualEventRec& row, WOW
         targetType = TARGET_DESTINATION;
     }
 
+    if (context.m_kind == KIND_AREATRIGGER) {
+        eventTarget = context.m_caster;
+        play.m_atPosition = true;
+        play.m_position = context.m_dest;
+        play.m_transport = context.m_destTransport;
+
+        if (!context.m_gone) {
+            play.m_owner = context.m_target;
+            play.m_follow = true;
+        } else if (ClntObjMgrObjectPtr(context.m_caster, TYPE_OBJECT, __FILE__, __LINE__)) {
+            play.m_owner = context.m_caster;
+        }
+
+        targetType = 0;
+    }
+
     switch (targetType) {
+        case 0:
+            break;
+
         case TARGET_CASTER:
             play.m_owner = context.m_caster;
             break;
@@ -738,6 +767,11 @@ static void PlaySub(Context& context, Play& play, const SubKit& sub) {
     PlaySpellVisuaKitData data(hasSpell ? &spell : nullptr, &sub.m_kit, play.m_kitType);
     data.m_someGUID = context.m_caster;
 
+    if (play.m_follow) {
+        play.m_position = object->GetRawPosition();
+        play.m_transport.m_guid = object->GetTransportGUID();
+    }
+
     if (play.m_atPosition) {
         data.m_position = &play.m_position;
         data.m_transportGUID = play.m_transport;
@@ -745,6 +779,14 @@ static void PlaySub(Context& context, Play& play, const SubKit& sub) {
 
     InstanceScope scope(play.m_instance);
     object->PlaySpellVisualKit(data);
+
+    if (play.m_follow) {
+        for (CEffect* effect = object->m_effectList; effect; effect = effect->m_next) {
+            if (effect->m_visualInstance == play.m_instance) {
+                effect->m_flags |= CEffect::EFFECT_FOLLOW_SOURCE_POSITION;
+            }
+        }
+    }
 }
 
 static void StartPlay(Play& play, uint32_t now) {
@@ -877,7 +919,11 @@ static void Update() {
             MarkGone(context);
         }
 
-        if (context.m_kind != KIND_CAST && !context.m_gone && !ClntObjMgrObjectPtr(context.m_kind == KIND_AURA ? context.m_target : context.m_caster, TYPE_UNIT, __FILE__, __LINE__)) {
+        if (context.m_kind == KIND_AREATRIGGER) {
+            if (!context.m_gone && !ClntObjMgrObjectPtr(context.m_target, TYPE_DYNAMICOBJECT, __FILE__, __LINE__)) {
+                MarkGone(context);
+            }
+        } else if (context.m_kind != KIND_CAST && !context.m_gone && !ClntObjMgrObjectPtr(context.m_kind == KIND_AURA ? context.m_target : context.m_caster, TYPE_UNIT, __FILE__, __LINE__)) {
             MarkGone(context);
         }
 
@@ -979,7 +1025,7 @@ static Context* FindContext(Kind kind, WOWGUID unit, int32_t spellId, uint32_t a
             continue;
         }
 
-        if (kind == KIND_AURA) {
+        if (kind == KIND_AURA || kind == KIND_AREATRIGGER) {
             if (context.m_target != unit || context.m_auraIndex != auraIndex || (open && context.m_gone)) {
                 continue;
             }
@@ -1543,6 +1589,125 @@ int32_t GetMountAnim(CGUnit_C* unit, int32_t spellId) {
     }
 
     return -1;
+}
+
+static int32_t OccupancyStart(bool hasPlayers) {
+    return hasPlayers ? EVENT_AREATRIGGER_OCCUPIED_START : EVENT_AREATRIGGER_EMPTY_START;
+}
+
+static int32_t OccupancyEnd(bool hasPlayers) {
+    return hasPlayers ? EVENT_AREATRIGGER_OCCUPIED_END : EVENT_AREATRIGGER_EMPTY_END;
+}
+
+static void EndPlays(Context& context, int32_t event, uint32_t now) {
+    context.m_eventTime[event] = now;
+    context.m_eventSeen[event] = true;
+
+    for (Play& play : context.m_plays) {
+        if (!play.m_persistent && !play.m_hasEnd && play.m_event->m_endEvent == event) {
+            play.m_hasEnd = true;
+            play.m_endAt = now + static_cast<uint32_t>(std::max(RandomRange(play.m_event->m_endMinOffsetMs, play.m_event->m_endMaxOffsetMs), 0));
+        }
+    }
+}
+
+static void StartRows(Context& context, int32_t event, uint32_t now, bool oneShots) {
+    context.m_eventTime[event] = now;
+    context.m_eventSeen[event] = true;
+
+    for (const RetailSpellVisualEventRec& row : context.m_visual->m_events) {
+        if (row.m_startEvent != event) {
+            continue;
+        }
+
+        if (oneShots ? row.m_endEvent != EVENT_NEVER : (event == EVENT_AREATRIGGER_START && row.m_endEvent != EVENT_AREATRIGGER_END && row.m_endEvent != EVENT_NEVER)) {
+            continue;
+        }
+
+        Schedule(context, row, WOWGUID(), nullptr, now);
+    }
+}
+
+static Context* FindAreaTrigger(CGDynamicObject_C* object) {
+    return FindContext(KIND_AREATRIGGER, object->m_obj->m_guid, 0, 0, true);
+}
+
+void OnAreaTriggerStart(CGDynamicObject_C* object, int32_t spellId, bool hasPlayers) {
+    if (!HasVisual(spellId) || FindAreaTrigger(object)) {
+        return;
+    }
+
+    WOWGUID caster = object->m_dynamicObject->m_caster;
+    const VisualEntry* visual = SelectVisual(spellId, caster);
+
+    if (!visual) {
+        return;
+    }
+
+    Context& context = CreateContext(KIND_AREATRIGGER, spellId, visual, caster);
+    context.m_target = object->m_obj->m_guid;
+    context.m_hasDest = true;
+    context.m_dest = object->GetRawPosition();
+    context.m_destTransport.m_guid = object->GetTransportGUID();
+
+    uint32_t now = Now();
+    StartRows(context, EVENT_AREATRIGGER_START, now, false);
+    StartRows(context, OccupancyStart(hasPlayers), now, false);
+}
+
+void OnAreaTriggerPlayersChanged(CGDynamicObject_C* object, bool hasPlayers) {
+    Context* context = FindAreaTrigger(object);
+
+    if (!context) {
+        return;
+    }
+
+    uint32_t now = Now();
+    EndPlays(*context, OccupancyEnd(!hasPlayers), now);
+    context->m_eventSeen[OccupancyEnd(hasPlayers)] = false;
+    StartRows(*context, OccupancyStart(hasPlayers), now, false);
+}
+
+void OnAreaTriggerEnd(CGDynamicObject_C* object, bool destroyed) {
+    Context* context = FindAreaTrigger(object);
+
+    if (!context) {
+        return;
+    }
+
+    uint32_t now = Now();
+    bool occupied = context->m_eventSeen[EVENT_AREATRIGGER_OCCUPIED_START] && !context->m_eventSeen[EVENT_AREATRIGGER_OCCUPIED_END];
+    context->m_dest = object->GetRawPosition();
+    context->m_destTransport.m_guid = object->GetTransportGUID();
+
+    for (Play& play : context->m_plays) {
+        if (!play.m_started) {
+            play.m_started = true;
+            play.m_stopped = true;
+            continue;
+        }
+
+        if (play.m_stopped) {
+            continue;
+        }
+
+        StopPlay(play);
+
+        for (CEffect* effect = object->m_effectList; effect; effect = effect->m_next) {
+            if (effect->m_visualInstance == play.m_instance && !effect->m_expireTime) {
+                effect->m_expireTime = now + AREATRIGGER_LINGER_MS;
+            }
+        }
+    }
+
+    EndPlays(*context, EVENT_AREATRIGGER_END, now);
+    EndPlays(*context, OccupancyEnd(occupied), now);
+    MarkGone(*context);
+
+    if (destroyed) {
+        StartRows(*context, EVENT_AREATRIGGER_END, now, true);
+        StartRows(*context, OccupancyEnd(occupied), now, true);
+    }
 }
 
 static void Rebuild(const char* stem) {

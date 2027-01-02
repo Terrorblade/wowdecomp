@@ -1,4 +1,6 @@
 #include "DynamicObject_C.h"
+#include "HoT/Spells/AreaTriggers.h"
+#include "HoT/Spells/RetailVisuals.h"
 #include "HoT/Spells/SpellFade.h"
 #include "Engine/Source/Model2/M2Model.h"
 #include "Engine/Source/Services/SysMessage.h"
@@ -88,6 +90,11 @@ void CGDynamicObject_C::PostInit(uint32_t time, const CClientObjCreate& create, 
     }
 
     this->ObjectVisKitProc();
+
+    if (!(this->m_stateFlags & CGDynamicObject_C::SPELL_IN_TRANSIT) && this->m_dynamicObject->m_bytes[0] != DYNAMIC_OBJECT_FARSIGHT_FOCUS) { // HoT: area triggers
+        HoT::AreaTriggers::Update(this);
+        HoT::AreaTriggers::OnStart(this);
+    }
 
     if (this->m_dynamicObject->m_bytes[0] != DYNAMIC_OBJECT_FARSIGHT_FOCUS || this->m_dynamicObject->m_caster != ClntObjMgrGetActivePlayer()) {
         return;
@@ -223,6 +230,8 @@ static void DynamicObjectDecayHandler(CM2Model* model, uint32_t boneId, uint32_t
 // VERIFY: 254821be auto
 // OFFSET: 0x00704A70
 void CGDynamicObject_C::HandleOutOfRange(OUT_OF_RANGE_TYPE type) {
+    HoT::AreaTriggers::OnEnd(this, type == OUT_OF_RANGE_DESTROYED); // HoT: area triggers
+
     if (type != OUT_OF_RANGE_DESTROYED) {
         return;
     }
@@ -247,7 +256,10 @@ SpellVisualEffectNameRec* CGDynamicObject_C::GetVisualEffectNameRec(const SpellR
     const SpellVisualRec* visual = GetSpellVisual(spell);
 
     if (!visual) {
-        SysMsgPrintf(SYSMSG_WARNING, SYSMSG_FILTER_WORLD, "SPELLVISUALIDNOTFOUND|%d|%d", spell->m_spellVisualID[0], this->m_dynamicObject->m_spellID);
+        if (!HoT::AreaTriggers::IsAreaTrigger(this) && !HoT::RetailVisuals::HasVisual(spell->m_id)) { // HoT: area triggers
+            SysMsgPrintf(SYSMSG_WARNING, SYSMSG_FILTER_WORLD, "SPELLVISUALIDNOTFOUND|%d|%d", spell->m_spellVisualID[0], this->m_dynamicObject->m_spellID);
+        }
+
         return nullptr;
     }
 
@@ -401,7 +413,10 @@ int32_t CGDynamicObject_C::GetModelFileName(const char** name) const {
     SpellVisualEffectNameRec* effect = this->GetVisualEffectNameRec(&spell);
 
     if (!effect) {
-        SysMsgPrintf(SYSMSG_FATAL, SYSMSG_FILTER_WORLD, "NOOBJECTFILENAME|%d|Dynamic", this->m_obj->m_entryID);
+        if (!HoT::AreaTriggers::IsAreaTrigger(this) && !HoT::RetailVisuals::HasVisual(spell.m_id)) { // HoT: area triggers
+            SysMsgPrintf(SYSMSG_FATAL, SYSMSG_FILTER_WORLD, "NOOBJECTFILENAME|%d|Dynamic", this->m_obj->m_entryID);
+        }
+
         return 0;
     }
 
@@ -412,8 +427,14 @@ int32_t CGDynamicObject_C::GetModelFileName(const char** name) const {
 // VERIFY: 82c1b18c auto
 // OFFSET: 0x007051B0
 void CGDynamicObject_C::UpdateDisplay(uint32_t time) {
+    HoT::AreaTriggers::Update(this); // HoT: area triggers
+
     if (!(this->m_stateFlags & CGDynamicObject_C::SPELL_IN_TRANSIT) || Spell_C_IsSpellInTransit(this->m_dynamicObject->m_caster, this->m_dynamicObject->m_spellID, this->m_dynamicObject->m_castTime)) {
         return;
+    }
+
+    if (this->m_dynamicObject->m_bytes[0] != DYNAMIC_OBJECT_FARSIGHT_FOCUS) { // HoT: area triggers
+        HoT::AreaTriggers::OnStart(this);
     }
 
     this->m_stateFlags &= ~CGDynamicObject_C::SPELL_IN_TRANSIT;

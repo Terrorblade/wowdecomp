@@ -25,6 +25,7 @@
 #include "HoT/Runtime/LuaRuntime.h"
 #include "HoT/Runtime/WorldResume.h"
 #include "HoT/Spells/ActionRepeat.h"
+#include "HoT/Spells/AreaTriggers.h"
 #include "HoT/Streaming/BackgroundDownloader.h"
 #include "HoT/Streaming/Channels.h"
 #include "HoT/Spells/AutoRepeatDeadzone.h"
@@ -97,6 +98,7 @@ std::vector<Module*>& Modules() {
         AutoRepeatDeadzone::GetModule(),
         SpellFade::GetModule(),
         RetailVisuals::GetModule(),
+        AreaTriggers::GetModule(),
         Atlas::GetModule(),
         ComboPoints::GetModule(),
         GlueScripts::GetModule(),

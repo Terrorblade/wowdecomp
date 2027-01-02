@@ -244,6 +244,8 @@ class CGxDevice {
     virtual void DeviceUnk81(uint32_t a, uint32_t b) = 0;
     virtual void DeviceUnk82() = 0;
     virtual void DeviceUnk83(uint32_t a, uint32_t b) = 0;
+    // HoT: copies the window's depth buffer as raw [0, 1] depth into target, an R32F render target of the window's size, 0 when the device cannot.
+    virtual int32_t DeviceCopySceneDepth(CGxTex* target);
 
     static HSLOG m_log;
     static C2iVector s_clientAdjust;

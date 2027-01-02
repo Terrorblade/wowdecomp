@@ -33,6 +33,7 @@ void Liquid::ClearMaterials() {
     Liquid::s_magmaFFPAllocator.Clear(".?AVCMaterialMagmaFFP@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_felAllocator.Clear(".?AVCMaterialFel@Liquid@@", SLOG_OBJECT, 1);
     Liquid::s_magmaRetailAllocator.Clear(".?AVCMaterialMagmaRetail@Liquid@@", SLOG_OBJECT, 1);
+    Liquid::s_fogRetailAllocator.Clear(".?AVCMaterialFogRetail@Liquid@@", SLOG_OBJECT, 1);
 }
 
 // HoT: retail materials run on the built in vs_3_0 and ps_3_0 bytecode. Direct3D 9 (dxvk on Linux) runs it as is and
@@ -135,6 +136,18 @@ Liquid::IMaterial* Liquid::CMaterialBank::GetMaterial(uint32_t liquidType) {
 
         case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_MAGMA:
             material = Liquid::CMaterialMagmaRetail::Create();
+            break;
+
+        case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_FOG:
+            material = Liquid::CMaterialFogRetail::Create();
+            break;
+
+        case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_WATER:
+            material = Liquid::CMaterialWaterRetail::Create();
+            break;
+
+        case HoT::Liquid::MODERN_MATERIAL_SLOT_BASE + HoT::Liquid::MODERN_MATERIAL_LEYLINE:
+            material = Liquid::CMaterialLeyLineRetail::Create();
             break;
     }
 

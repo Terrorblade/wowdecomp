@@ -23,6 +23,58 @@
 #include "Engine/Source/Gx/Gx.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "WoW/Source/WorldClient/FrameTime.h"
+
+namespace {
+
+// HoT: retail MapObjUvAnimPhase, how far into its 1 / speed second period the scroll is, running backwards for a negative speed.
+float UvAnimPhase(uint32_t timeMs, float speed) {
+    float period = speed != 0.0f ? 1000.0f / speed : 0.0f;
+
+    if (!(std::fabs(period) >= 1.0f && std::fabs(period) < 2147483520.0f)) {
+        return 0.0f;
+    }
+
+    int32_t periodMs = static_cast<int32_t>(period);
+
+    if (periodMs > 0) {
+        return static_cast<float>(timeMs % static_cast<uint32_t>(periodMs)) / static_cast<float>(periodMs);
+    }
+
+    return 1.0f - static_cast<float>(timeMs % static_cast<uint32_t>(-periodMs)) / static_cast<float>(-periodMs);
+}
+
+// Writes the MOUV scroll of each animated batch over the UVs just filled into a locked vertex buffer.
+template <typename Write>
+void ApplyUvAnims(CMapObjGroup* group, uint32_t vertexCount, Write write) {
+    const float* anims = group->m_parent->m_uvAnims;
+
+    if (!group->m_uvAnimated || !anims || !vertexCount) {
+        return;
+    }
+
+    uint32_t timeMs = FrameTime::s_curTimeMs;
+    group->m_uvAnimTimeMs = timeMs;
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(group->m_batchListCount); i++) {
+        const SMOBatch& batch = group->m_batchList[i];
+        const float* speeds = &anims[4 * batch.m_texture];
+
+        if (speeds[0] == 0.0f && speeds[1] == 0.0f && speeds[2] == 0.0f && speeds[3] == 0.0f) {
+            continue;
+        }
+
+        C2Vector offset0(UvAnimPhase(timeMs, speeds[0]), UvAnimPhase(timeMs, speeds[1]));
+        C2Vector offset1(UvAnimPhase(timeMs, speeds[2]), UvAnimPhase(timeMs, speeds[3]));
+        uint32_t end = batch.m_vertexEnd < vertexCount ? batch.m_vertexEnd : vertexCount - 1;
+
+        for (uint32_t v = batch.m_vertexStart; v <= end; v++) {
+            write(v, offset0, offset1);
+        }
+    }
+}
+
+}
 
 // STATIC: 0x00AEEE58
 VBBList CMapObjGroup::vertexVBList;
@@ -736,6 +788,7 @@ void VBBList_Block::Set(uint32_t itemSize, uint32_t itemCount, uint32_t offset) 
 void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
     if (format == GxVBF_PNCT) {
         CGxVertexPNCT* vertex = reinterpret_cast<CGxVertexPNCT*>(g_theGxDevicePtr->BufLock(buf));
+        CGxVertexPNCT* vertices = vertex;
 
         if (this->m_colorVertexList) {
             for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_vertexListCount); i++, vertex++) {
@@ -789,6 +842,11 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
             }
         }
 
+        ApplyUvAnims(this, static_cast<uint32_t>(this->m_vertexListCount), [&](uint32_t v, const C2Vector& offset0, const C2Vector&) {
+            vertices[v].m_texture.x = this->m_textureVertexList[v].x + offset0.x;
+            vertices[v].m_texture.y = this->m_textureVertexList[v].y + offset0.y;
+        });
+
         g_theGxDevicePtr->BufUnlock(buf, 0);
         buf->m_hasData = 1;
         return;
@@ -799,6 +857,7 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
     }
 
     CGxVertexPNC2T2* vertex = reinterpret_cast<CGxVertexPNC2T2*>(g_theGxDevicePtr->BufLock(buf));
+    CGxVertexPNC2T2* vertices = vertex;
 
     if (this->m_colorVertexList) {
         for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_vertexListCount); i++, vertex++) {
@@ -891,6 +950,16 @@ void CMapObjGroup::FillVertexVB(CGxBuf* buf, EGxVertexBufferFormat format) {
             vertex->m_texture[1].y = texture1.y;
         }
     }
+
+    ApplyUvAnims(this, static_cast<uint32_t>(this->m_vertexListCount), [&](uint32_t v, const C2Vector& offset0, const C2Vector& offset1) {
+        vertices[v].m_texture[0].x = this->m_textureVertexList[v].x + offset0.x;
+        vertices[v].m_texture[0].y = this->m_textureVertexList[v].y + offset0.y;
+
+        if (this->m_textureVertexList2) {
+            vertices[v].m_texture[1].x = this->m_textureVertexList2[v].x + offset1.x;
+            vertices[v].m_texture[1].y = this->m_textureVertexList2[v].y + offset1.y;
+        }
+    });
 
     g_theGxDevicePtr->BufUnlock(buf, 0);
     buf->m_hasData = 1;
@@ -991,6 +1060,8 @@ void CMapObjGroup::Init() {
     this->m_liquidVBRefCount = 0;
     this->m_liquidType = 0;
     this->m_numSharedTiles = -1;
+    this->m_uvAnimated = false;
+    this->m_uvAnimTimeMs = 0;
     this->InitPtrs();
 }
 
@@ -1007,7 +1078,7 @@ void CMapObjGroup::SetVertexVB() {
 
     CGxBuf* buf = this->m_vertsBlock ? this->m_vertsBlock->m_buffer : g_theGxDevicePtr->BufStream(GxPoolTarget_Vertex, vertexSize, this->m_vertexListCount);
 
-    if (!buf->m_hasData || !buf->m_valid) {
+    if (!buf->m_hasData || !buf->m_valid || (this->m_uvAnimated && this->m_uvAnimTimeMs != FrameTime::s_curTimeMs)) {
         this->FillVertexVB(buf, format);
     }
 

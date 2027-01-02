@@ -18,6 +18,7 @@ struct VsOut {
     float4 noiseBLayer0 : TEXCOORD1;
     float4 layer12 : TEXCOORD2;
     float4 eye : TEXCOORD3;
+    float viewDepth : TEXCOORD4;
 };
 
 float4 Transform(float4 rows[4], float3 p) {
@@ -33,7 +34,9 @@ float2 UvTransform(int index, float2 uv) {
 VsOut main(VsIn IN) {
     VsOut OUT;
     OUT.position = Transform(c_modelViewProj, IN.position);
-    OUT.eye = float4(Transform(c_worldFromCamera, IN.position).xyz, 0.0f);
+    // w is the height above the terrain, the chunk mesh matches the terrain triangles so it interpolates exactly.
+    OUT.eye = float4(Transform(c_worldFromCamera, IN.position).xyz, IN.depth.y);
+    OUT.viewDepth = OUT.position.w;
     OUT.sineNoiseA = float4(UvTransform(0, IN.uv), UvTransform(1, IN.uv));
     OUT.noiseBLayer0 = float4(UvTransform(2, IN.uv), UvTransform(3, IN.uv));
     OUT.layer12 = float4(UvTransform(4, IN.uv), UvTransform(5, IN.uv));

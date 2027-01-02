@@ -82,6 +82,7 @@
 #include "WoW/Source/WorldClient/MapObjDef.h"
 #include "WoW/Source/WorldClient/MapObjGroup.h"
 #include "WoW/Source/WorldClient/MapRenderChunk.h"
+#include "WoW/Source/WorldClient/TerrainShaderCode.h"
 #include "WoW/Source/WorldClient/Types.h"
 #include "WoW/Source/WorldClient/WaterRipple.h"
 #include "WoW/Source/WorldClient/World.h"
@@ -188,6 +189,8 @@ CGxShader* CMap::pixelShader_Terrain1[32];
 
 // STATIC: 0x00CE0488
 CGxShader* CMap::pixelShader_Terrain0[3];
+
+CGxShader* CMap::pixelShader_TerrainHeight[3][7];
 
 // STATIC: 0x00CE04A4
 int32_t CMap::uniqueId;
@@ -473,6 +476,21 @@ CGxShader* CMap::GetTerrainPixelShader(int32_t bigAlpha, int32_t layers, int32_t
     }
 }
 
+// HoT: retail draws every chunk of a map whose WDT sets 0x80 with its height blend, the lighting mode 6 of CMap::Load.
+bool CMap::UseTerrainHeightBlend() {
+    return (CMap::header.m_flags & SMMapHeader::HEIGHT_TEXTURING) && CMap::pixelShader_TerrainHeight[0][0];
+}
+
+CGxShader* CMap::GetTerrainHeightPixelShader(int32_t layers, int32_t shadowMode) {
+    if (!CMap::UseTerrainHeightBlend() || layers < 2 || layers > 4 || shadowMode < 0 || shadowMode > 3) {
+        return nullptr;
+    }
+
+    int32_t variant = shadowMode ? 1 + 2 * (shadowMode - 1) + (CShaderEffect::s_usePcfFiltering ? 1 : 0) : 0;
+    CGxShader* shader = CMap::pixelShader_TerrainHeight[layers - 2][variant];
+    return shader && shader->Valid() ? shader : nullptr;
+}
+
 // VERIFY: 2fffff6e manual
 // OFFSET: 0x0079E730
 void CMap::ClearChunkDetailDoodads() {
@@ -578,6 +596,14 @@ void CMap::Destroy() {
     for (uint32_t i = 0; i < sizeof(CMap::pixelShader_Terrain3) / sizeof(CMap::pixelShader_Terrain3[0]); i++) {
         if (CMap::pixelShader_Terrain3[i]) {
             g_theGxDevicePtr->ShaderDestroy(CMap::pixelShader_Terrain3[i]);
+        }
+    }
+
+    for (auto& row : CMap::pixelShader_TerrainHeight) {
+        for (CGxShader*& shader : row) {
+            if (shader) {
+                g_theGxDevicePtr->ShaderDestroy(shader);
+            }
         }
     }
 
@@ -780,6 +806,22 @@ void CMap::Initialize() {
     }
 
     g_theGxDevicePtr->ShaderCreate(&CMap::pixelShader_TerrainSM, GxSh_Pixel, "Shaders\\Pixel", "TerrainSM", 1);
+
+    memset(CMap::pixelShader_TerrainHeight, 0, sizeof(CMap::pixelShader_TerrainHeight));
+    EGxApi api = g_theGxDevicePtr->DeviceApi();
+    const CGxCaps& caps = g_theGxDevicePtr->Caps();
+
+    // HoT: the height blend is built in ps_3_0 bytecode, so like the retail liquids it needs Direct3D 9 or Metal.
+    if ((api == GxApi_D3d9 || api == GxApi_D3d9Ex || api == GxApi_Metal) && caps.m_shaderTargets[GxSh_Vertex] >= GxShVS_vs_3_0 && caps.m_shaderTargets[GxSh_Pixel] >= GxShPS_ps_3_0) {
+        for (uint32_t layers = 0; layers < 3; layers++) {
+            for (uint32_t variant = 0; variant < 7; variant++) {
+                const TerrainShaderCode::Shader& code = TerrainShaderCode::s_heightPixel[layers][variant];
+                char name[64];
+                SStrPrintf(name, sizeof(name), "HoT_TerrainHeight%u_%u", layers + 2, variant);
+                CMap::pixelShader_TerrainHeight[layers][variant] = Liquid::CreateBuiltInShader(GxSh_Pixel, name, code.m_code, code.m_size);
+            }
+        }
+    }
 
     CMap::lowDetailIndexPool = g_theGxDevicePtr->PoolCreate(GxPoolTarget_Index, GxPoolUsage_Dynamic, 0x1800, static_cast<EGxPoolHintBits>(0), "CMap::lowDetailIndexPool");
     CMap::lowDetailIndexBuf = g_theGxDevicePtr->BufCreate(CMap::lowDetailIndexPool, sizeof(uint16_t), 0xC00, 0);

@@ -254,28 +254,41 @@ Liquid::CChunkGeomFactory* Liquid::CChunkGeomFactory::Create(const TSGrowableArr
 // VERIFY: bb721706 manual
 // OFFSET: 0x007D4AB0
 void Liquid::CChunkGeomFactory::GetBuffers(EGxVertexBufferFormat format, CGxBuf** vertexBuf, CGxBuf** indexBuf, CGxBatch* batch) {
-    if (this->m_buf && this->m_buf->Valid() && !this->m_dirty) {
-        *vertexBuf = this->m_buf->m_vertexBuf;
-        *indexBuf = this->m_buf->m_indexBuf;
-        *batch = this->m_batch;
-        return;
-    }
-
     static TSGrowableArray<uint16_t> s_vertexCounts;
 
     s_vertexCounts.SetCount(0);
 
     uint32_t vertexCount = 0;
     uint32_t indexCount = 0;
+    bool centers = this->HasTerrainDepth();
 
     for (uint32_t i = 0; i < this->m_chunks.m_count; i++) {
         CChunkLiquid* liquid = this->m_chunks.m_data[i];
         uint16_t cols = liquid->m_tileEnd.y - liquid->m_tileBegin.y;
         uint16_t rows = liquid->m_tileEnd.x - liquid->m_tileBegin.x;
         uint16_t count = (cols + 1) * (rows + 1);
+
+        // HoT: retail materials add a center vertex per tile and draw it as four triangles.
+        if (centers) {
+            count += cols * rows;
+        }
+
         s_vertexCounts.New(count);
         vertexCount += count;
-        indexCount += 6 * cols * rows;
+        indexCount += (centers ? 12 : 6) * cols * rows;
+    }
+
+    // HoT: the shader switch can move a type between the strip and center meshes, which changes the index count.
+    if (this->m_buf && this->m_buf->m_indexDataSize != 2 * indexCount) {
+        CMapChunkLiquidBuf::Free(this->m_buf);
+        this->m_buf = nullptr;
+    }
+
+    if (this->m_buf && this->m_buf->Valid() && !this->m_dirty) {
+        *vertexBuf = this->m_buf->m_vertexBuf;
+        *indexBuf = this->m_buf->m_indexBuf;
+        *batch = this->m_batch;
+        return;
     }
 
     if (!this->m_buf) {
@@ -337,7 +350,7 @@ void Liquid::CChunkGeomFactory::GetBuffers(EGxVertexBufferFormat format, CGxBuf*
     CGxBuf* ib = *indexBuf;
 
     if (!ib->m_hasData || !ib->m_valid) {
-        batch->m_primType = GxPrim_TriangleStrip;
+        batch->m_primType = centers ? GxPrim_Triangles : GxPrim_TriangleStrip;
         batch->m_start = 0;
         batch->m_count = 0;
         batch->m_minIndex = 0;
@@ -360,6 +373,10 @@ void Liquid::CChunkGeomFactory::GetBuffers(EGxVertexBufferFormat format, CGxBuf*
 
     this->m_format = format;
     this->m_dirty = 0;
+}
+
+bool Liquid::CChunkGeomFactory::HasTerrainDepth() {
+    return this->m_chunks.m_count && this->m_chunks.m_data[0]->UsesTerrainCenters();
 }
 
 // VERIFY: b01df36e auto

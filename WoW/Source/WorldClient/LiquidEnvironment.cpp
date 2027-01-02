@@ -77,6 +77,11 @@ void Liquid::CClientEnvironment::SelectLights(CM2Lighting* lighting) {
     World::s_m2Scene->SelectLights(lighting);
 }
 
+// HoT: a WMO interior liquid is created with custom light.
+bool Liquid::CClientEnvironment::IsInterior() {
+    return this->m_customLight != 0;
+}
+
 // VERIFY: 8ab34ec9 auto
 // OFFSET: 0x007D5120
 Liquid::CClientEnvironment* Liquid::CClientEnvironment::Create(int32_t customLight) {

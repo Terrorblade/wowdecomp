@@ -282,6 +282,9 @@ class CMapObjGroup {
     /* 01A6 */ uint16_t m_vertexMax;
     /* 01A8 */ TSExplicitList<CMapObjOccluder, offsetof(CMapObjOccluder, m_link)> m_occluderList;
     /* 01B4 */ TSLink<CMapObjGroup> m_asyncLoadLink;
+    // HoT: a batch uses a retail MOUV scrolling material, so the vertex buffer is refilled once a frame.
+    bool m_uvAnimated;
+    uint32_t m_uvAnimTimeMs;
 
     CMapObjGroup();
     ~CMapObjGroup();

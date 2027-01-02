@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
+#include "Engine/Source/Gx/CGxDeviceD3d/SceneDepth.h"
 #include "Engine/Source/Gx/CGxTex.h"
 #include "Engine/Source/Storm/H/stpl.h"
 
@@ -281,6 +282,8 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     std::vector<StagingTexture> m_staging;
     size_t m_stagingBytes = 0;
     uint32_t m_stagingFrame = 0;
+    // HoT: the INTZ texture standing in for the window depth buffer, read by the retail liquids.
+    GxD3dSceneDepth::State m_sceneDepth;
 
     virtual void ITexMarkAsUpdated(CGxTex* texId);
     virtual void IRsSendToHw(EGxRenderState which);
@@ -303,6 +306,7 @@ class CGxDeviceD3d9Ex : public CGxDevice {
     virtual void DeviceSaveDepthSurface();
     virtual void DeviceRestoreDepthSurface();
     virtual void DeviceResolveDepthBuffer(CGxTex* texture);
+    virtual int32_t DeviceCopySceneDepth(CGxTex* target);
     virtual void DeviceCopyTex(CGxTex* source, uint32_t sourcePlane, CGxTex* dest, uint32_t destPlane);
     virtual void DeviceOverride(EGxOverride override, uint32_t value);
     virtual void CapsWindowSize(CRect& rect);

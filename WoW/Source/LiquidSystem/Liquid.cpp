@@ -36,8 +36,16 @@ int32_t Liquid::s_materialBankRefCount;
 Liquid::IEnvironment::~IEnvironment() {
 }
 
+bool Liquid::IEnvironment::IsInterior() {
+    return false;
+}
+
 // INLINED
 Liquid::IGeomFactory::~IGeomFactory() {
+}
+
+bool Liquid::IGeomFactory::HasTerrainDepth() {
+    return false;
 }
 
 // INLINED
@@ -77,6 +85,8 @@ void Liquid::Shutdown() {
 
     Liquid::CSettingsBank::Destroy();
     Liquid::ClearMaterials();
+    // HoT: the scene copies the retail liquids read.
+    Liquid::DestroyScene();
     Liquid::s_instanceAllocator.Clear(".?AVCInstance@Liquid@@", SLOG_OBJECT, 1);
 }
 

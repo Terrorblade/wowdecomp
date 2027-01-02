@@ -177,9 +177,7 @@ int32_t CMapEntity::QueryCameraFog(SMOFog* fog, CMapObjDef** mapObjDef, uint8_t*
     CMapObjDef* viewerDef = CWorldScene::s_viewerMapObjDef;
     TSGrowableArray<uint32_t>* viewerGroups = &CWorldScene::s_viewerMapObjGroups;
 
-    // HoT: retail applies a WMO's fog in its exterior groups too. 3.3.5 treats a camera in one as outdoors and
-    // fogs it with the zone light, so the 250 yard fog that hides the rest of Ny'alotha's main02 from the open
-    // N'Zoth void was never applied. A modern exterior group counts as fully inside its own fog here.
+    // HoT: retail applies a modern WMO's fog in its exterior groups too, where 3.3.5 falls back to the zone fog.
     static TSGrowableArray<uint32_t> s_exteriorGroups;
     bool exterior = false;
 

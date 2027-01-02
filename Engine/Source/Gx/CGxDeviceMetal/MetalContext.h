@@ -74,6 +74,8 @@ class Context {
     // Copies a rectangle of one target into another, scaling with a draw when the sizes or formats
     // differ (StretchRect). Null rectangles are the whole targets.
     bool Stretch(const Target& source, const Rect* sourceRect, const Target& dest, const Rect* destRect, bool linear);
+    // HoT: draws a depth texture's raw values, sample 0 when multisampled, into dest, an R32Float target of its size.
+    bool CopyDepth(Texture* depth, const Target& dest);
     // Reads a rectangle of a colour target (resolved when multisampled) into memory, waiting for
     // the GPU; rows are pitch bytes apart
     bool Read(const Target& source, const Rect& rect, std::vector<uint8_t>& pixels, uint32_t& pitch);

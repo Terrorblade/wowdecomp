@@ -3,9 +3,11 @@
 sampler2D s_deep : register(s0);
 sampler2D s_shallow : register(s1);
 sampler2D s_specular : register(s2);
+sampler2D s_shore : register(s3);
 sampler2D s_emissive : register(s4);
 sampler2D s_normalA : register(s5);
 sampler2D s_normalB : register(s6);
+sampler2D s_sceneDepth : register(s7);
 
 float4 c_toSun : register(c0);
 float4 c_ambient : register(c1);
@@ -14,15 +16,37 @@ float4 c_specular : register(c3);
 float4 c_fogColor : register(c4);
 float4 c_params0 : register(c5);
 float4 c_params1 : register(c6);
-float4 c_depthCurve : register(c7);
+float4 c_sceneParams : register(c7);
 float4 c_fog : register(c8);
+float4 c_shoreView : register(c9);
+float4 c_shoreParams : register(c10);
+float4 c_scene : register(c11);
 
 struct PsIn {
     float4 uv01 : TEXCOORD0;
     float4 uv23 : TEXCOORD1;
     float4 uv4Raw : TEXCOORD2;
     float4 eyeDepth : TEXCOORD3;
+    float2 gapDepth : TEXCOORD4;
+    float2 vpos : VPOS;
 };
+
+// Retail fades the shore over the scene depth behind the surface. Without the scene copy the gap comes from
+// the height above the terrain stretched along the view ray, which is exact over flat ground.
+float ShoreFactor(PsIn IN) {
+    float viewDepth = abs(dot(IN.eyeDepth.xyz, c_shoreView.xyz));
+    float height = max(-IN.eyeDepth.z, 0.01f);
+    float terrainGap = IN.gapDepth.x * viewDepth / height;
+    float terrainShore = saturate(terrainGap * c_shoreView.w);
+
+    // Far below the terrain means a hole or a cave, where the real floor is a WMO the gap cannot see.
+    terrainShore = IN.gapDepth.x < c_shoreParams.y ? 1.0f : terrainShore;
+
+    float stored = tex2Dlod(s_sceneDepth, float4((IN.vpos + 0.5f) * c_scene.xy, 0.0f, 0.0f)).r;
+    float sceneGap = c_scene.w / (stored - c_scene.z) - IN.gapDepth.y;
+    float shore = c_sceneParams.x > 0.5f ? saturate(sceneGap * c_shoreView.w) : terrainShore;
+    return lerp(1.0f, shore, c_shoreParams.x);
+}
 
 float3 UnpackNormal(float4 texel) {
     float2 xy = texel.ag;
@@ -38,9 +62,7 @@ float4 main(PsIn IN) : COLOR {
     float emissiveDepth = c_params1.z;
     float clampBlend = c_params1.w;
 
-    // Shallow tar shades like the deep pools, the 4 yard per vertex depth byte left hard dark patches in shallow pools.
-    float d = 1.0f;
-    float depth = saturate(c_depthCurve.x + c_depthCurve.y * d + c_depthCurve.z * d * d + c_depthCurve.w * d * d * d);
+    float depth = saturate(IN.eyeDepth.w);
 
     float3 normal = lerp(UnpackNormal(tex2D(s_normalA, IN.uv23.xy)), UnpackNormal(tex2D(s_normalB, IN.uv23.xy)), frameBlend);
     normal = normal * 2.0f - 1.0f;
@@ -70,6 +92,11 @@ float4 main(PsIn IN) : COLOR {
     float fog = saturate(length(IN.eyeDepth.xyz) * c_fog.x + c_fog.y);
     color = lerp(c_fogColor.rgb, color, fog);
 
-    // The shore strip fade is left out, shallow tar draws like the deep pools and meets the terrain at the waterline.
-    return float4(color, 1.0f);
+    // Retail shore strip, darkened toward the waterline and faded out where the liquid meets the ground.
+    float shore = ShoreFactor(IN);
+    float4 shoreTexel = tex2Dlod(s_shore, float4(IN.uv01.z, clamp(1.0f - shore, c_shoreParams.z, c_shoreParams.w), 0.0f, 0.0f));
+    shoreTexel = c_shoreParams.x > 0.5f ? shoreTexel : float4(1.0f, 1.0f, 1.0f, 1.0f);
+    color = lerp(shoreTexel.rgb, color, shore * shoreTexel.a);
+
+    return float4(color, shoreTexel.a);
 }

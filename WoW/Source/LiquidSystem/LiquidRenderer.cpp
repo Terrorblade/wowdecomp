@@ -3,6 +3,7 @@
 #include "Engine/Source/Gx/CGxDevice/CGxDevice.h"
 #include "Engine/Source/Gx/CGxLight.h"
 #include "Engine/Source/Storm/H/storm.h"
+#include "HoT/Liquid/ModernLiquid.h"
 
 // STATIC: 0x00B23F6C
 Liquid::CRenderer::DrawListSorter Liquid::CRenderer::s_drawListSorter[2] = {
@@ -118,6 +119,23 @@ void Liquid::CRenderer::Flush(const C3Vector& cameraPos, uint32_t pass) {
     }
 
     TSGrowableArray<Liquid::CInstance*>& instances = this->m_instances[pass];
+
+    // HoT: retail liquids read the scene behind them, copied once before the first of them draws, water and leyline refract its color too.
+    if (pass == 1) {
+        bool retail = false;
+        bool wantColor = false;
+
+        for (uint32_t i = 0; i < instances.Count(); i++) {
+            uint32_t material = instances.m_data[i]->m_settings ? instances.m_data[i]->m_settings->m_modernMaterial : 0;
+            retail = retail || material != 0;
+            wantColor = wantColor || HoT::Liquid::ReadsSceneColor(material);
+        }
+
+        if (retail) {
+            Liquid::PrepareScene(wantColor);
+        }
+    }
+
     qsort(instances.m_data, instances.Count(), sizeof(Liquid::CInstance*), Liquid::CRenderer::s_drawListSorter[pass]);
 
     uint32_t count = instances.Count();

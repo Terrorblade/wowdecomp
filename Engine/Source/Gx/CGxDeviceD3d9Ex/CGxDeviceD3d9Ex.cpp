@@ -2752,6 +2752,9 @@ void CGxDeviceD3d9Ex::IReleaseD3dResources(int32_t freeTextures) {
         this->m_defDepthSurface = nullptr;
     }
 
+    // HoT: the INTZ scene depth is a default pool texture, Reset fails while it lives.
+    GxD3dSceneDepth::Release(this->m_sceneDepth);
+
     if (this->m_defDepthStencilSurface) {
         this->m_defDepthStencilSurface->Release();
         this->m_defDepthStencilSurface = nullptr;
@@ -3305,6 +3308,8 @@ void CGxDeviceD3d9Ex::IStateSetD3DDefaults() {
 
     this->m_d3dDevice->GetRenderTarget(0, &this->m_defColorSurface);
     this->m_d3dDevice->GetDepthStencilSurface(&this->m_defDepthSurface);
+    // HoT: the window depth buffer becomes an INTZ texture where the driver has it and the window is not multisampled.
+    GxD3dSceneDepth::Create(this->m_sceneDepth, this->m_d3d, this->m_d3dDevice, this->m_devAdapterFormat, this->m_defDepthSurface);
     this->InitLights();
     this->m_ambientOnlyMode = 0;
 
@@ -3730,6 +3735,33 @@ void CGxDeviceD3d9Ex::DeviceResolveDepthBuffer(CGxTex* texture) {
     }
 
     this->m_d3dDevice->SetDepthStencilSurface(static_cast<LPDIRECT3DSURFACE9>(texture->m_apiSpecificData));
+}
+
+int32_t CGxDeviceD3d9Ex::DeviceCopySceneDepth(CGxTex* target) {
+    if (!this->m_context || !target || this->m_textureTarget[GxBuffers_Color].m_apiSpecific || this->m_textureTarget[GxBuffers_Depth].m_apiSpecific) {
+        return 0;
+    }
+
+    if (target->m_needsCreation || !target->m_apiSpecificData) {
+        this->ITexCreate(target);
+    }
+
+    if (target->m_needsCreation || !target->m_apiSpecificData || !GxD3dSceneDepth::Copy(this->m_sceneDepth, this->m_d3dDevice, static_cast<IDirect3DTexture9*>(target->m_apiSpecificData))) {
+        return 0;
+    }
+
+    // HoT: the copy drew outside the state cache, the restored streams and declaration are bound again on the next draw.
+    this->m_d3dCurrentVertexDecl = nullptr;
+    this->m_d3dCurrentIndexBuf = nullptr;
+
+    for (uint32_t i = 0; i < 8; i++) {
+        this->m_d3dVertexStreamBuf[i] = nullptr;
+        this->m_d3dVertexStreamOfs[i] = 0xFFFFFFFF;
+        this->m_d3dVertexStreamStride[i] = 0xFFFFFFFF;
+    }
+
+    this->m_primVertexDirty = 0xFFFFFFFF;
+    return 1;
 }
 
 // VERIFY: f0575c02 manual

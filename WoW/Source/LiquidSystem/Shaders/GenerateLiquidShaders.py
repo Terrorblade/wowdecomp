@@ -14,6 +14,12 @@ SHADERS = [
     ("s_felPixel", "LiquidFelPixel.hlsl", "ps_3_0"),
     ("s_magmaVertex", "LiquidMagmaVertex.hlsl", "vs_3_0"),
     ("s_magmaPixel", "LiquidMagmaPixel.hlsl", "ps_3_0"),
+    ("s_fogVertex", "LiquidFogVertex.hlsl", "vs_3_0"),
+    ("s_fogPixel", "LiquidFogPixel.hlsl", "ps_3_0"),
+    ("s_waterVertex", "LiquidWaterVertex.hlsl", "vs_3_0"),
+    ("s_waterPixel", "LiquidWaterPixel.hlsl", "ps_3_0"),
+    ("s_leyLineVertex", "LiquidLeyLineVertex.hlsl", "vs_3_0"),
+    ("s_leyLinePixel", "LiquidLeyLinePixel.hlsl", "ps_3_0"),
 ]
 
 

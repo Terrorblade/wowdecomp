@@ -13,6 +13,11 @@ static const float DEG_TO_RAD = 0.017453292f;
 static const uint32_t NOISE_CYCLE_MS = 600000;
 static const uint32_t NOISE_SLICES = 16;
 
+// Depth buffer steps either side of the terrain where the lava gives way, plus a floor in yards for the depth bias of the terrain draw.
+static const float TERRAIN_FIGHT_STEPS = 4.0f;
+static const float TERRAIN_FIGHT_MIN = 0.002f;
+static const float DEPTH_STEPS = 16777216.0f;
+
 enum MagmaTextureSlot : uint32_t {
     MAGMA_TEX_LAYER0 = 1,
     MAGMA_TEX_LAYER1 = 2,
@@ -39,6 +44,9 @@ struct MagmaPSConstants {
     C4Vector m_noiseSlices;
     C4Vector m_fogColor;
     C4Vector m_fog;
+    C4Vector m_terrainView;
+    C4Vector m_terrainBand;
+    C4Vector m_scene;
 };
 
 CDataAllocator Liquid::s_magmaRetailAllocator(sizeof(Liquid::CMaterialMagmaRetail), 8);
@@ -180,10 +188,24 @@ void Liquid::CMaterialMagmaRetail::Render(Liquid::IEnvironment* environment, Liq
     ps.m_fogColor = Liquid::s_psConstants.m_fogColor;
     ps.m_fog = Liquid::s_vsConstants.m_fog;
 
+    // HoT: one depth step spans viewDepth^2 / (|d2| * 2^24) yards, the projection's d2 is about the near plane.
+    C44Matrix view;
+    GxXformView(view);
+    C3Vector forward(view.a2, view.b2, view.c2);
+    float forwardLength = sqrtf(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+    float nearTerm = fabsf(g_theGxDevicePtr->m_projNative.d2);
+    CGxTex* sceneDepth = Liquid::SceneDepth();
+    bool clipFight = (sceneDepth || geomFactory->HasTerrainDepth()) && forwardLength > 0.0f && nearTerm > 0.0f;
+    forward = forwardLength > 0.0f ? forward * (1.0f / forwardLength) : C3Vector(0.0f, 0.0f, 1.0f);
+    ps.m_terrainView = Vec4(forward.x, forward.y, forward.z, clipFight ? 1.0f : 0.0f);
+    ps.m_terrainBand = Vec4(clipFight ? TERRAIN_FIGHT_STEPS / (nearTerm * DEPTH_STEPS) : 0.0f, TERRAIN_FIGHT_MIN, sceneDepth ? 1.0f : 0.0f, 0.0f);
+    ps.m_scene = Liquid::SceneConstants();
+
     g_theGxDevicePtr->RsSet(GxRs_Texture0, layer0);
     g_theGxDevicePtr->RsSet(GxRs_Texture1, layer1);
     g_theGxDevicePtr->RsSet(GxRs_Texture2, layer2);
     g_theGxDevicePtr->RsSet(GxRs_Texture3, noise);
+    g_theGxDevicePtr->RsSet(GxRs_Texture7, sceneDepth);
 
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Vertex, 0, reinterpret_cast<const float*>(&vs), sizeof(vs) / sizeof(C4Vector));
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, 0, reinterpret_cast<const float*>(&ps), sizeof(ps) / sizeof(C4Vector));

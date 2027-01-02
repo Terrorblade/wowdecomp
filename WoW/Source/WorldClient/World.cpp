@@ -3754,6 +3754,11 @@ void CWorldScene::RenderChunksSinglePass() {
         g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + i), static_cast<CGxTex*>(nullptr));
     }
 
+    // HoT: the height blend leaves its height textures bound on samplers 9 to 12 the same way.
+    for (uint32_t i = 9; i <= 12; i++) {
+        g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + i), static_cast<CGxTex*>(nullptr));
+    }
+
     g_theGxDevicePtr->RsSet(GxRs_VertexShader, static_cast<void*>(nullptr));
     g_theGxDevicePtr->RsSet(GxRs_PixelShader, static_cast<void*>(nullptr));
 

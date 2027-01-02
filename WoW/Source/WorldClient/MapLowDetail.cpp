@@ -136,7 +136,9 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
 
     // HoT: walk by tag, newer files put their ML* chunks between MVER and MAOF.
     char* mwmo = nullptr;
+    uint32_t mwmoSize = 0;
     uint32_t* mwid = nullptr;
+    uint32_t mwidCount = 0;
     char* modf = nullptr;
     uint32_t modfSize = 0;
     char* maof = nullptr;
@@ -153,8 +155,10 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
 
         if (token == SIffChunk::TOKEN_MWMO) {
             mwmo = chunkData;
+            mwmoSize = chunkSize;
         } else if (token == SIffChunk::TOKEN_MWID) {
             mwid = reinterpret_cast<uint32_t*>(chunkData);
+            mwidCount = chunkSize / sizeof(uint32_t);
         } else if (token == SIffChunk::TOKEN_MODF) {
             modf = chunkData;
             modfSize = chunkSize;
@@ -254,9 +258,16 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
 
     C3Vector center(17066.666f, 17066.666f, 0.0f);
     this->m_mapObjDefList.SetCount(this->m_mapObjDefCount);
+    uint32_t kept = 0;
 
     for (uint32_t i = 0; i < this->m_mapObjDefCount; i++) {
         SMMapObjDef* def = &this->m_mapObjDefs[i];
+
+        // HoT: a placement whose name is not inside MWID and MWMO is skipped instead of read past them.
+        if (def->m_nameId >= mwidCount || this->m_mapObjNameOffsets[def->m_nameId] >= mwmoSize || !memchr(this->m_mapObjNames + this->m_mapObjNameOffsets[def->m_nameId], 0, mwmoSize - this->m_mapObjNameOffsets[def->m_nameId])) {
+            continue;
+        }
+
         CMapObjDef* mapObjDef = CMap::CreateMapObjDef(this->m_mapObjNames + this->m_mapObjNameOffsets[def->m_nameId], def, &center, false);
 
         if (!CMap::s_isStreamingMode) {
@@ -277,8 +288,10 @@ void CMapLowDetail::Load(const char* mapPath, const char* mapName) {
         }
 
         mapObjDef->m_refCount++;
-        this->m_mapObjDefList.m_data[i] = mapObjDef;
+        this->m_mapObjDefList.m_data[kept++] = mapObjDef;
     }
+
+    this->m_mapObjDefList.SetCount(kept);
 }
 
 // VERIFY: c20afbce manual

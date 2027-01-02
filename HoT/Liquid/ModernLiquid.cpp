@@ -49,7 +49,7 @@ enum MagmaTextureSlot : uint32_t {
 };
 
 static bool IsRenderedMaterial(uint32_t materialId) {
-    return materialId == MODERN_MATERIAL_FEL || materialId == MODERN_MATERIAL_MAGMA;
+    return materialId == MODERN_MATERIAL_FEL || materialId == MODERN_MATERIAL_MAGMA || materialId == MODERN_MATERIAL_FOG || materialId == MODERN_MATERIAL_WATER || materialId == MODERN_MATERIAL_LEYLINE;
 }
 
 static bool TextureExists(const char* name) {
@@ -67,6 +67,21 @@ static bool TextureExists(const char* name) {
 static bool HasRequiredTextures(const ModernLiquidType& type) {
     if (type.m_materialId == MODERN_MATERIAL_MAGMA) {
         return TextureExists(type.m_textures[1]) && TextureExists(type.m_textures[2]) && TextureExists(type.m_textures[3]) && TextureExists(type.m_textures[MAGMA_TEX_NOISE]);
+    }
+
+    if (type.m_materialId == MODERN_MATERIAL_FOG) {
+        return TextureExists(type.m_textures[0]);
+    }
+
+    // Water reads only its bump and foam textures, and a tinted liquid such as Orange Slime keeps the classic look its own frames give it.
+    if (type.m_materialId == MODERN_MATERIAL_WATER) {
+        bool waterFrames = SStrStrI(type.m_textures[0], "\\river\\") || SStrStrI(type.m_textures[0], "\\ocean\\");
+        return waterFrames && TextureExists(type.m_textures[2]) && TextureExists(type.m_textures[3]);
+    }
+
+    // Ley lines read their two detail layers and the bump, the third layer only feeds retail's displacement maps.
+    if (type.m_materialId == MODERN_MATERIAL_LEYLINE) {
+        return TextureExists(type.m_textures[0]) && TextureExists(type.m_textures[1]) && TextureExists(type.m_textures[3]);
     }
 
     return TextureExists(type.m_textures[0]) && TextureExists(type.m_textures[1]) && TextureExists(type.m_textures[5]);
@@ -115,13 +130,21 @@ static std::unordered_map<uint32_t, ModernLiquidType>& Types() {
             type.m_textures[MAGMA_TEX_NOISE] = s_magmaNoiseTexture;
             type.m_frameCounts[MAGMA_TEX_NOISE] = 1;
         }
+
+        // Retail fog reads only the density texture, the rest name render targets such as proceduralRiverDepthTex.
+        if (type.m_materialId == MODERN_MATERIAL_FOG) {
+            for (uint32_t t = 1; t < 6; t++) {
+                type.m_textures[t] = "";
+            }
+        }
         type.m_colors[0] = row->m_colors[0];
         type.m_colors[1] = row->m_colors[1];
         memcpy(type.m_floats, row->m_floats, sizeof(type.m_floats));
         memcpy(type.m_ints, row->m_ints, sizeof(type.m_ints));
         memcpy(type.m_coefficients, row->m_coefficients, sizeof(type.m_coefficients));
-        // Fel writes alpha 1, so it draws in the opaque liquid pass like magma, ahead of transparent doodads such as oil slicks lying on its surface.
-        type.m_transparent = material && (material->m_flags & 1) && type.m_materialId != MODERN_MATERIAL_FEL;
+        // Fel blends its shore and writes no depth like retail, so it needs the transparent pass after the opaque doodads that sit in it.
+        // Magma stays opaque but draws there too, after the scene depth copy its terrain clip reads, and water after the scene color copy it refracts.
+        type.m_transparent = (material && (material->m_flags & 1)) || type.m_materialId == MODERN_MATERIAL_MAGMA || ReadsSceneColor(type.m_materialId);
 
         if (!HasRequiredTextures(type)) {
             s_types->erase(row->m_id);
@@ -131,6 +154,10 @@ static std::unordered_map<uint32_t, ModernLiquidType>& Types() {
     LOG_INFO << "liquid: " << s_types->size() << " retail liquid types render natively";
 
     return *s_types;
+}
+
+bool ReadsSceneColor(uint32_t materialId) {
+    return materialId == MODERN_MATERIAL_WATER || materialId == MODERN_MATERIAL_OCEAN || materialId == MODERN_MATERIAL_LEYLINE;
 }
 
 const ModernLiquidType* FindType(uint32_t liquidType) {

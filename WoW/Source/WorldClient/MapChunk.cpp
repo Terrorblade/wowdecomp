@@ -1256,6 +1256,12 @@ void CMapChunk::CreateDetailDoodads() {
         }
 
         uint32_t layer = (reinterpret_cast<uint16_t*>(this->m_lowQualityTexMap)[y] & CMap::s_2bitSplatMask[x]) >> CMap::s_2bitSplatShft[x];
+
+        // HoT: a low quality texture map can name a layer the chunk does not have.
+        if (layer >= this->m_header->m_nLayers) {
+            continue;
+        }
+
         GroundEffectTextureRec* record = g_groundEffectTextureDB.GetRecord(this->m_layers[layer].m_offectId);
 
         if (!record) {

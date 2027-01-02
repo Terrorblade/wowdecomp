@@ -28,6 +28,7 @@ namespace {
 const uint64_t kUtilityClear = 1ull << 48;
 const uint64_t kUtilityPresent = 2ull << 48;
 const uint64_t kUtilityStretch = 3ull << 48;
+const uint64_t kUtilityDepthCopy = 4ull << 48;
 
 const char* const kUtilityShaders = R"MSL(#include <metal_stdlib>
 using namespace metal;
@@ -67,6 +68,14 @@ fragment float4 utility_blit(UtilityVaryings in [[stage_in]], texture2d<float> s
     }
 
     return color;
+}
+
+fragment float4 utility_depth_copy(UtilityVaryings in [[stage_in]], depth2d<float> source [[texture(0)]]) {
+    return float4(source.read(uint2(in.position.xy)), 0.0f, 0.0f, 1.0f);
+}
+
+fragment float4 utility_depth_copy_ms(UtilityVaryings in [[stage_in]], depth2d_ms<float> source [[texture(0)]]) {
+    return float4(source.read(uint2(in.position.xy), 0), 0.0f, 0.0f, 1.0f);
 }
 )MSL";
 
@@ -731,6 +740,48 @@ bool Context::Stretch(const Target& source, const Rect* sourceRect, const Target
 
     sourceTexture->m_use.m_lastUse = this->m_serial;
     sourceTexture->m_use.m_lastRenderUse = this->m_serial;
+    destTexture->m_use.m_lastUse = this->m_serial;
+    destTexture->MarkWritten(dest.m_level);
+    return true;
+}
+
+bool Context::CopyDepth(Texture* depth, const Target& dest) {
+    Texture* destTexture = dest.m_texture;
+
+    if (!depth || !destTexture || !depth->m_format.m_depth || destTexture->m_format.m_pixelFormat != MTLPixelFormatR32Float || destTexture->m_samples != 1 || dest.Width() != depth->m_width || dest.Height() != depth->m_height) {
+        return false;
+    }
+
+    this->ExecutePendingClears();
+    this->EndEncoders();
+
+    bool multisampled = depth->m_samples > 1;
+    uint64_t key = kUtilityDepthCopy | static_cast<uint64_t>(MTLPixelFormatR32Float) | (multisampled ? (1ull << 32) : 0);
+    id<MTLRenderPipelineState> pipeline = this->UtilityPipeline(key, multisampled ? @"utility_depth_copy_ms" : @"utility_depth_copy", MTLPixelFormatR32Float, MTLPixelFormatInvalid, 1, true);
+    if (!pipeline) {
+        return false;
+    }
+
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = destTexture->m_texture;
+    pass.colorAttachments[0].level = dest.m_level;
+    pass.colorAttachments[0].slice = dest.m_face;
+    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+    float clipRect[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
+    float z = 0.0f;
+
+    id<MTLRenderCommandEncoder> encoder = [this->Commands() renderCommandEncoderWithDescriptor:pass];
+    [encoder setRenderPipelineState:pipeline];
+    [encoder setVertexBytes:clipRect length:sizeof(clipRect) atIndex:0];
+    [encoder setVertexBytes:&z length:sizeof(z) atIndex:1];
+    [encoder setFragmentTexture:depth->m_texture atIndex:0];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+    [encoder endEncoding];
+
+    depth->m_use.m_lastUse = this->m_serial;
+    depth->m_use.m_lastRenderUse = this->m_serial;
     destTexture->m_use.m_lastUse = this->m_serial;
     destTexture->MarkWritten(dest.m_level);
     return true;

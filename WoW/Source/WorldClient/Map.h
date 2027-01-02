@@ -216,6 +216,8 @@ class CMap {
     static CGxShader* pixelShader_Terrain2[32];
     static CGxShader* pixelShader_Terrain1[32];
     static CGxShader* pixelShader_Terrain0[3];
+    // HoT: retail height blended copies of Terrain1 and Terrain3, indexed like TerrainShaderCode::s_heightPixel.
+    static CGxShader* pixelShader_TerrainHeight[3][7];
     static int32_t uniqueId;
     static int32_t oldSelectLightParm;
     static int32_t mapGetFacetsCount;
@@ -297,6 +299,8 @@ class CMap {
     static void ValidateShaders();
     static CGxShader* GetPixelShader(bool a1, bool a2, bool a3);
     static CGxShader* GetTerrainPixelShader(int32_t bigAlpha, int32_t layers, int32_t shadowMode, int32_t a4, int32_t a5);
+    static bool UseTerrainHeightBlend();
+    static CGxShader* GetTerrainHeightPixelShader(int32_t layers, int32_t shadowMode);
     static void Load(const char* mapName, int32_t zoneID);
     static void LoadTex();
     static void LoadWdt();

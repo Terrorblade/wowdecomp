@@ -1343,9 +1343,7 @@ void CMapObj::RenderThruPortals(uint32_t groupNum, uint32_t fromGroup, CRect& nd
             clip.minY = ndcRect.minY;
         }
 
-        // HoT: stock clamps maxX twice and never maxY, so the top of the rect only ever came from the portal itself.
-        // A chain of small doorways then never narrowed vertically, and from Ny'alotha's N'Zoth void the main02
-        // Carapace hall passed p5 -> p4 -> p1 -> p0 although p0 sits wholly above what p5 and p4 leave open.
+        // HoT: stock clamps maxX twice and never maxY, so stacked doorways never narrowed the rect vertically.
         if (clip.maxY > ndcRect.maxY) {
             clip.maxY = ndcRect.maxY;
         }
@@ -1914,6 +1912,10 @@ void CMapObj::InitPtrs() {
     this->m_groupFileIdCount = 0;
     this->m_newLights = nullptr;
     this->m_newLightCount = 0;
+    this->m_uvAnims = nullptr;
+    this->m_doodadBaseColors = nullptr;
+    this->m_doodadIntensities = nullptr;
+    this->m_doodadIntensityCount = 0;
 }
 
 // VERIFY: 692709d1 manual

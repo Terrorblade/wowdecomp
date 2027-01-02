@@ -10,6 +10,13 @@
 
 static const float FEL_SPEC_EXP = 6.0f;
 
+// A surface this far under the terrain sits in a hole or a cave, where the floor is a WMO and the shore fade would hide it.
+static const float FEL_SHORE_HIDDEN_GAP = -0.25f;
+
+// The shore row is picked by hand, these keep it off the rows that wrap into the other edge of the texture.
+static const float FEL_SHORE_MIN_V = 0.002f;
+static const float FEL_SHORE_MAX_V = 0.99f;
+
 enum FelTextureSlot : uint32_t {
     FEL_TEX_DEEP = 0,
     FEL_TEX_SHALLOW = 1,
@@ -23,6 +30,7 @@ struct FelVSConstants {
     C44Matrix m_modelViewProj;
     C44Matrix m_worldFromCamera;
     C4Vector m_uvTransforms[5];
+    C4Vector m_depthCurve;
 };
 
 struct FelPSConstants {
@@ -33,8 +41,11 @@ struct FelPSConstants {
     C4Vector m_fogColor;
     C4Vector m_params0;
     C4Vector m_params1;
-    C4Vector m_depthCurve;
+    C4Vector m_sceneParams;
     C4Vector m_fog;
+    C4Vector m_shoreView;
+    C4Vector m_shoreParams;
+    C4Vector m_scene;
 };
 
 CDataAllocator Liquid::s_felAllocator(sizeof(Liquid::CMaterialFel), 8);
@@ -122,7 +133,9 @@ void Liquid::CMaterialFel::Render(Liquid::IEnvironment* environment, Liquid::IGe
     g_theGxDevicePtr->RsPush();
     g_theGxDevicePtr->RsSet(GxRs_Culling, 0);
     g_theGxDevicePtr->RsSet(GxRs_Fog, 0);
-    g_theGxDevicePtr->RsSet(GxRs_BlendingMode, GxBlend_Opaque);
+    // HoT: retail fel tests depth without writing it and alpha blends, so decals on the surface only test the terrain under it.
+    g_theGxDevicePtr->RsSet(GxRs_BlendingMode, GxBlend_Alpha);
+    g_theGxDevicePtr->RsSet(GxRs_DepthWrite, 0);
 
     C44Matrix identity;
     const C44Matrix& world = geomFactory->SetTransform(const_cast<C44Matrix*>(transform)) ? identity : *transform;
@@ -158,14 +171,30 @@ void Liquid::CMaterialFel::Render(Liquid::IEnvironment* environment, Liquid::IGe
     ps.m_fog = Liquid::s_vsConstants.m_fog;
     ps.m_params0 = Vec4(settings->GetFloat(13), 0.0f, settings->GetFloat(14), settings->GetFloat(15));
     ps.m_params1 = Vec4(frameBlend, settings->GetFloat(16), settings->GetFloat(17), settings->GetInt(1) ? 1.0f : 0.0f);
-    ps.m_depthCurve = Vec4(settings->m_coefficients[0], settings->m_coefficients[1], settings->m_coefficients[2], settings->m_coefficients[3]);
+    vs.m_depthCurve = Vec4(settings->m_coefficients[0], settings->m_coefficients[1], settings->m_coefficients[2], settings->m_coefficients[3]);
+
+    // Retail fades the shore over Float[11] yards of scene depth, read from the scene copy or estimated from the height above the terrain.
+    CGxTex* shore = settings->GetTexture(FEL_TEX_SHORE, 0);
+    C44Matrix view;
+    GxXformView(view);
+    C3Vector forward(view.a2, view.b2, view.c2);
+    float forwardLength = sqrtf(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+    float fadeDepth = settings->GetFloat(11);
+    forward = forwardLength > 0.0f ? forward * (1.0f / forwardLength) : C3Vector(0.0f, 0.0f, 1.0f);
+    ps.m_shoreView = Vec4(forward.x, forward.y, forward.z, fadeDepth > 0.0f ? 1.0f / fadeDepth : 1.0f);
+    CGxTex* sceneDepth = Liquid::SceneDepth();
+    ps.m_shoreParams = Vec4(shore && (sceneDepth || geomFactory->HasTerrainDepth()) ? 1.0f : 0.0f, FEL_SHORE_HIDDEN_GAP, FEL_SHORE_MIN_V, FEL_SHORE_MAX_V);
+    ps.m_sceneParams = Vec4(sceneDepth ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    ps.m_scene = Liquid::SceneConstants();
 
     g_theGxDevicePtr->RsSet(GxRs_Texture0, deep);
     g_theGxDevicePtr->RsSet(GxRs_Texture1, shallow);
     g_theGxDevicePtr->RsSet(GxRs_Texture2, settings->GetTexture(FEL_TEX_SPECULAR, 0));
+    g_theGxDevicePtr->RsSet(GxRs_Texture3, shore);
     g_theGxDevicePtr->RsSet(GxRs_Texture4, settings->GetTexture(FEL_TEX_EMISSIVE, 0));
     g_theGxDevicePtr->RsSet(GxRs_Texture5, normal);
     g_theGxDevicePtr->RsSet(GxRs_Texture6, normalNext);
+    g_theGxDevicePtr->RsSet(GxRs_Texture7, sceneDepth);
 
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Vertex, 0, reinterpret_cast<const float*>(&vs), sizeof(vs) / sizeof(C4Vector));
     g_theGxDevicePtr->ShaderConstantsSet(GxSh_Pixel, 0, reinterpret_cast<const float*>(&ps), sizeof(ps) / sizeof(C4Vector));

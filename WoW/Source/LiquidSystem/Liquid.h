@@ -91,6 +91,8 @@ namespace Liquid {
         virtual void Release() = 0;
         virtual void SetInteriorFog(int32_t interiorFog) = 0;
         virtual void SelectLights(CM2Lighting* lighting) = 0;
+        // HoT: true inside a WMO, where retail water takes its color from the WMO liquid material instead of the day/night bands.
+        virtual bool IsInterior();
     };
 
     class IWaveManager {
@@ -109,6 +111,8 @@ namespace Liquid {
         virtual void GetBuffers(EGxVertexBufferFormat format, CGxBuf** vertexBuf, CGxBuf** indexBuf, CGxBatch* batch) = 0;
         virtual void Purge() = 0;
         virtual bool SetTransform(C44Matrix* transform) = 0;
+        // HoT: true when texCoord1.y carries the surface height above the terrain, which retail reads from scene depth.
+        virtual bool HasTerrainDepth();
     };
 
     class IMaterial {
@@ -232,6 +236,54 @@ namespace Liquid {
         virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
 
         CMaterialMagmaRetail();
+    };
+
+    // HoT: the retail liquid fog material (LiquidMaterial 10), shaders built in from Shaders/LiquidFog*.hlsl.
+    class CMaterialFogRetail : public IMaterial {
+        public:
+        static int32_t s_refCount;
+        static CGxShader* s_vertexShader;
+        static CGxShader* s_pixelShader;
+
+        static CMaterialFogRetail* Create();
+
+        virtual ~CMaterialFogRetail();
+        virtual void Release();
+        virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
+
+        CMaterialFogRetail();
+    };
+
+    // HoT: the retail water and ocean material (LiquidMaterial 1), shaders built in from Shaders/LiquidWater*.hlsl.
+    class CMaterialWaterRetail : public IMaterial {
+        public:
+        static int32_t s_refCount;
+        static CGxShader* s_vertexShader;
+        static CGxShader* s_pixelShader;
+
+        static CMaterialWaterRetail* Create();
+
+        virtual ~CMaterialWaterRetail();
+        virtual void Release();
+        virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
+
+        CMaterialWaterRetail();
+    };
+
+    // HoT: the retail ley line and void water material (LiquidMaterial 12), shaders built in from Shaders/LiquidLeyLine*.hlsl.
+    class CMaterialLeyLineRetail : public IMaterial {
+        public:
+        static int32_t s_refCount;
+        static CGxShader* s_vertexShader;
+        static CGxShader* s_pixelShader;
+
+        static CMaterialLeyLineRetail* Create();
+
+        virtual ~CMaterialLeyLineRetail();
+        virtual void Release();
+        virtual void Render(IEnvironment* environment, IGeomFactory* geomFactory, IWaveManager* waveManager, const C3Vector& cameraPos, const C44Matrix* transform, const CAaSphere* bounds, CMaterialSettings* settings);
+
+        CMaterialLeyLineRetail();
     };
 
     class IVertexData {
@@ -390,6 +442,9 @@ namespace Liquid {
     extern CDataAllocator s_magmaFFPAllocator;
     extern CDataAllocator s_felAllocator;
     extern CDataAllocator s_magmaRetailAllocator;
+    extern CDataAllocator s_fogRetailAllocator;
+    extern CDataAllocator s_waterRetailAllocator;
+    extern CDataAllocator s_leyLineRetailAllocator;
     extern float s_worldCoordScale;
     extern int32_t s_specularEnabled;
     extern IDatabase<LiquidMaterialRec>* s_liquidMaterialDB;
@@ -419,6 +474,12 @@ namespace Liquid {
     const char* GetShaderSuffix();
     const HoT::Liquid::ModernLiquidType* GetModernType(uint32_t liquidType);
     CGxShader* CreateBuiltInShader(EGxShTarget target, const char* name, const uint8_t* code, uint32_t size);
+    // HoT: copies the scene depth (and the color when asked) once a frame for the retail liquids, see LiquidScene.cpp.
+    void PrepareScene(bool wantColor);
+    CGxTex* SceneDepth();
+    CGxTex* SceneColor();
+    C4Vector SceneConstants();
+    void DestroyScene();
     C44Matrix* GetTexScrollMtx(const C2Vector& speed);
     int32_t Initialize(int32_t a1, float a2, int32_t a3, const char* a4, IDatabase<LiquidTypeRec>* liquidTypeDB, IDatabase<LiquidMaterialRec>* liquidMaterialDB);
     void InvalidateProceduralTextures();

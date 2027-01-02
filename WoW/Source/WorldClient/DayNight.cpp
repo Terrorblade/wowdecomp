@@ -659,8 +659,7 @@ void DayNight::ApplyFogSettings(const SMOFog::Fog* fog) {
         DayNight::g_dnInfo.m_fogGroup.m_end = end;
     }
 
-    // HoT: retail fogs a WMO group to its authored end, the stretch to the far clip left Ny'alotha's 250 yard
-    // main02 fog at about 40 percent there, so rooms across the N'Zoth void stayed visible.
+    // HoT: retail fogs a modern WMO group to its authored end instead of stretching it to the far clip.
     if (s_fogMode == 1 && !s_modernWmoFog) {
         DayNight::g_dnInfo.m_fogGroup.m_density = DayNight::CalcFogRate(start, end);
         DayNight::g_dnInfo.m_fogGroup.m_end = DayNight::g_dnInfo.m_farClip;

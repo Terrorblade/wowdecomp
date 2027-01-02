@@ -6,6 +6,7 @@
 #include "WoW/Source/WorldClient/MapArea.h"
 
 class CAsyncObject;
+class CTexture;
 class CWSoundEmitter;
 class SFileImpl;
 struct SIffChunk;
@@ -42,6 +43,16 @@ class CMapAreaSplit {
         uint32_t m_size;
     };
 
+    // HoT: retail height blend inputs of one terrain texture, h = heightTexture.a * m_scale + m_offset from MTXP and MHID.
+    struct HeightTexture {
+        uint32_t m_nameOffset;
+        uint32_t m_flags;
+        float m_scale;
+        float m_offset;
+        CTexture* m_texture;
+        bool m_loaded;
+    };
+
     static CMapAreaSplit* Open(CMapArea* area, const char* fileName);
     static void AsyncCallback(void* param);
 
@@ -52,9 +63,14 @@ class CMapAreaSplit {
     void Queue();
     void Cancel();
     void Release();
+    const HeightTexture* GetHeightTexture(int32_t textureId);
+    void ReleaseHeightTextures();
 
     private:
     std::vector<char> m_textureNames;
+    std::vector<int32_t> m_textureFlags;
+    std::vector<HeightTexture> m_heightTextures;
+    std::vector<char> m_heightNames;
     std::vector<char> m_modelNames;
     std::vector<uint32_t> m_modelNameOffsets;
     std::vector<char> m_mapObjNames;

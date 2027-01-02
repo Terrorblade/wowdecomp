@@ -1,8 +1,10 @@
 #include "WoW/Source/WorldClient/MapAreaSplit.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <unordered_map>
+#include "Engine/Source/Base/Handle.h"
 #include "Engine/Source/BlizzardCore/SFile2-Core.h"
 #include "Engine/Source/Services/AsyncFile.h"
 #include "Engine/Source/Storm/H/storm.h"
@@ -29,6 +31,7 @@ constexpr uint32_t ALPHA_ROW_SIZE = 64;
 constexpr uint32_t ALPHA_MAP_SIZE = 4096;
 constexpr uint32_t ALPHA_MAP_SIZE_4BIT = 2048;
 constexpr uint32_t FLYING_BBOX_SIZE = 36;
+constexpr uint32_t TEXTURE_PARAMS_SIZE = 16;
 constexpr uint16_t DOODAD_FLAG_FILE_DATA_ID = 0x40;
 constexpr uint16_t MAPOBJ_FLAG_FILE_DATA_ID = 0x8;
 constexpr uint32_t INVALID_NAME = 0xFFFFFFFF;
@@ -543,6 +546,8 @@ void CMapAreaSplit::Cancel() {
 }
 
 void CMapAreaSplit::Release() {
+    this->ReleaseHeightTextures();
+
     for (uint32_t i = PART_TEX; i < NUM_PARTS; i++) {
         Part& part = this->m_parts[i];
 
@@ -550,6 +555,36 @@ void CMapAreaSplit::Release() {
             CMapArea::FreeAsyncLoadBuffer(part.m_buffer, static_cast<int32_t>(part.m_size));
             part.m_buffer = nullptr;
         }
+    }
+}
+
+// HoT: the MHID texture opens on first use, so only maps that draw the height blend load any.
+const CMapAreaSplit::HeightTexture* CMapAreaSplit::GetHeightTexture(int32_t textureId) {
+    if (textureId < 0 || static_cast<uint32_t>(textureId) >= this->m_heightTextures.size()) {
+        return nullptr;
+    }
+
+    HeightTexture& height = this->m_heightTextures[textureId];
+
+    if (!height.m_loaded) {
+        height.m_loaded = true;
+
+        if (height.m_nameOffset != INVALID_NAME) {
+            height.m_texture = CMap::LoadTexture(this->m_heightNames.data() + height.m_nameOffset);
+        }
+    }
+
+    return &height;
+}
+
+void CMapAreaSplit::ReleaseHeightTextures() {
+    for (HeightTexture& height : this->m_heightTextures) {
+        if (height.m_texture) {
+            HandleClose(reinterpret_cast<HOBJECT>(height.m_texture));
+            height.m_texture = nullptr;
+        }
+
+        height.m_loaded = false;
     }
 }
 
@@ -597,6 +632,8 @@ void CMapAreaSplit::Process() {
     ChunkSpan textureNames = {};
     ChunkSpan textureIds = {};
     ChunkSpan textureFlags = {};
+    ChunkSpan textureParams = {};
+    ChunkSpan heightIds = {};
 
     if (tex.m_buffer) {
         WalkChunks(tex.m_buffer, tex.m_size, [&](uint32_t token, uint8_t* chunk, uint32_t size) {
@@ -611,6 +648,14 @@ void CMapAreaSplit::Process() {
 
                 case SIffChunk::TOKEN_MTXF:
                     textureFlags = { ChunkData(chunk), size };
+                    break;
+
+                case SIffChunk::TOKEN_MTXP:
+                    textureParams = { ChunkData(chunk), size };
+                    break;
+
+                case SIffChunk::TOKEN_MHID:
+                    heightIds = { ChunkData(chunk), size };
                     break;
 
                 case SIffChunk::TOKEN_MCNK:
@@ -719,8 +764,52 @@ void CMapAreaSplit::Process() {
 
     uint32_t textureCount = static_cast<uint32_t>(std::count(this->m_textureNames.begin(), this->m_textureNames.end(), '\0'));
 
-    if (textureFlags.m_size / sizeof(int32_t) >= textureCount) {
+    // HoT: like retail CMapArea::FinishLoad, MTXP flags win over MTXF, both keep the layer texture scale in bits 4-7.
+    this->m_textureFlags.clear();
+
+    if (textureCount && textureParams.m_size / TEXTURE_PARAMS_SIZE >= textureCount) {
+        this->m_textureFlags.resize(textureCount);
+
+        for (uint32_t i = 0; i < textureCount; i++) {
+            this->m_textureFlags[i] = static_cast<int32_t>(ReadU32(textureParams.m_data + i * TEXTURE_PARAMS_SIZE));
+        }
+
+        area->m_textureFlags = this->m_textureFlags.data();
+    } else if (textureFlags.m_size / sizeof(int32_t) >= textureCount) {
         area->m_textureFlags = reinterpret_cast<int32_t*>(textureFlags.m_data);
+    }
+
+    // HoT: like retail CMapArea::FinishLoad, a texture without MTXP gets height scale 0 and offset 1.
+    this->ReleaseHeightTextures();
+    this->m_heightTextures.assign(textureCount, HeightTexture { INVALID_NAME, 0, 0.0f, 1.0f, nullptr, false });
+    this->m_heightNames.clear();
+    bool hasParams = textureCount && textureParams.m_size / TEXTURE_PARAMS_SIZE >= textureCount;
+    uint32_t heightIdCount = heightIds.m_size / sizeof(uint32_t);
+
+    for (uint32_t i = 0; i < textureCount; i++) {
+        HeightTexture& height = this->m_heightTextures[i];
+
+        if (hasParams) {
+            const uint8_t* params = textureParams.m_data + i * TEXTURE_PARAMS_SIZE;
+            float scale;
+            float offset;
+            memcpy(&scale, params + 4, sizeof(scale));
+            memcpy(&offset, params + 8, sizeof(offset));
+            height.m_flags = ReadU32(params);
+
+            if (std::isfinite(scale) && std::isfinite(offset)) {
+                height.m_scale = scale;
+                height.m_offset = offset;
+            }
+        }
+
+        uint32_t heightId = i < heightIdCount ? ReadU32(heightIds.m_data + i * sizeof(uint32_t)) : 0;
+        const char* path = heightId ? HoT::Models::Fdid::ResolveTexture(heightId) : nullptr;
+
+        if (path && path[0]) {
+            height.m_nameOffset = static_cast<uint32_t>(this->m_heightNames.size());
+            this->m_heightNames.insert(this->m_heightNames.end(), path, path + strlen(path) + 1);
+        }
     }
 
     uint32_t unresolvedModels = 0;

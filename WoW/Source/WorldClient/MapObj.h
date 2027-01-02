@@ -206,6 +206,12 @@ class CMapObj : public CMapObjIndex, public TSHashObject<CMapObj, HASHKEY_NONE> 
     // HoT: retail point lights (MNLD), baked into the group vertex colors and doodad colors as the root loads.
     const uint8_t* m_newLights;
     uint32_t m_newLightCount;
+    // HoT: retail MOUV, four UV scroll speeds per material, the first pair for texture layer 0 and the second for layer 1.
+    const float* m_uvAnims;
+    // HoT: the MODD colors as read and the MDDI intensities, kept so a group's MDAL ambient can relight its doodads.
+    CImVector* m_doodadBaseColors;
+    const float* m_doodadIntensities;
+    uint32_t m_doodadIntensityCount;
 
     CMapObj();
     ~CMapObj();

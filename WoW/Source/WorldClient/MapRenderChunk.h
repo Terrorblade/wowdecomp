@@ -57,6 +57,12 @@ class CMapRenderChunkLayer {
     /* 0008 */ int32_t m_textureId;
     /* 000C */ CTexture* m_layerTexture;
     /* 0010 */ CMapRenderChunk* m_owner;
+    // HoT: retail texture scale from the MTXF or MTXP flags, the layer repeats 1 << m_uvShift times less often.
+    /* 0014 */ uint8_t m_uvShift;
+    // HoT: the split tile's MHID height texture and MTXP height scale and offset, read by the retail height blend.
+    CTexture* m_heightTexture;
+    float m_heightScale;
+    float m_heightOffset;
 
     CMapRenderChunkLayer();
 };

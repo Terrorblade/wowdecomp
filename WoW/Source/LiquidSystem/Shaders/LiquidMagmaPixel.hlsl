@@ -5,17 +5,23 @@ sampler2D s_layer0 : register(s0);
 sampler2D s_layer1 : register(s1);
 sampler2D s_layer2 : register(s2);
 sampler2D s_noise : register(s3);
+sampler2D s_sceneDepth : register(s7);
 
 float4 c_baseColor : register(c0);
 float4 c_noiseSlices : register(c1);
 float4 c_fogColor : register(c2);
 float4 c_fog : register(c3);
+float4 c_terrainView : register(c4);
+float4 c_terrainBand : register(c5);
+float4 c_scene : register(c6);
 
 struct PsIn {
     float4 sineNoiseA : TEXCOORD0;
     float4 noiseBLayer0 : TEXCOORD1;
     float4 layer12 : TEXCOORD2;
     float4 eye : TEXCOORD3;
+    float viewDepth : TEXCOORD4;
+    float2 vpos : VPOS;
 };
 
 // Wrap v inside one slice by hand. The gradients come from the unwrapped uv so the wrap seam does not drop to the smallest mip.
@@ -29,7 +35,22 @@ float3 SampleNoise(float2 uv) {
     return lerp(a, b, c_noiseSlices.z);
 }
 
+// Lava lying within a few depth buffer steps of the ground fights it, there the ground is drawn instead.
+// The gap comes from the scene depth copy, or without one from the height above the terrain along the view ray.
+void ClipTerrainFight(PsIn IN) {
+    float viewDepth = abs(dot(IN.eye.xyz, c_terrainView.xyz));
+    float height = max(-IN.eye.z, 0.01f);
+    float terrainGap = IN.eye.w * viewDepth / height;
+    float stored = tex2Dlod(s_sceneDepth, float4((IN.vpos + 0.5f) * c_scene.xy, 0.0f, 0.0f)).r;
+    float sceneGap = c_scene.w / (stored - c_scene.z) - IN.viewDepth;
+    float gap = c_terrainBand.z > 0.5f ? sceneGap : terrainGap;
+    float band = viewDepth * viewDepth * c_terrainBand.x + c_terrainBand.y;
+    clip(c_terrainView.w > 0.5f && abs(gap) < band ? -1.0f : 1.0f);
+}
+
 float4 main(PsIn IN) : COLOR {
+    ClipTerrainFight(IN);
+
     float2 p = IN.sineNoiseA.xy;
     float wave = (cos(p.x) + sin(p.y)) * 0.5f;
     wave += (cos(p.x * 2.0f) + sin(p.y * 2.0f)) * 0.5f;

@@ -32,6 +32,7 @@ namespace Liquid {
         virtual void GetBuffers(EGxVertexBufferFormat format, CGxBuf** vertexBuf, CGxBuf** indexBuf, CGxBatch* batch);
         virtual void Purge();
         virtual bool SetTransform(C44Matrix* transform);
+        virtual bool HasTerrainDepth();
 
         CChunkGeomFactory();
     };

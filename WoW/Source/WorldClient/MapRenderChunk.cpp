@@ -20,6 +20,7 @@
 #include "WoW/Source/WorldClient/DayNight__DNInfo.h"
 #include "WoW/Source/WorldClient/Map.h"
 #include "WoW/Source/WorldClient/MapArea.h"
+#include "WoW/Source/WorldClient/MapAreaSplit.h"
 #include "WoW/Source/WorldClient/MapChunk.h"
 #include "WoW/Source/WorldClient/MapLight.h"
 #include "WoW/Source/WorldClient/Types.h"
@@ -78,6 +79,72 @@ static uint8_t s_defaultAlphaRow[64];
 
 // STATIC: 0x00AEEC20
 static float s_layerChannel[4][4] = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } };
+
+// HoT: vertex shader register of m_texScale[1], the layer slot the multi pass shader paths draw with.
+static const uint32_t s_layerTexScaleRegister = 18;
+
+// HoT: retail divides a layer's UV scale by 1 << the MTXF or MTXP texture scale, see WorldTerrainBindTexture.
+static float LayerUvScale(const CMapRenderChunkLayer& layer) {
+    return 1.0f / static_cast<float>(1u << layer.m_uvShift);
+}
+
+static void SetScaledLayerMatrix(EGxXform xform, const CMapRenderChunkLayer& layer, const C3Vector& offset) {
+    C44Matrix layerMatrix;
+    C44Matrix alphaMatrix;
+    CMapRenderChunk::ComputeTexMatrices(layerMatrix, alphaMatrix, offset, -CMapChunk::s_geoToTex * LayerUvScale(layer));
+    GxXformSet(xform, layerMatrix);
+}
+
+static void SetLayerTexScaleConstant(const CMapRenderChunkLayer& layer) {
+    C4Vector& scale = CMapRenderChunk::s_vertexShaderConsts.m_texScale[1];
+    float value = -CMapChunk::s_geoToTex * LayerUvScale(layer);
+
+    if (scale.x == value && scale.y == value) {
+        return;
+    }
+
+    scale.x = value;
+    scale.y = value;
+    GxShaderConstantsSet(GxSh_Vertex, s_layerTexScaleRegister, &scale.x, 1);
+}
+
+// HoT: TerrainHeightPixel.hlsl reads the height textures from samplers 9 to 12 and their scale and offset from c11 and c12.
+static const uint32_t s_heightTextureStage = 9;
+static const uint32_t s_heightConstantRegister = 11;
+
+// HoT: a lit chunk without cube map layers swaps the stock pixel shader for the retail height blend, the others keep it.
+static void SetHeightBlendShader(CMapRenderChunk* renderChunk) {
+    uint32_t layers = renderChunk->m_layersCount;
+    CGxShader* shader = nullptr;
+
+    if (!(renderChunk->m_renderFlags & (CMapRenderChunk::FLAG_UNLIT_LAYERS | CMapRenderChunk::FLAG_SPECULAR))) {
+        shader = CMap::GetTerrainHeightPixelShader(static_cast<int32_t>(layers), static_cast<int32_t>(CShadowCache::GetShadowValue()));
+    }
+
+    if (!shader) {
+        g_theGxDevicePtr->RsSet(GxRs_PixelShader, CMapRenderChunk::s_currentShaderX[layers - 1]);
+        return;
+    }
+
+    float constants[8] = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+
+    for (uint32_t i = 0; i < layers; i++) {
+        const CMapRenderChunkLayer& layer = renderChunk->m_layers[i];
+        CGxTex* gxTex = layer.m_heightTexture ? TextureGetGxTex(layer.m_heightTexture, 0, nullptr) : nullptr;
+        g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + s_heightTextureStage + i), gxTex);
+
+        if (gxTex) {
+            GxTexSetWrap(gxTex, GxTex_Wrap, GxTex_Wrap);
+            constants[i] = layer.m_heightScale;
+            constants[4 + i] = layer.m_heightOffset;
+        } else {
+            constants[4 + i] = layer.m_heightOffset + layer.m_heightScale;
+        }
+    }
+
+    GxShaderConstantsSet(GxSh_Pixel, s_heightConstantRegister, constants, 2);
+    g_theGxDevicePtr->RsSet(GxRs_PixelShader, shader);
+}
 
 // STATIC: 0x00AEEC70
 TSExplicitList<CMapChunkBufBlock, offsetof(CMapChunkBufBlock, m_blockLink)> CMapRenderChunk::s_chunkBufBlockFreeList;
@@ -255,6 +322,7 @@ void CMapRenderChunk::FreeLayers() {
         layer.m_texture = nullptr;
         layer.m_textureId = -1;
         layer.m_flags = SMLayer::NONE;
+        layer.m_heightTexture = nullptr;
 
         if (layer.m_layerTexture) {
             HandleClose(reinterpret_cast<HOBJECT>(layer.m_layerTexture));
@@ -280,6 +348,11 @@ void CMapRenderChunk::FreeLayers() {
 void CMapRenderChunk::UpdateLoaded() {
     for (int32_t i = 0; i < this->m_layersCount; i++) {
         if (!TextureGetGxTex(this->m_layers[i].m_texture, 0, nullptr)) {
+            return;
+        }
+
+        // HoT: hold the chunk back until its height textures are in too, the same as its layer textures.
+        if (this->m_layers[i].m_heightTexture && !TextureGetGxTex(this->m_layers[i].m_heightTexture, 0, nullptr)) {
             return;
         }
     }
@@ -368,6 +441,24 @@ void CMapRenderChunk::CreateLayer(CMapArea* area, SMLayer* layer, int32_t checkD
     renderLayer->m_textureId = layer->m_textureId;
     renderLayer->m_layerTexture = nullptr;
     renderLayer->m_owner = this;
+    renderLayer->m_uvShift = area->m_textureFlags ? static_cast<uint8_t>((area->m_textureFlags[layer->m_textureId] >> 4) & 0xF) : 0;
+    renderLayer->m_heightTexture = nullptr;
+    renderLayer->m_heightScale = 0.0f;
+    renderLayer->m_heightOffset = 1.0f;
+
+    const CMapAreaSplit::HeightTexture* height = area->m_split && CMap::UseTerrainHeightBlend() ? area->m_split->GetHeightTexture(static_cast<int32_t>(layer->m_textureId)) : nullptr;
+
+    if (height) {
+        renderLayer->m_heightTexture = height->m_texture;
+        renderLayer->m_heightScale = height->m_scale;
+        renderLayer->m_heightOffset = height->m_offset;
+
+        // HoT: retail stands in opaque black for a missing height texture, or transparent black when MTXP flag 0x1 is set.
+        if (!height->m_texture) {
+            renderLayer->m_heightOffset += (height->m_flags & 0x1) ? 0.0f : height->m_scale;
+            renderLayer->m_heightScale = 0.0f;
+        }
+    }
 
     if (renderLayer->m_flags & SMLayer::OVERBRIGHT) {
         this->m_renderFlags |= FLAG_UNLIT_LAYERS;
@@ -860,6 +951,10 @@ CMapRenderChunkLayer::CMapRenderChunkLayer() {
     this->m_textureId = -1;
     this->m_layerTexture = nullptr;
     this->m_owner = nullptr;
+    this->m_uvShift = 0;
+    this->m_heightTexture = nullptr;
+    this->m_heightScale = 0.0f;
+    this->m_heightOffset = 1.0f;
 }
 
 // VERIFY: d15abdb3 auto
@@ -2091,6 +2186,12 @@ void CMapRenderChunk::SetVertexShader(CMapRenderChunk* renderChunk, int32_t laye
 
     for (int32_t i = 1; i < layerCount; i++) {
         consts.m_texScale[i] = layerScale;
+
+        if (i - 1 < static_cast<int32_t>(renderChunk->m_layersCount)) {
+            float uvScale = LayerUvScale(renderChunk->m_layers[i - 1]);
+            consts.m_texScale[i].x *= uvScale;
+            consts.m_texScale[i].y *= uvScale;
+        }
     }
 
     C4Vector alphaScale;
@@ -2178,6 +2279,10 @@ void CMapRenderChunk::RenderMultiPassAdditive(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 0);
         }
 
+        if (layer->m_uvShift && !(i == 0 && specular)) {
+            SetScaledLayerMatrix(GxXform_Tex0, *layer, offset);
+        }
+
         if (layer->m_flags & 0x40) {
             C3Vector move(World::texVect[layer->m_flags & 7]);
             float moveScale = 1.0f / CMapChunk::s_geoToTex / s_texAnimRate[(layer->m_flags >> 3) & 7];
@@ -2216,7 +2321,7 @@ void CMapRenderChunk::RenderMultiPassAdditive(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 1);
         }
 
-        if (layer->m_flags & SMLayer::ANIMATED) {
+        if ((layer->m_flags & SMLayer::ANIMATED) || layer->m_uvShift) {
             GxXformSet(GxXform_Tex0, layerMatrix);
         }
     }
@@ -2256,6 +2361,10 @@ void CMapRenderChunk::RenderMultiPassAlpha(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 0);
         }
 
+        if (layer->m_uvShift && !(i == 0 && specular)) {
+            SetScaledLayerMatrix(GxXform_Tex0, *layer, offset);
+        }
+
         if (layer->m_flags & 0x40) {
             C3Vector move(World::texVect[layer->m_flags & 7]);
             float moveScale = 1.0f / CMapChunk::s_geoToTex / s_texAnimRate[(layer->m_flags >> 3) & 7];
@@ -2287,7 +2396,7 @@ void CMapRenderChunk::RenderMultiPassAlpha(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 1);
         }
 
-        if (layer->m_flags & SMLayer::ANIMATED) {
+        if ((layer->m_flags & SMLayer::ANIMATED) || layer->m_uvShift) {
             GxXformSet(GxXform_Tex0, layerMatrix);
         }
     }
@@ -2337,6 +2446,10 @@ void CMapRenderChunk::RenderMultiPassPixelShaderBigAlpha(CMapRenderChunk* render
             GxRsSet(GxRs_Lighting, 0);
         }
 
+        if (layer->m_uvShift && !(i == 0 && specular)) {
+            SetScaledLayerMatrix(GxXform_Tex0, *layer, offset);
+        }
+
         if (layer->m_flags & 0x40) {
             C3Vector move(World::texVect[layer->m_flags & 7]);
             float moveScale = 1.0f / CMapChunk::s_geoToTex / s_texAnimRate[(layer->m_flags >> 3) & 7];
@@ -2381,7 +2494,7 @@ void CMapRenderChunk::RenderMultiPassPixelShaderBigAlpha(CMapRenderChunk* render
             GxRsSet(GxRs_Lighting, 1);
         }
 
-        if (layer->m_flags & SMLayer::ANIMATED) {
+        if ((layer->m_flags & SMLayer::ANIMATED) || layer->m_uvShift) {
             GxXformSet(GxXform_Tex0, layerMatrix);
         }
     }
@@ -2432,6 +2545,10 @@ void CMapRenderChunk::RenderMultiPassPixelShader(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 0);
         }
 
+        if (layer->m_uvShift && !(i == 0 && specular)) {
+            SetScaledLayerMatrix(GxXform_Tex0, *layer, offset);
+        }
+
         if (layer->m_flags & 0x40) {
             C3Vector move(World::texVect[layer->m_flags & 7]);
             float moveScale = 1.0f / CMapChunk::s_geoToTex / s_texAnimRate[(layer->m_flags >> 3) & 7];
@@ -2459,7 +2576,7 @@ void CMapRenderChunk::RenderMultiPassPixelShader(CMapRenderChunk* renderChunk) {
             GxRsSet(GxRs_Lighting, 1);
         }
 
-        if (layer->m_flags & SMLayer::ANIMATED) {
+        if ((layer->m_flags & SMLayer::ANIMATED) || layer->m_uvShift) {
             GxXformSet(GxXform_Tex0, layerMatrix);
         }
     }
@@ -2535,6 +2652,7 @@ void CMapRenderChunk::RenderMultiPassVertexPixelShaderBigAlpha(CMapRenderChunk* 
             }
         }
 
+        SetLayerTexScaleConstant(*layer);
         GxShaderConstantsSet(GxSh_Pixel, 0, s_layerChannel[i], 1);
         g_theGxDevicePtr->Draw(&renderChunk->m_batch, 1);
 
@@ -2610,6 +2728,7 @@ void CMapRenderChunk::RenderMultiPassVertexPixelShader(CMapRenderChunk* renderCh
             }
         }
 
+        SetLayerTexScaleConstant(*layer);
         GxShaderConstantsSet(GxSh_Pixel, 0, s_layerChannel[i], 1);
         g_theGxDevicePtr->Draw(&renderChunk->m_batch, 1);
 
@@ -2666,7 +2785,11 @@ void CMapRenderChunk::RenderSinglePassPixelShader() {
             GxRsSet(GxRs_TexGen0, GxTexGen_ReflectionMap);
             GxRsSet(GxRs_TextureShader0, 0);
         } else {
-            GxXformSet(static_cast<EGxXform>(GxXform_Tex0 + i), layerMatrix);
+            if (layer->m_uvShift) {
+                SetScaledLayerMatrix(static_cast<EGxXform>(GxXform_Tex0 + i), *layer, offset);
+            } else {
+                GxXformSet(static_cast<EGxXform>(GxXform_Tex0 + i), layerMatrix);
+            }
 
             if (layer->m_flags & SMLayer::ANIMATED) {
                 C4Vector move = World::texVect[layer->m_flags & SMLayer::ANIMATION_DIRECTION_MASK];
@@ -2724,6 +2847,10 @@ void CMapRenderChunk::RenderSinglePassVertexPixelShader() {
 
     CGxTex* blendTex = this->m_terrainBlendTexture ? TextureGetGxTex(this->m_terrainBlendTexture, 1, nullptr) : nullptr;
     g_theGxDevicePtr->RsSet(static_cast<EGxRenderState>(GxRs_Texture0 + i), blendTex);
+
+    if (CMap::UseTerrainHeightBlend()) {
+        SetHeightBlendShader(this);
+    }
 
     CMapRenderChunk::SetVertexShader(this, this->m_layersCount + 1, specular);
     g_theGxDevicePtr->Draw(&this->m_batch, 1);

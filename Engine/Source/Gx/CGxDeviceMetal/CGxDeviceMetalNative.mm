@@ -1030,6 +1030,25 @@ void CGxDeviceMetalNative::DeviceCopyTex(CGxTex* source, uint32_t sourcePlane, C
     this->m_metal->Stretch(from, nullptr, to, nullptr, false);
 }
 
+// HoT: the retail liquids read the window depth through this copy, multisampled windows give sample 0.
+int32_t CGxDeviceMetalNative::DeviceCopySceneDepth(CGxTex* target) {
+    if (!this->m_metal || !target || !this->m_depthBuffer || this->m_textureTarget[GxBuffers_Color].m_texture || this->m_textureTarget[GxBuffers_Depth].m_texture) {
+        return 0;
+    }
+
+    if (target->m_needsCreation || (!target->m_apiSpecificData && !target->m_apiSpecificData2)) {
+        this->ITexCreate(target);
+    }
+
+    GxMetal::Texture* dest = this->ITexData(target);
+
+    if (!dest) {
+        return 0;
+    }
+
+    return this->m_metal->CopyDepth(this->m_depthBuffer, GxMetal::Target { dest, 0, 0 }) ? 1 : 0;
+}
+
 void CGxDeviceMetalNative::DeviceResolveDepthBuffer(CGxTex* texture) {
     if (!this->m_metal) {
         return;

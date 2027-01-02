@@ -46,6 +46,7 @@ struct SMOGroupChunks {
         MLIQ,
         MORI,
         MORB,
+        MDAL,
         NUM_CHUNKS,
     };
 
@@ -84,6 +85,7 @@ enum ROOT_CHUNK : uint32_t {
     ROOT_MDDI,
     ROOT_MAVG,
     ROOT_MAVD,
+    ROOT_MOUV,
     NUM_ROOT_CHUNKS,
 };
 
@@ -92,14 +94,14 @@ constexpr uint32_t s_rootTokens[NUM_ROOT_CHUNKS] = {
     WmoTag("MOSB"), WmoTag("MOSI"), WmoTag("MOPV"), WmoTag("MOPT"), WmoTag("MOPR"),
     WmoTag("MOVV"), WmoTag("MOVB"), WmoTag("MOLT"), WmoTag("MODS"), WmoTag("MODN"),
     WmoTag("MODI"), WmoTag("MODD"), WmoTag("MFOG"), WmoTag("MCVP"), WmoTag("GFID"),
-    WmoTag("MNLD"), WmoTag("MDDI"), WmoTag("MAVG"), WmoTag("MAVD"),
+    WmoTag("MNLD"), WmoTag("MDDI"), WmoTag("MAVG"), WmoTag("MAVD"), WmoTag("MOUV"),
 };
 
 constexpr uint32_t s_groupTokens[SMOGroupChunks::NUM_CHUNKS] = {
     WmoTag("MOPY"), WmoTag("MPY2"), WmoTag("MOVI"), WmoTag("MOVX"), WmoTag("MOVT"),
     WmoTag("MONR"), WmoTag("MOTV"), 0, WmoTag("MOBA"), WmoTag("MOLR"),
     WmoTag("MODR"), WmoTag("MOBN"), WmoTag("MOBR"), WmoTag("MOCV"), 0,
-    WmoTag("MLIQ"), WmoTag("MORI"), WmoTag("MORB"),
+    WmoTag("MLIQ"), WmoTag("MORI"), WmoTag("MORB"), WmoTag("MDAL"),
 };
 
 constexpr uint8_t MOBA_LARGE_MATERIAL = 0x2;
@@ -117,6 +119,7 @@ constexpr uint32_t MODD_NO_DIRECT = 0x80000000;
 char s_emptyName[1] = { 0 };
 SMOHeader s_emptyHeader = {};
 SMOGroupHeader s_emptyGroupHeader = {};
+SMOFog s_defaultFog = {};
 
 template <class Fn>
 void WalkWmoChunks(uint8_t* begin, uint8_t* end, Fn&& fn) {
@@ -206,7 +209,18 @@ class NameTable {
 
 // Modern roots ship raw vertex color and only rewrite the alpha past the transparent batches.
 void NormalizeColorVertexAlpha(CMapObjGroup* group) {
-    uint32_t firstExterior = group->m_transparencyBatchesCount ? group->m_batchList[group->m_transparencyBatchesCount - 1].m_vertexEnd + 1 : 0;
+    // HoT: like retail GetTransColorEnd, the furthest vertex any transparent batch reaches, or all of them for flag 0x400.
+    uint32_t firstExterior = 0;
+
+    if (group->m_transparencyBatchesCount && (group->m_flags & CMapObjGroup::F_UNKNOWN_0x400)) {
+        firstExterior = static_cast<uint32_t>(group->m_vertexListCount);
+    } else {
+        for (uint32_t i = 0; i < group->m_transparencyBatchesCount; i++) {
+            uint32_t end = static_cast<uint32_t>(group->m_batchList[i].m_vertexEnd) + 1;
+            firstExterior = end > firstExterior ? end : firstExterior;
+        }
+    }
+
     uint8_t alpha = (group->m_flags & CMapObjGroup::F_EXTERIOR) ? 0xFF : 0x00;
 
     for (uint32_t i = firstExterior; i < static_cast<uint32_t>(group->m_colorVertexListSize); i++) {
@@ -410,6 +424,55 @@ CImVector ModernInteriorAmbient(const CMapObj* mapObj, const uint8_t* globals, u
     return color;
 }
 
+// Lights one modern doodad from its MODD color as read, see PrepareModernDoodadColors.
+void LightModernDoodad(SMODoodadDef& def, CImVector base, const float ambientColor[3], float intensity, const std::vector<BakedLight>& lights) {
+    float color[3] = { base.r / 255.0f, base.g / 255.0f, base.b / 255.0f };
+    bool changed = false;
+
+    if ((def.m_flags & MODD_ADD_AMBIENT) && !(def.m_flags & MODD_KEEP_AMBIENT)) {
+        float scale = 0.0f;
+
+        if (!(def.m_flags & MODD_NO_DIRECT)) {
+            scale = std::isfinite(intensity) ? std::max(intensity, 1.0f) : 1.0f;
+        }
+
+        float brightest = 0.0f;
+
+        for (uint32_t c = 0; c < 3; c++) {
+            color[c] = ambientColor[c] + color[c] * scale;
+            brightest = std::max(brightest, color[c]);
+        }
+
+        if (brightest > 1.0f) {
+            for (float& channel : color) {
+                channel /= brightest;
+            }
+        }
+
+        changed = true;
+    }
+
+    float sum[3];
+
+    if (GatherNewLights(lights, def.m_position, nullptr, sum)) {
+        for (uint32_t c = 0; c < 3; c++) {
+            color[c] = std::sqrt(color[c] * color[c] + sum[c]);
+        }
+
+        changed = true;
+    }
+
+    if (!changed) {
+        return;
+    }
+
+    uint8_t* channels[3] = { &def.m_color.r, &def.m_color.g, &def.m_color.b };
+
+    for (uint32_t c = 0; c < 3; c++) {
+        *channels[c] = static_cast<uint8_t>(std::min(255.0f, color[c] * 255.0f + 0.5f));
+    }
+}
+
 // HoT: a modern doodad with flag 0x10 is lit by the WMO ambient plus its MODD color scaled by MDDI, where 3.3.5 uses the
 // MODD color alone and draws the many black ones pure black. The sum is written back so AdjustLightmap applies retail's
 // 0x70 direct floor and 0x60 ambient cap to it, then the MNLD lights near the doodad go on top.
@@ -423,51 +486,42 @@ void PrepareModernDoodadColors(CMapObj* mapObj, CImVector ambient, const float* 
 
     for (int32_t i = 0; i < mapObj->m_doodadDefCount; i++) {
         SMODoodadDef& def = mapObj->m_doodadDefList[i];
-        uint8_t* channels[3] = { &def.m_color.r, &def.m_color.g, &def.m_color.b };
-        float color[3] = { *channels[0] / 255.0f, *channels[1] / 255.0f, *channels[2] / 255.0f };
-        bool changed = false;
 
-        if ((def.m_flags & MODD_ADD_AMBIENT) && !(def.m_flags & MODD_KEEP_AMBIENT)) {
-            float scale = 0.0f;
-
-            if (!(def.m_flags & MODD_NO_DIRECT)) {
-                float intensity = static_cast<uint32_t>(i) < intensityCount ? intensities[i] : 1.0f;
-                scale = std::isfinite(intensity) ? std::max(intensity, 1.0f) : 1.0f;
-            }
-
-            float brightest = 0.0f;
-
-            for (uint32_t c = 0; c < 3; c++) {
-                color[c] = ambientColor[c] + color[c] * scale;
-                brightest = std::max(brightest, color[c]);
-            }
-
-            if (brightest > 1.0f) {
-                for (float& channel : color) {
-                    channel /= brightest;
-                }
-            }
-
-            changed = true;
+        if (mapObj->m_doodadBaseColors) {
+            mapObj->m_doodadBaseColors[i] = def.m_color;
         }
 
-        float sum[3];
+        float intensity = static_cast<uint32_t>(i) < intensityCount ? intensities[i] : 1.0f;
+        LightModernDoodad(def, def.m_color, ambientColor, intensity, lights);
+    }
+}
 
-        if (GatherNewLights(lights, def.m_position, nullptr, sum)) {
-            for (uint32_t c = 0; c < 3; c++) {
-                color[c] = std::sqrt(color[c] * color[c] + sum[c]);
-            }
+// HoT: like retail UpdateLighting, a group's MDAL color replaces the WMO ambient for the flag 0x10 doodads it references.
+void ApplyGroupDoodadAmbient(CMapObjGroup* group, CImVector ambient) {
+    CMapObj* mapObj = group->m_parent;
 
-            changed = true;
-        }
+    if (!mapObj->m_doodadBaseColors || !mapObj->m_doodadDefList) {
+        return;
+    }
 
-        if (!changed) {
+    std::vector<BakedLight> lights = CollectNewLights(mapObj, nullptr);
+    float ambientColor[3] = { ambient.r / 255.0f, ambient.g / 255.0f, ambient.b / 255.0f };
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(group->m_doodadRefListCount); i++) {
+        uint32_t index = group->m_doodadRefList[i];
+
+        if (index >= static_cast<uint32_t>(mapObj->m_doodadDefCount)) {
             continue;
         }
 
-        for (uint32_t c = 0; c < 3; c++) {
-            *channels[c] = static_cast<uint8_t>(std::min(255.0f, color[c] * 255.0f + 0.5f));
+        SMODoodadDef& def = mapObj->m_doodadDefList[index];
+
+        if (!(def.m_flags & MODD_ADD_AMBIENT) || (def.m_flags & MODD_KEEP_AMBIENT)) {
+            continue;
         }
+
+        float intensity = index < mapObj->m_doodadIntensityCount ? mapObj->m_doodadIntensities[index] : 1.0f;
+        LightModernDoodad(def, mapObj->m_doodadBaseColors[index], ambientColor, intensity, lights);
     }
 }
 
@@ -516,6 +570,68 @@ void RebuildBatchBox(CMapObjGroup* group, SMOBatch& batch) {
     batch.m_tx = BoxCeil(maximum.x);
     batch.m_ty = BoxCeil(maximum.y);
     batch.m_tz = BoxCeil(maximum.z);
+}
+
+// Keeps a group's portal range inside MOPR and drops refs to missing groups or to portals without an outline.
+void SanitizePortalRefs(CMapObjGroup* group) {
+    CMapObj* parent = group->m_parent;
+    uint32_t refCount = parent->m_portalRefList ? static_cast<uint32_t>(parent->m_portalRefCount) : 0;
+    uint32_t start = static_cast<uint32_t>(group->m_portalStart);
+    uint32_t count = static_cast<uint32_t>(group->m_portalCount);
+
+    if (!count || start >= refCount) {
+        group->m_portalStart = 0;
+        group->m_portalCount = 0;
+        return;
+    }
+
+    if (count > refCount - start) {
+        count = refCount - start;
+    }
+
+    SMOPortalRef* refs = &parent->m_portalRefList[start];
+    uint32_t kept = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        if (refs[i].m_portalIndex < static_cast<uint32_t>(parent->m_portalsCount) && parent->m_portalList[refs[i].m_portalIndex].m_count && refs[i].m_groupIndex < static_cast<uint32_t>(parent->m_groupInfoCount)) {
+            refs[kept++] = refs[i];
+        }
+    }
+
+    // The leftover slots stay invalid so a reload of the group drops them again.
+    for (uint32_t i = kept; i < count; i++) {
+        refs[i].m_portalIndex = 0xFFFF;
+    }
+
+    group->m_portalCount = static_cast<int32_t>(kept);
+}
+
+// Points BSP children and face refs that fall outside the group at nothing, the collision walk stops there.
+void SanitizeBsp(CAaBspNode* nodes, uint32_t nodeCount, uint16_t* faces, uint32_t faceCount, uint32_t polyCount) {
+    for (uint32_t i = 0; i < faceCount; i++) {
+        if (faces[i] >= polyCount) {
+            faces[i] = 0;
+        }
+    }
+
+    for (uint32_t i = 0; i < nodeCount; i++) {
+        CAaBspNode& node = nodes[i];
+
+        if (node.m_negChild != CAaBspNode::Flag_NoChild && (node.m_negChild >= nodeCount || node.m_negChild <= i)) {
+            node.m_negChild = CAaBspNode::Flag_NoChild;
+        }
+
+        if (node.m_posChild != CAaBspNode::Flag_NoChild && (node.m_posChild >= nodeCount || node.m_posChild <= i)) {
+            node.m_posChild = CAaBspNode::Flag_NoChild;
+        }
+
+        if (!polyCount || node.m_faceStart >= faceCount) {
+            node.m_faceStart = 0;
+            node.m_nFaces = 0;
+        } else if (node.m_nFaces > faceCount - node.m_faceStart) {
+            node.m_nFaces = static_cast<uint16_t>(faceCount - node.m_faceStart);
+        }
+    }
 }
 
 }
@@ -623,7 +739,9 @@ void CMapObj::Load() {
     size_t textureStart = extraOffset;
     size_t doodadStart = textureStart + (buildTextures ? textures.m_names.size() : 0);
     size_t skyboxStart = doodadStart + (buildDoodads ? doodads.m_names.size() : 0);
-    size_t totalSize = skyboxStart + (buildSkybox ? skybox.m_names.size() : 0);
+    size_t baseColorStart = (skyboxStart + (buildSkybox ? skybox.m_names.size() : 0) + 3) & ~static_cast<size_t>(3);
+    uint32_t baseColorCount = (!present[ROOT_MOTX] || present[ROOT_GFID]) ? sizes[ROOT_MODD] / sizeof(SMODoodadDef) : 0;
+    size_t totalSize = baseColorCount ? baseColorStart + baseColorCount * sizeof(CImVector) : skyboxStart + (buildSkybox ? skybox.m_names.size() : 0);
 
     if (totalSize > extraOffset) {
         base = static_cast<uint8_t*>(SMemReAlloc(base, totalSize, __FILE__, __LINE__, 0));
@@ -674,6 +792,11 @@ void CMapObj::Load() {
         if (material.m_texture2 >= static_cast<uint32_t>(this->m_texturesSize)) {
             material.m_texture2 = 0;
         }
+
+        // HoT: the blend mode goes straight into the render state, so one this client has no entry for is drawn opaque.
+        if (material.m_blendMode >= GxBlends_Last) {
+            material.m_blendMode = GxBlend_Opaque;
+        }
     }
 
     if (sizes[ROOT_MOGN]) {
@@ -718,6 +841,14 @@ void CMapObj::Load() {
             this->m_portalList[i].m_plane.n.z = 1.0f;
             this->m_portalList[i].m_plane.d = 800000.0f;
         }
+
+        // HoT: a portal whose vertices run past MOPV is left without an outline instead of reading past the list.
+        SMOPortal& portal = this->m_portalList[i];
+
+        if (static_cast<uint32_t>(portal.m_startVertex) + portal.m_count > static_cast<uint32_t>(this->m_planeVertCount)) {
+            portal.m_startVertex = 0;
+            portal.m_count = 0;
+        }
     }
 
     this->m_portalRefList = reinterpret_cast<SMOPortalRef*>(chunk(ROOT_MOPR));
@@ -734,6 +865,7 @@ void CMapObj::Load() {
 
     this->m_newLights = this->m_modern ? chunk(ROOT_MNLD) : nullptr;
     this->m_newLightCount = this->m_newLights ? sizes[ROOT_MNLD] / MNLD_RECORD_SIZE : 0;
+    this->m_uvAnims = this->m_modern && materialsCount && sizes[ROOT_MOUV] / (4 * sizeof(float)) >= materialsCount ? reinterpret_cast<const float*>(chunk(ROOT_MOUV)) : nullptr;
 
     this->m_doodadSetList = reinterpret_cast<SMODoodadSet*>(chunk(ROOT_MODS));
     this->m_doodadSetCount = sizes[ROOT_MODS] / sizeof(SMODoodadSet);
@@ -752,11 +884,20 @@ void CMapObj::Load() {
     if (this->m_modern) {
         CImVector ambient = ModernInteriorAmbient(this, chunk(ROOT_MAVG), sizes[ROOT_MAVG], chunk(ROOT_MAVD), sizes[ROOT_MAVD]);
         const float* intensities = reinterpret_cast<const float*>(chunk(ROOT_MDDI));
+        this->m_doodadBaseColors = baseColorCount >= static_cast<uint32_t>(this->m_doodadDefCount) && this->m_doodadDefCount > 0 ? reinterpret_cast<CImVector*>(base + baseColorStart) : nullptr;
+        this->m_doodadIntensities = intensities;
+        this->m_doodadIntensityCount = intensities ? sizes[ROOT_MDDI] / sizeof(float) : 0;
         PrepareModernDoodadColors(this, ambient, intensities, intensities ? sizes[ROOT_MDDI] / sizeof(float) : 0);
     }
 
     this->m_fogList = reinterpret_cast<SMOFog*>(chunk(ROOT_MFOG));
     this->m_fogsCount = static_cast<int32_t>(sizes[ROOT_MFOG] / sizeof(SMOFog));
+
+    // HoT: fog 0 is read unconditionally, a root without MFOG gets the empty default that means no WMO fog.
+    if (!this->m_fogList || !this->m_fogsCount) {
+        this->m_fogList = &s_defaultFog;
+        this->m_fogsCount = 1;
+    }
 
     if (present[ROOT_MCVP]) {
         this->m_convexVolumePlanes = reinterpret_cast<C4Plane*>(chunk(ROOT_MCVP));
@@ -828,11 +969,16 @@ void CMapObj::CreateMaterial(uint8_t texture) {
 CMapObjGroup* CMapObj::AttenTransVerts(CMapObjGroup* group) {
     group->m_unkLoadedFlag |= CMapObjGroup::TRANS_VERTEX_ATTENUATION_HANDLED;
 
-    if (!group->m_transparencyBatchesCount) {
+    // HoT: a group without MOCV has no colors to attenuate.
+    if (!group->m_transparencyBatchesCount || !group->m_colorVertexList || !group->m_colorVertexListSize) {
         return group;
     }
 
     uint32_t vertexEnd = group->m_batchList[group->m_transparencyBatchesCount - 1].m_vertexEnd;
+
+    if (vertexEnd >= static_cast<uint32_t>(group->m_colorVertexListSize)) {
+        vertexEnd = static_cast<uint32_t>(group->m_colorVertexListSize) - 1;
+    }
 
     for (uint32_t i = 0; i <= vertexEnd; i++) {
         C3Vector& vert = group->m_vertexList[i];
@@ -913,17 +1059,45 @@ void CMapObjGroup::CreateOptionalDataPointers(const SMOGroupChunks& chunks) {
         this->m_lightRefList = reinterpret_cast<uint16_t*>(chunks.m_data[SMOGroupChunks::MOLR]);
         this->m_lightRefListCount = chunks.m_size[SMOGroupChunks::MOLR] >> 1;
         presentFlags |= CMapObjGroup::F_HAS_LIGHT_REFS;
+
+        // HoT: light refs index MOLT directly, so refs past it are dropped.
+        uint32_t kept = 0;
+
+        for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_lightRefListCount); i++) {
+            if (this->m_lightRefList[i] < static_cast<uint32_t>(this->m_parent->m_ligtsCount)) {
+                this->m_lightRefList[kept++] = this->m_lightRefList[i];
+            }
+        }
+
+        for (uint32_t i = kept; i < static_cast<uint32_t>(this->m_lightRefListCount); i++) {
+            this->m_lightRefList[i] = 0xFFFF;
+        }
+
+        this->m_lightRefListCount = static_cast<int32_t>(kept);
     }
 
     if (chunks.m_data[SMOGroupChunks::MODR]) {
         this->m_doodadRefList = reinterpret_cast<uint16_t*>(chunks.m_data[SMOGroupChunks::MODR]);
         this->m_doodadRefListCount = chunks.m_size[SMOGroupChunks::MODR] >> 1;
         presentFlags |= CMapObjGroup::F_HAS_DOODAD_REFS;
+
+        // HoT: an MDAL of -1 means the group keeps the WMO ambient.
+        if (this->m_parent->m_modern && chunks.m_data[SMOGroupChunks::MDAL] && chunks.m_size[SMOGroupChunks::MDAL] >= sizeof(CImVector)) {
+            uint32_t value;
+            memcpy(&value, chunks.m_data[SMOGroupChunks::MDAL], sizeof(value));
+
+            if (value != 0xFFFFFFFF) {
+                CImVector ambient;
+                memcpy(&ambient, &value, sizeof(ambient));
+                ApplyGroupDoodadAmbient(this, ambient);
+            }
+        }
     }
 
     if (chunks.m_data[SMOGroupChunks::MOBN] && chunks.m_data[SMOGroupChunks::MOBR] && this->m_indicesCount) {
         CAaBspNode* nodes = reinterpret_cast<CAaBspNode*>(chunks.m_data[SMOGroupChunks::MOBN]);
         uint16_t* faces = reinterpret_cast<uint16_t*>(chunks.m_data[SMOGroupChunks::MOBR]);
+        SanitizeBsp(nodes, chunks.m_size[SMOGroupChunks::MOBN] >> 4, faces, chunks.m_size[SMOGroupChunks::MOBR] >> 1, static_cast<uint32_t>(this->m_polyListSize));
         this->m_cAaBspNodePtr1.Set(nodes, chunks.m_size[SMOGroupChunks::MOBN] >> 4, faces, chunks.m_size[SMOGroupChunks::MOBR] >> 1, this->m_bbox);
         presentFlags |= CMapObjGroup::F_HAS_BSP_TREE;
     }
@@ -1092,12 +1266,30 @@ void CMapObjGroup::CreateDataPointers(SIffChunk* dataChunk) {
         }
     }
 
+    this->m_vertexList = reinterpret_cast<C3Vector*>(chunks.m_data[SMOGroupChunks::MOVT]);
+    this->m_vertexListCount = static_cast<int32_t>(chunks.m_size[SMOGroupChunks::MOVT] / sizeof(C3Vector));
+
+    // HoT: an index past MOVT would be read out of the vertex list by collision and by the GPU.
+    if (!this->m_vertexList || !this->m_vertexListCount) {
+        this->m_vertexListCount = 0;
+        this->m_indicesCount = 0;
+    }
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_indicesCount); i++) {
+        if (this->m_indices[i] >= static_cast<uint32_t>(this->m_vertexListCount)) {
+            this->m_indices[i] = 0;
+        }
+    }
+
     if (static_cast<uint32_t>(this->m_polyListSize) > static_cast<uint32_t>(this->m_indicesCount) / 3) {
         this->m_polyListSize = this->m_indicesCount / 3;
     }
 
-    this->m_vertexList = reinterpret_cast<C3Vector*>(chunks.m_data[SMOGroupChunks::MOVT]);
-    this->m_vertexListCount = static_cast<int32_t>(chunks.m_size[SMOGroupChunks::MOVT] / sizeof(C3Vector));
+    for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_polyListSize); i++) {
+        if (this->m_polyList[i].m_materialId != 0xFF && this->m_polyList[i].m_materialId >= static_cast<uint32_t>(this->m_parent->m_materialsCount)) {
+            this->m_polyList[i].m_materialId = 0xFF;
+        }
+    }
 
     this->m_normalList = reinterpret_cast<C3Vector*>(chunks.m_data[SMOGroupChunks::MONR]);
     this->m_normalListCount = static_cast<int32_t>(chunks.m_size[SMOGroupChunks::MONR] / sizeof(C3Vector));
@@ -1108,7 +1300,7 @@ void CMapObjGroup::CreateDataPointers(SIffChunk* dataChunk) {
     this->m_batchList = reinterpret_cast<SMOBatch*>(chunks.m_data[SMOGroupChunks::MOBA]);
     this->m_batchListCount = static_cast<int32_t>(chunks.m_size[SMOGroupChunks::MOBA] / sizeof(SMOBatch));
 
-    if (!this->m_indices || (this->m_vertexListCount && (this->m_normalListCount < this->m_vertexListCount || this->m_textureVertexListCount < this->m_vertexListCount))) {
+    if (!this->m_indices || !this->m_indicesCount || (this->m_vertexListCount && (this->m_normalListCount < this->m_vertexListCount || this->m_textureVertexListCount < this->m_vertexListCount))) {
         if (this->m_batchListCount) {
             LOG_WARN << "wmo: " << this->m_parent->m_wmoName << " group " << this->m_wmoGroupId << " has batches without indices, normals or uvs and is not drawn";
         }
@@ -1137,6 +1329,26 @@ void CMapObjGroup::CreateDataPointers(SIffChunk* dataChunk) {
 
         if (batch.m_texture >= static_cast<uint32_t>(parent->m_materialsCount)) {
             batch.m_texture = 0;
+        }
+
+        // HoT: the draw and the vertex color passes trust these ranges, so they are kept inside MOVI and MOVT.
+        uint32_t indicesCount = static_cast<uint32_t>(this->m_indicesCount);
+
+        if (batch.m_indexStart >= indicesCount) {
+            batch.m_indexStart = 0;
+            batch.m_indexCount = 0;
+        } else if (batch.m_indexCount > indicesCount - batch.m_indexStart) {
+            batch.m_indexCount = static_cast<uint16_t>(indicesCount - batch.m_indexStart);
+        }
+
+        uint32_t lastVertex = static_cast<uint32_t>(this->m_vertexListCount) - 1;
+
+        if (batch.m_vertexEnd > lastVertex) {
+            batch.m_vertexEnd = static_cast<uint16_t>(lastVertex);
+        }
+
+        if (batch.m_vertexStart > batch.m_vertexEnd) {
+            batch.m_vertexStart = batch.m_vertexEnd;
         }
     }
 
@@ -1309,6 +1521,14 @@ void CMapObjGroup::Create() {
     this->m_intBatchCount = header->m_intBatchCount;
     this->m_extBatchCount = header->m_extBatchCount;
     memcpy(this->m_fogs, header->m_fogIds, sizeof(this->m_fogs));
+
+    for (uint32_t i = 0; i < 4; i++) {
+        if (this->m_fogs[i] >= static_cast<uint32_t>(parent->m_fogsCount)) {
+            this->m_fogs[i] = 0;
+        }
+    }
+
+    SanitizePortalRefs(this);
     this->m_wmoGroupId = header->m_uniqueID;
     this->m_flags2 = header->m_flags2;
     this->m_splitGroupIndex = header->m_splitGroupIndex;
@@ -1330,8 +1550,13 @@ void CMapObjGroup::Create() {
 
     CMapObj* mapObj = this->m_parent;
 
+    this->m_uvAnimated = false;
+
     for (uint32_t i = 0; i < static_cast<uint32_t>(this->m_batchListCount); i++) {
         mapObj->CreateMaterial(this->m_batchList[i].m_texture);
+
+        const float* speeds = mapObj->m_uvAnims ? &mapObj->m_uvAnims[4 * this->m_batchList[i].m_texture] : nullptr;
+        this->m_uvAnimated |= speeds && (speeds[0] != 0.0f || speeds[1] != 0.0f || speeds[2] != 0.0f || speeds[3] != 0.0f);
     }
 
     this->m_unkLoadedFlag = (this->m_unkLoadedFlag & ~CMapObjGroup::TRANS_VERTEX_ATTENUATION_HANDLED) | CMapObjGroup::LOADED;

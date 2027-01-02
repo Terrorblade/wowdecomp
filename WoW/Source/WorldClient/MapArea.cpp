@@ -75,6 +75,10 @@ void CMapArea::Purge() {
 
     this->m_textures.m_count = 0;
 
+    if (this->m_split) {
+        this->m_split->ReleaseHeightTextures();
+    }
+
     for (CMapBaseObjLink* link = this->m_parentLinkList.Head(); link;) {
         CMapBaseObjLink* next = this->m_parentLinkList.Next(link);
         CMap::FreeBaseObjLink(link);
